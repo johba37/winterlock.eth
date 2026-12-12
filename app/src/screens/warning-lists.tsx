@@ -8,7 +8,7 @@ import { useApp } from '../app'
 import { type Ask, reject } from '../lib/dapp-ext'
 import { decode, safeTx } from '../lib/safe'
 import { type Allowed, BUNDLED, type Hit, type ListMeta, FALSE_LISTING_ISSUE, TEXTS as LIST_TEXTS, activeLists, allow, allowlist, coverage, listHits, targetsOf, unallow } from '../lib/warning-lists'
-import { HoldButton, Panel, Term, lean } from '../ui'
+import { HoldButton, Panel, Term } from '../ui'
 
 export const TEXTS = {
   /** what such a list is for, and what can happen if the member goes on, in a tip under the warning
@@ -53,28 +53,16 @@ export function ListWarning(props: { hits: Hit[]; onAllowed: (h: Hit) => void })
     <div data-testid="listed-warnings">
       {props.hits.map((h) => (
         <div key={`${h.kind}${h.value}${h.entry}${h.list.name}`} data-testid="listed" data-kind={h.kind} data-value={h.value}>
-          {lean() ? (
-            // lean: the listing on screen, the list's date and who checked it in a tip
-            <p class="error t-small">
-              <code>{h.value}</code> is on the <Term tip={`This copy of the list is from ${h.list.date}. Winterlock hasn’t checked this listing itself.`}>{h.list.name} warning list</Term>
-              {h.entry !== h.value && (
-                <>
-                  , under <code>{h.entry}</code>
-                </>
-              )}
-              .
-            </p>
-          ) : (
-            <p class="error t-small">
-              The {h.kind === 'site' ? 'site' : 'address'} <code>{h.value}</code> is on the {h.list.name} warning list
-              {h.entry !== h.value && (
-                <>
-                  , under <code>{h.entry}</code>
-                </>
-              )}{' '}
-              (this copy of the list is from {h.list.date}). Winterlock hasn’t checked this listing itself.
-            </p>
-          )}
+          {/* the listing on screen at the body's size, the list's date and who checked it in a tip */}
+          <p class="error">
+            <code>{h.value}</code> is on the <Term tip={`This copy of the list is from ${h.list.date}. Winterlock hasn’t checked this listing itself.`}>{h.list.name} warning list</Term>
+            {h.entry !== h.value && (
+              <>
+                , under <code>{h.entry}</code>
+              </>
+            )}
+            .
+          </p>
           <p class="t-small" data-testid="listed-why">
             <Term tip={h.kind === 'site' ? TEXTS.whySite : TEXTS.whyAddress}>{h.kind === 'site' ? TEXTS.whySiteLabel : TEXTS.whyAddressLabel}</Term>
           </p>

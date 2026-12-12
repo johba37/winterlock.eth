@@ -39,8 +39,8 @@
   }
 }
 
-/* A part of a screen: a ruled section with a heading at the panel's size. A caution, a failure or
-   a success is a note (components.css, "Notes"), with no rule above. */
+/* A part of a screen: a ruled section with its heading at h3's size. A caution, a failure or a
+   success is a note (components.css, "Notes"), with no rule above. */
 .panel {
   display: flex;
   flex-direction: column;
@@ -57,8 +57,8 @@
 
 .panel__title {
   font-family: var(--font-display);
-  font-size: var(--text-body);
-  font-weight: var(--weight-semibold);
+  font-size: var(--text-h3);
+  font-weight: var(--weight-bold);
   line-height: var(--leading-h3);
   letter-spacing: var(--tracking-h3);
   color: var(--heading-color);
@@ -70,6 +70,13 @@
 
 .body h3 {
   font-size: var(--text-body);
+}
+
+/* A band edge to edge (components.css, .stratum--bleed) meets the screen bar only as the body's
+   first child: first in a panel, as a signing screen's summary, it keeps the panel's room under
+   the rule. */
+.panel > .stratum--bleed:first-child {
+  margin-top: 0;
 }
 
 /* ---- Lines of text --------------------------------------------------------------------------- */
@@ -225,7 +232,17 @@ details:not(.disclosure) > summary {
   border-bottom: var(--rule-w) solid var(--rule);
 }
 
-/* ---- The welcome (screens/onboarding.tsx): each choice's button, its line close under it ----- */
+/* ---- The welcome (screens/onboarding.tsx): the opening on sky, the turning mark over the claim,
+   centred; then each choice's button ---------------------------------------------------------- */
+
+.welcome-band {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-5) var(--space-7);
+  text-align: center;
+}
 
 .welcome-choice {
   display: flex;
@@ -235,8 +252,43 @@ details:not(.disclosure) > summary {
 
 /* ---- The home (screens/safe-home.tsx): the wallet home (components.css, 30), then rows -------- */
 
+/* A token's amount at the body's size. */
+.token-row__amount {
+  font-size: var(--text-body);
+}
+
 .home-rows > .disclosure {
   border-top: 0;
+}
+
+/* ---- Receive (screens/receive.tsx): the code and the address on sky, whole and a step larger --- */
+
+.receive-band {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding-block: var(--space-6);
+}
+
+.receive-band .addr-blocks {
+  font-size: var(--text-lead);
+}
+
+/* ---- Send (screens/send.tsx): the amount typed, in DM Mono at h2's size ---------------------- */
+
+.amount-input {
+  font-family: var(--font-mono);
+  font-size: var(--text-h2);
+}
+
+/* ---- A site's request (screens/dapp-ask.tsx): the site that asks, in the display face -------- */
+
+.dapp-origin {
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
+  line-height: var(--leading-h3);
+  color: var(--heading-color);
+  overflow-wrap: anywhere;
 }
 
 /* ---- QR codes, the owner's address and the camera -------------------------------------------- */

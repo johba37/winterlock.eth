@@ -50,8 +50,6 @@ It needs no WebAssembly (no `npm run wasm`): the core's workers run a stand-in, 
 
 It is the real app, so an edit to a screen or to `src/styles.css` shows at once. Development only: the page is served by `vite.play.config.ts` and exists nowhere else, so `npm run build` and `npm run extension` don't contain it.
 
-**Looks.** The bar's Look buttons show every state in one of three looks: the app's own (`current`), `lean`, with even less text on each screen, and `rich`, with more of the design system's styles (the screen bar, the balance and Receive's address on sky with grain, what a transaction does on dusk, the figures in the display face, token marks filled with the strata, the turning # mark on the welcome). The look is in the URL too: `http://127.0.0.1:5190/?look=rich#home` for the bar, `/?state=home&look=rich` for a frame alone. The frame sets it as `data-look` on its root element; the screens read it through `lean()` and `rich()` (`src/ui.tsx`), and its styles are in `src/looks.css`, which only the play page loads. Nothing sets it in the app or the extension, so they always show the current look.
-
 **To add a state**, add an entry to `STATES` in `src/play/states.ts`: its route, a `seed` that writes this browser's storage and the stand-ins' data (the sample data and the seeds are in `src/play/world.ts`), and a `then` for what only a click or a site's request reaches. `test/play.test.ts` checks the states' data against the app's reads.
 
 ## Test

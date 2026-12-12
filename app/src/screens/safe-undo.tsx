@@ -13,7 +13,7 @@ import { chainById } from '../lib/chains'
 import { registry, registryName, registryOwner } from '../lib/erc7730'
 import { type UndoAsk, handlerRelease, settingCall } from '../lib/safe-undo'
 import { type UndoPlan, bookNameOf, planUndo, quoteUndo, signUndo } from '../lib/safe-undo-flows'
-import { ErrorLine, HoldButton, Progress, go, useAction } from '../ui'
+import { ErrorLine, HoldButton, Progress, go, summaryClass, useAction } from '../ui'
 import { putsBack } from '../lib/safe'
 import { defaultHandler } from '../lib/safe-settings'
 import { SentResult } from './send'
@@ -94,9 +94,11 @@ export function Names(props: { address: Address; chain?: number }) {
 /** A call to the Safe itself (decode's kind 'self'), in words where it is one of the settings. Its
  * tag is red unless the call only puts a setting back (lib/safe.ts's putsBack), in the shape the
  * takeover rule passes (its shape only, not its reads of the chain): undoing isn't taking over
- * (#75). Safe's other 1.3.0 handler is named as one, but the rule refuses it, so its tag stays red. */
-export function SelfCall(props: { d: { what: string; to: Address; value: bigint; data: Hex } }) {
+ * (#75). Safe's other 1.3.0 handler is named as one, but the rule refuses it, so its tag stays red.
+ * `lead`: Describe's. */
+export function SelfCall(props: { d: { what: string; to: Address; value: bigint; data: Hex }; lead?: boolean }) {
   const d = props.d
+  const cls = summaryClass(props.lead)
   const s = settingCall(d, d.to)
   const back = putsBack(d, d.to)
   const tag = (
@@ -106,23 +108,27 @@ export function SelfCall(props: { d: { what: string; to: Address; value: bigint;
   )
   if (!s)
     return (
-      <p data-testid="tx-summary">
-        {tag} The Safe calls itself: <code>{d.what}</code>
-      </p>
+      <div class={cls} data-testid="tx-summary">
+        <p>
+          {tag} The Safe calls itself: <code>{d.what}</code>
+        </p>
+      </div>
     )
   const zero = (a: Address) => BigInt(a) === 0n
   if (s.fn === 'disableModule')
     return (
-      <p data-testid="tx-summary" data-undo="module">
-        {tag} Removes the module <code>{s.module}</code>
-        <Names address={s.module} />: once it is executed, the module can no longer make the Safe’s transactions.
-      </p>
+      <div class={cls} data-testid="tx-summary" data-undo="module">
+        <p>
+          {tag} Removes the module <code>{s.module}</code>
+          <Names address={s.module} />: once it is executed, the module can no longer make the Safe’s transactions.
+        </p>
+      </div>
     )
   if (s.fn === 'setGuard' || s.fn === 'setModuleGuard') {
     const module = s.fn === 'setModuleGuard'
     if (zero(s.guard))
       return (
-        <div data-testid="tx-summary" data-undo={module ? 'module-guard' : 'guard'}>
+        <div class={cls} data-testid="tx-summary" data-undo={module ? 'module-guard' : 'guard'}>
           <p>
             {tag} Removes the Safe’s {module ? 'module guard' : 'guard'}.
           </p>
@@ -130,30 +136,38 @@ export function SelfCall(props: { d: { what: string; to: Address; value: bigint;
         </div>
       )
     return (
-      <p data-testid="tx-summary">
-        {tag} Sets the Safe’s {module ? 'module guard' : 'guard'} to <code>{s.guard}</code>: the Safe would ask it about each transaction{' '}
-        {module ? 'a module makes' : 'of the signers'}, and it could stop any of them.
-      </p>
+      <div class={cls} data-testid="tx-summary">
+        <p>
+          {tag} Sets the Safe’s {module ? 'module guard' : 'guard'} to <code>{s.guard}</code>: the Safe would ask it about each transaction{' '}
+          {module ? 'a module makes' : 'of the signers'}, and it could stop any of them.
+        </p>
+      </div>
     )
   }
   const release = handlerRelease(s.handler) ?? defaultHandler(s.handler)
   if (release)
     return (
-      <p data-testid="tx-summary" data-undo={back ? 'handler' : undefined}>
-        {tag} Sets the Safe’s fallback handler to Safe’s CompatibilityFallbackHandler {release}, <code>{s.handler}</code>.
-      </p>
+      <div class={cls} data-testid="tx-summary" data-undo={back ? 'handler' : undefined}>
+        <p>
+          {tag} Sets the Safe’s fallback handler to Safe’s CompatibilityFallbackHandler {release}, <code>{s.handler}</code>.
+        </p>
+      </div>
     )
   if (zero(s.handler))
     return (
-      <p data-testid="tx-summary">
-        {tag} Removes the Safe’s fallback handler: the Safe would then answer no message checks (EIP-1271), so sites couldn’t check its signatures.
-      </p>
+      <div class={cls} data-testid="tx-summary">
+        <p>
+          {tag} Removes the Safe’s fallback handler: the Safe would then answer no message checks (EIP-1271), so sites couldn’t check its signatures.
+        </p>
+      </div>
     )
   return (
-    <p data-testid="tx-summary">
-      {tag} Sets the Safe’s fallback handler to <code>{s.handler}</code>, not Safe’s CompatibilityFallbackHandler: it would answer the calls the Safe doesn’t answer itself,
-      message checks (EIP-1271) among them, so it would decide what counts as signed by the Safe.
-    </p>
+    <div class={cls} data-testid="tx-summary">
+      <p>
+        {tag} Sets the Safe’s fallback handler to <code>{s.handler}</code>, not Safe’s CompatibilityFallbackHandler: it would answer the calls the Safe doesn’t answer itself,
+        message checks (EIP-1271) among them, so it would decide what counts as signed by the Safe.
+      </p>
+    </div>
   )
 }
 

@@ -309,7 +309,7 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
       )}
       {review && (
         <Panel title="Check before you sign" testid="owner-review-panel">
-          <Describe d={{ kind: 'owners', change: review.view.change }} tokens={{}} safe={props.safe} />
+          <Describe d={{ kind: 'owners', change: review.view.change }} tokens={{}} safe={props.safe} lead />
           <OwnerChangeFacts view={review.view} />
           {review.fails && (
             <p class="error" data-testid="call-fails">

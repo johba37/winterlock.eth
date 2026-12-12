@@ -20,22 +20,6 @@ export const HeaderExtra = createContext<ComponentChildren>(null)
  * place. */
 export const HeaderAlerts = createContext<ComponentChildren>(null)
 
-/** The screens' looks. The app has one, `current`; the play page (src/play/main.tsx) sets
- * data-look="lean" or "rich" on the root element to compare two more: `lean` with even less text,
- * `rich` with more of the design system's styles (src/looks.css). */
-export const LOOKS = ['current', 'lean', 'rich'] as const
-export type Look = (typeof LOOKS)[number]
-
-/** A look by its name: an unknown name, or none, is `current`. */
-export function lookOf(name: string | null | undefined): Look {
-  return LOOKS.find((l) => l === name) ?? 'current'
-}
-
-/** The look the screens show: `current`, unless the play page chose another. */
-export const look = (): Look => lookOf(typeof document === 'undefined' ? null : document.documentElement.dataset.look)
-export const lean = () => look() === 'lean'
-export const rich = () => look() === 'rich'
-
 /** The sprite of the design system's icons (design/icons.svg): `<use href={icon('state-yes')}>`. */
 export const icon = (id: string) => `${icons}#${id}`
 
@@ -79,7 +63,7 @@ export function routeAt(label: string, stops: Stop[], at: number): RouteSpec {
 /** The route on sky under the screen bar: the steps of the flow, the one at hand marked. */
 export function Route(props: RouteSpec) {
   return (
-    <div class={`stratum stratum--sky stratum--panel stratum--flush${rich() ? ' stratum--grain' : ''}`} data-testid="route" data-at={props.at}>
+    <div class="stratum stratum--sky stratum--panel stratum--flush stratum--grain" data-testid="route" data-at={props.at}>
       <ol class="route" aria-label={props.label}>
         {props.stops.map((s, i) => {
           const state = i < props.at ? 'done' : i === props.at ? 'now' : 'next'
@@ -119,14 +103,14 @@ export function useRoute(spec: RouteSpec | null, deps: unknown[]) {
  * (design/components.css, "The screen's foot"). Only there. */
 export function ScreenFoot(props: { children: ComponentChildren; testid?: string }) {
   return (
-    <div class={`screen-foot stratum--conifer${rich() ? ' stratum--grain' : ''}`} data-testid={props.testid}>
+    <div class="screen-foot stratum--conifer stratum--grain" data-testid={props.testid}>
       {props.children}
     </div>
   )
 }
 
-/** A screen: the sticky screen bar (the mark or a back control, the title) with the switcher
- * under it, the route of a flow, then the body. `switcher`: the switcher takes the title's place in
+/** A screen: the sticky screen bar on sky (the mark or a back control, the title) with the
+ * switcher under it, the route of a flow, then the body. `switcher`: the switcher takes the title's place in
  * the bar, as on the home; the title is still there for screen readers. `data`: data-* attributes
  * for the screen's element, as tests read them. */
 export function Screen(props: { title: string; back?: string; children: ComponentChildren; testid?: string; switcher?: boolean; route?: RouteSpec | null; data?: Record<string, string> }) {
@@ -134,13 +118,12 @@ export function Screen(props: { title: string; back?: string; children: Componen
   const alerts = useContext(HeaderAlerts)
   const inBar = !!props.switcher && !!extra
   const [nested, setNested] = useState<RouteSpec | null>(null)
-  // lean: the title says where the member is, without the route
-  const route = lean() ? null : (props.route ?? nested)
+  const route = props.route ?? nested
   const data = Object.fromEntries(Object.entries(props.data ?? {}).map(([k, v]) => [`data-${k}`, v]))
   return (
     <RouteSlot.Provider value={setNested}>
     <main class="screen" data-testid={props.testid} {...data}>
-      <div class={`screen-bar screen-bar--sticky${rich() ? ' stratum--sky' : ''}`}>
+      <div class="screen-bar screen-bar--sticky stratum--sky">
         <header class="screen-bar__row">
           {props.back !== undefined ? (
             <a class="screen-bar__back" href={`#${props.back}`} aria-label="Back">
@@ -191,6 +174,11 @@ export function Panel(props: { title?: string; children: ComponentChildren; tone
     </section>
   )
 }
+
+/** The classes of what a transaction does and to whom (design/components.css, "A transaction's
+ * summary"): `lead`, the summary at the top of a signing screen, on dusk from edge to edge; any
+ * other, a summary in a list or nested in another, plain. */
+export const summaryClass = (lead?: boolean) => (lead ? 'tx-summary tx-summary--lead stratum stratum--dusk stratum--panel stratum--flush stratum--bleed' : 'tx-summary')
 
 /** Copies `text`; true for 1.6 s after it worked (the button's done state). */
 export function useCopy(text: string): [boolean, () => Promise<void>] {
@@ -293,9 +281,10 @@ export function Term(props: { tip: ComponentChildren; children: ComponentChildre
 }
 
 /** A round action of an account's home (design/components.css, "Wallet home"): its disc and icon
- * over its word. A link with `href`, else a button. */
+ * over its word, on the hero's sky: the primary's disc amber, another's filled with snow. A link
+ * with `href`, else a button. */
 export function RoundAction(props: { icon: 'action-send' | 'action-receive'; label: string; href?: string; onClick?: () => void; primary?: boolean; disabled?: boolean; testid?: string }) {
-  const cls = `wallet-action${props.primary ? ' wallet-action--primary' : ''}`
+  const cls = `wallet-action ${props.primary ? 'wallet-action--primary' : 'wallet-action--filled'}`
   const inner = (
     <>
       <span class="wallet-action__disc">

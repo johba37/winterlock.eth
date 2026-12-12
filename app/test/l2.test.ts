@@ -12,7 +12,7 @@ import { putSetting } from '../src/lib/db'
 import { SAFE_SERVICE_ID, setServiceOn } from '../src/lib/services'
 import { SEARCH, findByService, ownerSafes, searchBack, searchLimits, serviceChains, serviceList } from '../src/lib/find-safes'
 import { service } from '../src/lib/flows'
-import { l2Long, l2Short, networksLine, noSafeAppLine } from '../src/lib/l2'
+import { l2Long, l2Short, noSafeAppLine, prototypeLine } from '../src/lib/l2'
 import { type Queues, atNonce, pending, postConfirmation, postProposal, queuesAt, queuesFor } from '../src/lib/queues'
 import { safeTx } from '../src/lib/safe'
 import { freshDb, randAddress } from './helpers'
@@ -88,10 +88,10 @@ describe('the texts', () => {
     )
   })
 
-  it('the welcome screen’s line: as before on Sepolia alone, all three once the L2s are on', () => {
-    expect(networksLine()).toBe('Research prototype on the Sepolia test network. Audit under way, not audited yet: use test funds only.')
+  it('the welcome screen’s tip on its test funds: Sepolia alone, all three once the L2s are on', () => {
+    expect(prototypeLine()).toBe('Research prototype on the Sepolia test network.')
     switchOn(ARB, OP)
-    expect(networksLine()).toBe('Research prototype on test networks: Sepolia, Arbitrum Sepolia and OP Sepolia. Audit under way, not audited yet: use test funds only.')
+    expect(prototypeLine()).toBe('Research prototype on test networks: Sepolia, Arbitrum Sepolia and OP Sepolia.')
   })
 })
 

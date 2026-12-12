@@ -18,7 +18,7 @@ import { shortAddress } from '../lib/wallet-view'
 import { ApprovalLine, type Tokens } from './approvals'
 import { exactUnits } from '../lib/safe'
 import type { Held } from '../lib/held-tokens'
-import { AddrBlocks, Amount, Panel, ShortAddr, Term, lean } from '../ui'
+import { AddrBlocks, Amount, Panel, ShortAddr, Term, summaryClass } from '../ui'
 import { callKey, undescribed } from '../lib/readable'
 import { isSoloSafe } from '../lib/solo'
 import { CallReading, type Reads } from './readable'
@@ -166,18 +166,20 @@ export function DecodeWarnings(props: { d: Decoding; reads?: Reads | null; keep?
  * call it describes or names by a guess isn't called unreadable here (#76, #78). `wallet`: the Safe
  * is the member's own, "your wallet" (#76, #80); where it isn't given, it is worked out here.
  * `warnings`: a batch's calls each say their own warnings under them, as a site's batch does; the
- * screen lists the rest (lib/readable.ts, notOfCalls; #87). */
-export function Describe(props: { d: Decoded; tokens: Tokens; safe: Address; reads?: Reads | null; wallet?: boolean; warnings?: boolean }) {
+ * screen lists the rest (lib/readable.ts, notOfCalls; #87). `lead`: the summary at the top of a
+ * signing screen, on dusk (summaryClass); what it nests stays plain. */
+export function Describe(props: { d: Decoded; tokens: Tokens; safe: Address; reads?: Reads | null; wallet?: boolean; warnings?: boolean; lead?: boolean }) {
   const app = useApp()
   const d = props.d
   // the member's own Safe is "your wallet" (#76)
   const wallet = props.wallet ?? (!!app.adminDevice && isSoloSafe(props.safe, getAddress(app.adminDevice.owner)))
+  const cls = summaryClass(props.lead)
   if (d.kind === 'cancel') return <p>Cancel: an empty transaction that only uses up this nonce.</p>
   if (d.kind === 'eth')
     return (
-      <SendTo to={d.to} reads={props.reads}>
+      <SendTo to={d.to} reads={props.reads} lead={props.lead}>
         Send{' '}
-        <strong>
+        <strong class="tx-summary__amount">
           <Amount value={d.value} decimals={18} unit="ETH" round="up" />
         </strong>{' '}
         to
@@ -186,8 +188,8 @@ export function Describe(props: { d: Decoded; tokens: Tokens; safe: Address; rea
   if (d.kind === 'erc20') {
     const t = props.tokens[d.token.toLowerCase()]
     return (
-      <SendTo to={d.to} reads={props.reads}>
-        Send <strong>{t ? <Amount value={d.amount} decimals={t.decimals} unit={t.symbol} round="up" /> : `${d.amount} units of token ${d.token}`}</strong>
+      <SendTo to={d.to} reads={props.reads} lead={props.lead}>
+        Send <strong class="tx-summary__amount">{t ? <Amount value={d.amount} decimals={t.decimals} unit={t.symbol} round="up" /> : `${d.amount} units of token ${d.token}`}</strong>
         {t && (
           <span class="t-muted t-small">
             {' '}
@@ -200,18 +202,20 @@ export function Describe(props: { d: Decoded; tokens: Tokens; safe: Address; rea
   }
   if (d.kind === 'approve')
     return (
-      <p data-testid="tx-summary">
-        <span class="state-mark state-mark--chip state-mark--pending">approval</span> Approves transaction <code>{d.hash.slice(0, 10)}…</code> of the Safe at <code>{d.to}</code> (approveHash): the board shows that
-        transaction before it signs.
-      </p>
+      <div class={cls} data-testid="tx-summary">
+        <p>
+          <span class="state-mark state-mark--chip state-mark--pending">approval</span> Approves transaction <code>{d.hash.slice(0, 10)}…</code> of the Safe at <code>{d.to}</code> (approveHash): the board shows that
+          transaction before it signs.
+        </p>
+      </div>
     )
   // the spender checked and named where the screen read the transaction (#92, #87)
   if (d.kind === 'allowance')
-    return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} wallet={wallet} chain={props.reads?.ctx.chain} safe={props.safe} />
-  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} wallet={wallet} chain={props.reads?.ctx.chain} safe={props.safe} />
+    return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} wallet={wallet} chain={props.reads?.ctx.chain} safe={props.safe} lead={props.lead} />
+  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} wallet={wallet} chain={props.reads?.ctx.chain} safe={props.safe} lead={props.lead} />
   if (d.kind === 'batch')
     return (
-      <div data-testid="tx-summary">
+      <div class={cls} data-testid="tx-summary">
         <p data-testid="batch-kind">
           <span class="state-mark state-mark--chip">batch</span> {TEXTS.allOrNone(d.calls.length)}
         </p>
@@ -228,7 +232,7 @@ export function Describe(props: { d: Decoded; tokens: Tokens; safe: Address; rea
     )
   if (d.kind === 'exec')
     return (
-      <div data-testid="tx-summary">
+      <div class={cls} data-testid="tx-summary">
         <p>
           <span class="state-mark state-mark--chip state-mark--pending">execution</span> Executes a transaction of the Safe at <code>{d.to}</code> (execTransaction, with {d.signatures} bytes of signatures), at that
           Safe’s nonce when it runs:
@@ -241,14 +245,14 @@ export function Describe(props: { d: Decoded; tokens: Tokens; safe: Address; rea
   if (d.kind === 'owners') {
     const ch = d.change
     return (
-      <div data-testid="tx-summary" data-change={ch.kind}>
+      <div class={cls} data-testid="tx-summary" data-change={ch.kind}>
         <p>
-          <span class="state-mark state-mark--chip state-mark--danger">signers</span> {ch.kind === 'add' && <>Adds a signer, and sets the threshold to <strong>{ch.threshold}</strong>:</>}
-          {ch.kind === 'remove' && <>Removes a signer, and sets the threshold to <strong>{ch.threshold}</strong>:</>}
+          <span class="state-mark state-mark--chip state-mark--danger">signers</span> {ch.kind === 'add' && <>Adds a signer, and sets the threshold to <strong class="tx-summary__amount">{ch.threshold}</strong>:</>}
+          {ch.kind === 'remove' && <>Removes a signer, and sets the threshold to <strong class="tx-summary__amount">{ch.threshold}</strong>:</>}
           {ch.kind === 'swap' && <>Replaces a signer with another:</>}
           {ch.kind === 'threshold' && (
             <>
-              Sets the threshold to <strong>{ch.threshold}</strong>: that many signers must sign each transaction.
+              Sets the threshold to <strong class="tx-summary__amount">{ch.threshold}</strong>: that many signers must sign each transaction.
             </>
           )}
         </p>
@@ -264,7 +268,7 @@ export function Describe(props: { d: Decoded; tokens: Tokens; safe: Address; rea
       </div>
     )
   }
-  if (d.kind === 'self') return <SelfCall d={d} />
+  if (d.kind === 'self') return <SelfCall d={d} lead={props.lead} />
   const k = callKey(d.to, d.value, d.data)
   const name = props.reads?.names.get(k)
   const call = (
@@ -282,7 +286,7 @@ export function Describe(props: { d: Decoded; tokens: Tokens; safe: Address; rea
   // a description leads, and the raw call goes in a fold under it (#78, #83); else the raw call,
   // with why there is none and any guess at its function's name under it
   return (
-    <div data-testid="tx-summary" data-named={name?.described ? 'described' : name?.guesses.length ? 'guess' : undefined}>
+    <div class={cls} data-testid="tx-summary" data-named={name?.described ? 'described' : name?.guesses.length ? 'guess' : undefined}>
       {name?.described ? (
         <>
           <CallReading reads={props.reads} k={k} />
@@ -345,8 +349,7 @@ export function NotAtService(props: { held: string[]; signatures: SignatureView[
   if (!props.held.includes('service'))
     return (
       <span class="t-small t-muted" data-testid="not-at-service" data-what="transaction">
-        {/* lean: no tip, as the queue's entries show it inside their link */}
-        {lean() ? 'Only in the relayer’s queue.' : 'Only in the relayer’s queue: co-signers who use Safe’s app don’t see it.'}
+        Only in the relayer’s queue.
       </span>
     )
   const only = countingOnlyAtRelayer(props.signatures)
@@ -384,17 +387,19 @@ export function FieldsDiffer(props: { other?: Source[]; panel?: boolean }) {
 
 /** A transfer's line and its recipient: on a screen that signs (one that reads the calls, `reads`),
  * the recipient whole in blocks with its ENS name over it; in a list, cut short, its name before
- * it. */
-function SendTo(props: { to: Address; reads?: Reads | null; children: ComponentChildren }) {
+ * it. `lead`: Describe's. */
+function SendTo(props: { to: Address; reads?: Reads | null; children: ComponentChildren; lead?: boolean }) {
   const ens = props.reads?.ctx.names[props.to.toLowerCase()]
   if (!props.reads)
     return (
-      <p data-testid="tx-summary">
-        {props.children} {ens && <strong>{ens}</strong>} <ShortAddr value={props.to} />
-      </p>
+      <div class={summaryClass(props.lead)} data-testid="tx-summary">
+        <p>
+          {props.children} {ens && <strong>{ens}</strong>} <ShortAddr value={props.to} />
+        </p>
+      </div>
     )
   return (
-    <div class="spaced" data-testid="tx-summary">
+    <div class={summaryClass(props.lead)} data-testid="tx-summary">
       <p>{props.children}</p>
       <div data-testid="tx-to" data-address={props.to}>
         {ens && (
@@ -440,7 +445,7 @@ export function Holdings(props: { eth: bigint; usdc: bigint | null; held: Held[]
 export function TokenList(props: { eth: bigint; usdc: bigint | null; usdcToken: Address | null; held: Held[] }) {
   return (
     <ul class="list" aria-label="Tokens" data-testid="safe-balance" data-wei={props.eth.toString()} data-usdc={props.usdc?.toString()}>
-      <TokenRow symbol="ETH" meta={lean() ? null : 'Ether'}>
+      <TokenRow symbol="ETH">
         <Amount value={props.eth} decimals={18} unit="ETH" round="down" testid="held-eth" />
       </TokenRow>
       {!!props.usdc && props.usdcToken && (
@@ -457,18 +462,16 @@ export function TokenList(props: { eth: bigint; usdc: bigint | null; usdcToken: 
   )
 }
 
-/** A token's row. `meta`: the line under its symbol; lean, a token's address goes into its
- * symbol's tip, and ETH has none. */
-function TokenRow(props: { symbol: string; meta: ComponentChildren; children: ComponentChildren; testid?: string; token?: Address }) {
-  const tip = lean() && !!props.meta
+/** A token's row: its letter on a disc filled with a stratum, its symbol, its amount. `meta`: where
+ * a token's symbol comes from, its contract's address, in the symbol's tip; ETH has none. */
+function TokenRow(props: { symbol: string; meta?: ComponentChildren; children: ComponentChildren; testid?: string; token?: Address }) {
   return (
     <li class="list-row token-row" data-testid={props.testid} data-token={props.token}>
-      <span class="token-row__mark" aria-hidden="true">
+      <span class="token-row__mark token-row__mark--filled" aria-hidden="true">
         {[...props.symbol][0] ?? '?'}
       </span>
       <span class="list-row__main">
-        <span class="list-row__title">{tip ? <Term tip={<>The token at {props.meta}, by its own symbol.</>}>{props.symbol}</Term> : props.symbol}</span>
-        {!lean() && props.meta && <span class="list-row__meta">{props.meta}</span>}
+        <span class="list-row__title">{props.meta ? <Term tip={<>The token at {props.meta}, by its own symbol.</>}>{props.symbol}</Term> : props.symbol}</span>
       </span>
       <span class="token-row__side">
         <span class="token-row__amount">{props.children}</span>

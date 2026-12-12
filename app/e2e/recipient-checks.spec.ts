@@ -407,7 +407,9 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'listed-why')).toContainText('phishing, scams or stolen funds')
     await expect(tid(page, 'book-offer')).toHaveCount(0)
     await expect(tid(page, 'first-time')).toHaveCount(0)
-    await expect(tid(page, 'listed')).toContainText(`The address ${listed} is on the Test list warning list (this copy of the list is from 2026-12-01). Winterlock hasn’t checked this listing itself.`)
+    // the listing on screen; the list's date and who checked it in the tip of its name
+    await expect(tid(page, 'listed')).toContainText(`${listed} is on the Test list warning list`)
+    await expect(tid(page, 'listed').locator('.term__tip').first()).toHaveText('This copy of the list is from 2026-12-01. Winterlock hasn’t checked this listing itself.')
     await expect(tid(page, 'sign-send')).toHaveCount(0)
     await expect(tid(page, 'hold-send').locator('[data-s="rest"]')).toHaveText('Hold to sign and send anyway')
     // "Listed by mistake?", folded: where to report it, and the hold that stops the warnings here,
@@ -445,7 +447,8 @@ test.describe('recipient checks before a transfer', () => {
     // a listed site asks to connect: the warning, then hold to see the request; a site under a
     // gateway that the list names whole isn't warned about
     await ask(page, 'https://app.listed.example')
-    await expect(tid(page, 'listed')).toContainText('The site app.listed.example is on the Test list warning list, under listed.example (this copy of the list is from 2026-12-01).')
+    await expect(tid(page, 'listed')).toContainText('app.listed.example is on the Test list warning list')
+    await expect(tid(page, 'listed')).toContainText(', under listed.example.')
     await expect(tid(page, 'dapp-connect')).toHaveCount(0)
     await press(page, 'listed-continue', 300)
     await expect(tid(page, 'dapp-connect')).toHaveCount(0)
@@ -464,9 +467,8 @@ test.describe('recipient checks before a transfer', () => {
 
     // a site on the bundled list: the warning names PhishDestroy, and their appeals page
     await ask(page, `https://${BUNDLED_SITE}`)
-    await expect(tid(page, 'listed')).toContainText(
-      `The site ${BUNDLED_SITE} is on the PhishDestroy warning list (this copy of the list is from ${PHISHDESTROY.date}). Winterlock hasn’t checked this listing itself.`,
-    )
+    await expect(tid(page, 'listed')).toContainText(`${BUNDLED_SITE} is on the PhishDestroy warning list`)
+    await expect(tid(page, 'listed').locator('.term__tip').first()).toContainText(`This copy of the list is from ${PHISHDESTROY.date}.`)
     await tid(page, 'listed-silence').locator('summary').click()
     await expect(tid(page, 'listed-report').getByRole('link', { name: 'PhishDestroy' })).toHaveAttribute('href', 'https://phishdestroy.io/appeals/')
     await expect(tid(page, 'dapp-connect')).toHaveCount(0)

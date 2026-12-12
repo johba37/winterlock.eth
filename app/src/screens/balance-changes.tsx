@@ -16,7 +16,7 @@ import { ctxFor, short } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { noteTokens } from '../lib/held-tokens'
 import { type SafeTx, formatUnits } from '../lib/safe'
-import { Amount, ShortAddr, Term, lean } from '../ui'
+import { Amount, ShortAddr, Term } from '../ui'
 
 export const BALANCE_CHANGES_TITLE = 'Balance changes'
 
@@ -37,20 +37,10 @@ export const TEXTS = {
   checkedOk: (it: string) => `It could only check that ${it}’s call doesn’t fail now.`,
   checkedFails: (it: string, reason?: string) => `It could only check whether ${it}’s call fails now: it does${reason ? ` (${reason})` : ''}.`,
   behindChecked: ' The transactions queued before it were not run first.',
-  answered: 'What the endpoint answered',
   /** the fee's line in the list (data-testid="balance-change-fee") */
   feeToRelayer: 'at most, to the relayer as its fee',
   feeToRefund: 'at most, as the gas refund to',
   token: 'token',
-  how: 'How this was estimated',
-  /** the fold's first lines, what is listed and what isn't (data-testid="balance-changes-listed", #96) */
-  howListed:
-    'Listed: ETH and token transfers, the allowances the transaction’s own calls set, and the most the transaction pays for its sending. Not listed: signer changes, and tokens that change balances without a Transfer event (wrapping and unwrapping WETH are listed).',
-  howBehind: ' The transactions queued before it are not run first.',
-  /** the rest, in a fold of its own (data-testid="balance-changes-run", #96) */
-  howMore: 'More on the estimate',
-  howChain: 'An estimate on the chain’s current state: the chain can change before the transaction executes.',
-  howAllowances: ' The allowances are read from the calls, not from the run, so one that a contract sets further in isn’t listed.',
   /** an allowance the transaction's calls set (data-testid="balance-change-allowance", #80): each
    * pair is the words before and after the spender's short address, then the amount, e.g.
    * "Allows 0x1FD721…A056A2 to take: unlimited USDC" */
@@ -65,11 +55,8 @@ export const TEXTS = {
   /** more than the token's totalSupply() (#89; data-unlimited-by="supply") */
   practically: (symbol: string) => `practically unlimited ${symbol} (more than all of this token that exists)`,
   until: (date: string) => `, until ${date}`,
-  howNames: ' Token names are the tokens’ own: check the address of one you don’t know.',
   /** after a signing button's label where there is no estimate (signLabel): "Sign and send without an estimate" */
   withoutEstimate: ' without an estimate',
-  howRun: (it: string, method: string, host: string) =>
-    ` How: ${it}’s own execTransaction, run with ${method} at ${host} as if the transaction were signed (for this run only, the threshold is 1 and the nonce is this transaction’s).`,
   /** the Safe's call fails on the chain's current state (data-state="fails"). `fee`: the transaction
    * pays one (its line in the list): executed, the Safe still pays it and the nonce is used */
   fails: (reason: string | undefined, fee: boolean) =>
@@ -198,10 +185,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
   const fee = props.relayer ? 'the relayer’s fee' : 'the gas refund'
   const amber = !!error || s?.kind === 'not-run' || s?.kind === 'checked' || (s?.kind === 'ran' && !s.success)
   const state = error ? 'error' : !s ? 'running' : s.kind === 'ran' ? (s.success ? 'ran' : 'fails') : s.kind
-  const tried = s?.kind === 'not-run' || s?.kind === 'checked' ? (s.tried ?? []) : []
   useEffect(() => props.onState?.(state), [state])
-  // what the endpoint answered, in the fold: the methods tried, or its error
-  const answered = tried.length > 0 ? tried : error ? [error] : []
   // the endpoint can't run it, or didn't answer: another one can (Settings, Networks, which says
   // whether the endpoint in use can)
   const endpoint = s?.kind === 'checked' || (s?.kind === 'not-run' && !!s.endpoint)
@@ -264,23 +248,13 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
           )}
         </p>
       )}
-      {answered.length > 0 && !lean() && (
-        <details data-testid="balance-changes-answered">
-          <summary class="t-small t-muted">{TEXTS.answered}</summary>
-          <ul class="t-small t-muted">
-            {answered.map((t) => (
-              <li key={t}>{t}</li>
-            ))}
-          </ul>
-        </details>
-      )}
       {s?.kind === 'ran' && !s.success && (
         <p class="t-small cautionline" data-testid="balance-changes-fails" data-fee={feeTo}>
           {TEXTS.fails(s.reason, !!refund)}
         </p>
       )}
       {s?.kind === 'ran' && (s.success ? s.moves.length > 0 || !!refund : !!refund) && (
-        <ul class="t-small moves" data-testid="balance-changes-list">
+        <ul class="moves" data-testid="balance-changes-list">
           {/* a call that fails moves nothing: only the fee's line */}
           {(s.success ? s.moves : []).flatMap((m) =>
             (
@@ -328,7 +302,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
         </p>
       )}
       {allowances.length > 0 && (
-        <ul class="t-small moves" data-testid="balance-changes-allowances">
+        <ul class="moves" data-testid="balance-changes-allowances">
           {allowances.map((a, i) => (
             <AllowanceLine key={i} a={a} tokens={est!.tokens} held={est!.held} it={it} />
           ))}
@@ -361,25 +335,6 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
                 : `Large outflow: it sends out ${o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`}
           </p>
         ))}
-      {s?.kind === 'ran' && !lean() && (
-        <details data-testid="balance-changes-how">
-          <summary class="t-small t-muted">{TEXTS.how}</summary>
-          {/* what is listed and what isn't; the rest one more click away (#96) */}
-          <p class="t-muted t-small" data-testid="balance-changes-listed">
-            {TEXTS.howListed}
-            {s.behind ? TEXTS.howBehind : ''}
-          </p>
-          <details data-testid="balance-changes-run">
-            <summary class="t-small t-muted">{TEXTS.howMore}</summary>
-            <p class="t-muted t-small">
-              {TEXTS.howChain}
-              {TEXTS.howAllowances}
-              {TEXTS.howNames}
-              {TEXTS.howRun(it, s.method, est!.host)}
-            </p>
-          </details>
-        </details>
-      )}
     </div>
   )
 }

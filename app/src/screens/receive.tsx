@@ -6,7 +6,7 @@ import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
 import { chainById } from '../lib/chains'
 import { isSoloSafe } from '../lib/solo'
-import { Addr, Qr, Screen, Term, go, lean, rich } from '../ui'
+import { Addr, Qr, Screen, Term, go } from '../ui'
 import { setupRoute } from './setup'
 
 export function Receive(props: { chain: number; safe: Address; move?: boolean }) {
@@ -17,12 +17,6 @@ export function Receive(props: { chain: number; safe: Address; move?: boolean })
   const name = wallet ? 'Your Winterlock Wallet' : 'Safe'
   const home = `/safe/${props.chain}/${props.safe}`
   const move = !!props.move && wallet
-  const code = (
-    <>
-      <Qr text={props.safe} label={`${name}’s address as a QR code`} />
-      <Addr label={lean() ? undefined : `${name} on ${c.name}`} value={props.safe} testid="receive-address" full />
-    </>
-  )
   return (
     <Screen
       title={move ? 'Move your funds in' : 'Receive'}
@@ -38,10 +32,13 @@ export function Receive(props: { chain: number; safe: Address; move?: boolean })
           </strong>
         </p>
       )}
-      {/* rich: the code and the address on sky (src/looks.css) */}
-      {rich() ? <div class="receive-band stratum stratum--sky stratum--panel stratum--flush stratum--grain">{code}</div> : code}
+      {/* the code and the address on sky */}
+      <div class="receive-band stratum stratum--sky stratum--panel stratum--flush stratum--grain stratum--bleed">
+        <Qr text={props.safe} label={`${name}’s address as a QR code`} />
+        <Addr value={props.safe} testid="receive-address" full />
+      </div>
       <div class="note note--pending">
-        <p data-testid="receive-network">{lean() ? `Send only on ${c.name}.` : <>Send only assets on {c.name} to this address.</>}</p>
+        <p data-testid="receive-network">Send only on {c.name}.</p>
       </div>
       {move && (
         <div class="actions">

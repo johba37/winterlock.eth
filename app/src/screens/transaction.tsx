@@ -428,7 +428,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 )}
               </>
             )}
-            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} reads={reads} warnings />}
+            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} reads={reads} warnings lead />}
             {hashOk === true && <ReadableBlock reads={reads} />}
             {hashOk === true && decoding.decoded.kind === 'owners' && !rec.isExecuted && <OwnerChangeChecks chain={props.chain} safe={props.safe} change={decoding.decoded.change} />}
             {/* a batch's calls say their own under each call (#87) */}

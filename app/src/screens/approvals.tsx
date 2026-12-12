@@ -39,7 +39,7 @@ import { registry, registryName, registryOwner } from '../lib/erc7730'
 import { tokenInfo } from '../lib/flows'
 import { type RecipientCheck, addressBook, checkRecipient, howAlike } from '../lib/recipients'
 import { type Call, fmtOut, parseUnits } from '../lib/safe'
-import { ShortAddr } from '../ui'
+import { ShortAddr, summaryClass } from '../ui'
 import { TEXTS as READABLE_TEXTS } from './readable'
 import { Compare } from './recipients'
 import { useListHits } from './warning-lists'
@@ -259,27 +259,30 @@ function TokenNote(props: { token: Address }) {
 
 /** What an approval call lets its spender do, for the decoder's 'allowance' and 'approval' kinds.
  * `wallet`: the Safe is the member's own, "your wallet". With `chain` and `safe`, the spender is
- * checked and named under the summary (SpenderNotes). */
-export function ApprovalLine(props: { approval: Approval; tokens: Tokens; wallet?: boolean; chain?: number; safe?: Address }) {
+ * checked and named under the summary (SpenderNotes). `lead`: Describe's. */
+export function ApprovalLine(props: { approval: Approval; tokens: Tokens; wallet?: boolean; chain?: number; safe?: Address; lead?: boolean }) {
   const a = props.approval
   const it = props.wallet ? 'your wallet' : 'the Safe'
   const spender = a.kind === 'all' ? a.operator : a.spender
   const s = useSpender(props.chain, props.safe, spender)
   const notes = props.chain !== undefined && <SpenderNotes a={spender} s={s} role={a.kind === 'all' ? 'operator' : 'spender'} />
+  const cls = summaryClass(props.lead)
   if (a.kind === 'all')
     return (
       <>
-        <p data-testid="tx-summary" data-approval="all" data-unlimited={a.approved ? 'yes' : 'no'}>
-          {a.approved ? (
-            <>
-              Allow <Who a={a.operator} s={s} /> to transfer every item of the collection <code>{a.collection}</code> {TEXTS.holds(it)} (setApprovalForAll)
-            </>
-          ) : (
-            <>
-              Withdraw the approval of <Who a={a.operator} s={s} /> for every item of the collection <code>{a.collection}</code> (setApprovalForAll)
-            </>
-          )}
-        </p>
+        <div class={cls} data-testid="tx-summary" data-approval="all" data-unlimited={a.approved ? 'yes' : 'no'}>
+          <p>
+            {a.approved ? (
+              <>
+                Allow <Who a={a.operator} s={s} /> to transfer every item of the collection <code>{a.collection}</code> {TEXTS.holds(it)} (setApprovalForAll)
+              </>
+            ) : (
+              <>
+                Withdraw the approval of <Who a={a.operator} s={s} /> for every item of the collection <code>{a.collection}</code> (setApprovalForAll)
+              </>
+            )}
+          </p>
+        </div>
         {notes}
       </>
     )
@@ -291,36 +294,40 @@ export function ApprovalLine(props: { approval: Approval; tokens: Tokens; wallet
   if (a.kind === 'permit2')
     return (
       <>
-        <p data-testid="tx-summary" data-approval="permit2" data-unlimited={unlimited} data-unlimited-by={by}>
-          Allow {who} to take {amount} {TEXTS.from(it)} through Permit2, {a.expiration === 0n ? 'only within the block that sets it (expiration 0)' : `until ${when(a.expiration)}`} (Permit2’s approve)
-          <TokenNote token={a.token} />
-        </p>
+        <div class={cls} data-testid="tx-summary" data-approval="permit2" data-unlimited={unlimited} data-unlimited-by={by}>
+          <p>
+            Allow {who} to take {amount} {TEXTS.from(it)} through Permit2, {a.expiration === 0n ? 'only within the block that sets it (expiration 0)' : `until ${when(a.expiration)}`} (Permit2’s approve)
+            <TokenNote token={a.token} />
+          </p>
+        </div>
         {notes}
       </>
     )
   return (
     <>
-      <p data-testid="tx-summary" data-approval={a.how} data-unlimited={unlimited} data-unlimited-by={by}>
-        {a.how === 'approve' &&
-          (a.amount === 0n ? (
-            <>Set the allowance of {who} to 0: it may take none of the token</>
-          ) : (
+      <div class={cls} data-testid="tx-summary" data-approval={a.how} data-unlimited={unlimited} data-unlimited-by={by}>
+        <p>
+          {a.how === 'approve' &&
+            (a.amount === 0n ? (
+              <>Set the allowance of {who} to 0: it may take none of the token</>
+            ) : (
+              <>
+                Allow {who} to take {amount} {TEXTS.from(it)}
+              </>
+            ))}
+          {a.how === 'increase' && (
             <>
-              Allow {who} to take {amount} {TEXTS.from(it)}
+              Allow {who} to take {amount} more {TEXTS.from(it)} (increaseAllowance)
             </>
-          ))}
-        {a.how === 'increase' && (
-          <>
-            Allow {who} to take {amount} more {TEXTS.from(it)} (increaseAllowance)
-          </>
-        )}
-        {a.how === 'decrease' && (
-          <>
-            Lower the allowance of {who} by {amount} (decreaseAllowance)
-          </>
-        )}
-        <TokenNote token={a.token} />
-      </p>
+          )}
+          {a.how === 'decrease' && (
+            <>
+              Lower the allowance of {who} by {amount} (decreaseAllowance)
+            </>
+          )}
+          <TokenNote token={a.token} />
+        </p>
+      </div>
       {notes}
     </>
   )

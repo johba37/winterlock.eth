@@ -5,58 +5,38 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { type Earlier, wipe } from '../lib/db'
-import { networksLine, prototypeLine } from '../lib/l2'
+import { prototypeLine } from '../lib/l2'
 import { isIOS, mayHoldKeys } from '../lib/platform'
 import { PRIVACY_PAGE } from '../lib/services'
-import { Addr, Panel, Screen, Term, go, lean, rich } from '../ui'
+import { Addr, Panel, Screen, Term, go } from '../ui'
 
 /** The last release with the earlier setup. */
 export const EARLIER_RELEASE = 'https://github.com/winterlock-eth/winterlock/releases/tag/extension-v0.1.0'
 
 export function Welcome() {
   const can = mayHoldKeys()
-  const intro = (
-    <>
-      <p data-testid="welcome-what">
-        <strong>Sign with keys designed to resist quantum computers.</strong>
-      </p>
-      <p class="t-muted t-small" data-testid="welcome-networks">
-        {lean() ? (
-          <>
-            Audit under way, not audited yet: <Term tip={prototypeLine()}>use test funds only</Term>.
-          </>
-        ) : (
-          networksLine()
-        )}
-      </p>
-    </>
-  )
   return (
     <Screen title="Winterlock" testid="welcome">
-      {/* rich: the turning # mark over the claim, on sky (src/looks.css) */}
-      {rich() ? (
-        <div class="welcome-band stratum stratum--sky stratum--panel stratum--flush stratum--grain">
-          <TurningMark />
-          {intro}
-        </div>
-      ) : (
-        <Panel>{intro}</Panel>
-      )}
+      {/* the turning # mark over the claim, on sky */}
+      <div class="welcome-band stratum stratum--sky stratum--panel stratum--flush stratum--grain stratum--bleed">
+        <TurningMark />
+        <p class="t-h2" data-testid="welcome-what">
+          <strong>Sign with keys designed to resist quantum computers.</strong>
+        </p>
+        <p class="t-muted t-small" data-testid="welcome-networks">
+          Audit under way, not audited yet: <Term tip={prototypeLine()}>use test funds only</Term>.
+        </p>
+      </div>
       {!can && <InstallFirst />}
       <div class="stack" data-testid="welcome-choices">
-        <Choice testid="welcome-create" primary disabled={!can} to="/setup/start/create" label="Create a new wallet" line="A Winterlock Wallet of your own, from 12 new words." />
-        <Choice testid="welcome-wallet" disabled={!can} to="/setup/start/wallet" label="I have a wallet" line="Make a Winterlock Wallet, then move your funds into it." />
-        <Choice testid="welcome-safe" disabled={!can} to="/setup/start/safe" label="I have a Safe" line="Same address, one more signer." />
+        <Choice testid="welcome-create" primary disabled={!can} to="/setup/start/create" label="Create a new wallet" />
+        <Choice testid="welcome-wallet" disabled={!can} to="/setup/start/wallet" label="I have a wallet" />
+        <Choice testid="welcome-safe" disabled={!can} to="/setup/start/safe" label="I have a Safe" />
       </div>
       <div>
         <a class="more-link" href="#/setup" data-testid="go-setup">
           More options<span aria-hidden="true"> →</span>
         </a>
-        {!lean() && (
-          <p class="t-muted t-small" data-testid="welcome-admin-key">
-            Keep your admin key on an old phone or the Winterlock board, or bring your 12 words to this browser.
-          </p>
-        )}
       </div>
       <p class="t-small">
         <a href="#/settings">Settings</a> ·{' '}
@@ -68,19 +48,19 @@ export function Welcome() {
   )
 }
 
-/** One of the welcome's choices: its button, and one small line under it (none in the lean look). */
-function Choice(props: { label: string; line: string; to: string; testid: string; primary?: boolean; disabled?: boolean }) {
+/** One of the welcome's choices: its button. */
+function Choice(props: { label: string; to: string; testid: string; primary?: boolean; disabled?: boolean }) {
   return (
     <div class="welcome-choice">
       <button class={`btn ${props.primary ? 'btn--primary' : 'btn--secondary'}`} type="button" data-testid={props.testid} disabled={props.disabled} onClick={() => go(props.to)}>
         {props.label}
       </button>
-      {!lean() && <p class="t-muted t-small">{props.line}</p>}
     </div>
   )
 }
 
-/** The turning # mark (V-42, design/visuals/turn.js), which the play page loads for the rich look. */
+/** The turning # mark (V-42, design/visuals/turn.js, which src/main.tsx loads), half the welcome's
+ * band wide. */
 function TurningMark() {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -88,7 +68,7 @@ function TurningMark() {
     const box = ref.current?.parentElement
     if (wlv && box) wlv.mountAll(box)
   }, [])
-  return <div class="hero-mark" data-v="V-42" ref={ref} />
+  return <div class="hero-mark hero-mark--panel" data-v="V-42" ref={ref} />
 }
 
 function InstallFirst() {

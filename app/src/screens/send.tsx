@@ -13,7 +13,7 @@ import { isSoloSafe } from '../lib/solo'
 import type { Hex } from '../lib/db'
 import { parseAddress, refusePaymentToOwner, tokenInfo } from '../lib/flows'
 import { ERC20_ABI, parseUnits, safeTx } from '../lib/safe'
-import { AddrBlocks, Amount, ErrorLine, Explorer, Panel, Progress, Screen, ScreenFoot, Term, go, lean, routeAt, useAction } from '../ui'
+import { AddrBlocks, Amount, ErrorLine, Explorer, Panel, Progress, Screen, ScreenFoot, Term, go, routeAt, summaryClass, useAction } from '../ui'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { type Held, knownHoldings, noteTokens } from '../lib/held-tokens'
@@ -40,8 +40,6 @@ const HELD = 'held:'
 const TEXTS = {
   /** data-testid="send-holds", before the amounts (ETH, USDC, then data-testid="held-token") */
   holds: (wallet: boolean) => (wallet ? 'Your wallet holds ' : 'The Safe holds '),
-  /** data-testid="review-summary": "Send 0.03 ETH from your wallet to 0x…" */
-  from: (wallet: boolean) => (wallet ? 'your wallet' : 'the Safe'),
   /** data-testid="relayer-cost" with data-debt="setup" and "create": the part of the fee that pays
    * back a setup, in words; its amount is under Details (data-testid="tx-setup-gas") */
   setupIncluded: (wallet: boolean) => `including the first set-up of your Winterlock signer on ${wallet ? 'your wallet' : 'this Safe'}`,
@@ -50,14 +48,10 @@ const TEXTS = {
   setupGas: (create: boolean) => (create ? 'Creating your wallet and setting up your Winterlock signer' : 'First set-up of your Winterlock signer'),
   /** data-testid="create-first" */
   notYet: (chain: string) => `Your wallet isn’t on ${chain} yet. First the relayer creates it and sets up your Winterlock signer on it, at its own cost. Then it quotes this transfer`,
-  /** before signing, on a 1-of-1 Safe */
-  solo: (wallet: boolean) => `This browser signs the transfer with a one-time key and hands it to the relayer, which sends it at once: ${wallet ? 'your wallet' : 'this Safe'} needs no other signature.`,
   /** the title while the transfer goes at an open nonce, in place of what is pending there */
   replaceTitle: (nonce: number) => `Replace at nonce ${nonce}`,
   /** data-testid="send-prefilled": the form filled in from the transaction it replaces */
   prefilled: 'Filled in from the transaction it replaces: change what you need.',
-  /** data-testid="review-how", on a Safe with more than one signer */
-  team: 'This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing moves until enough signers confirm and it is handed to the relayer.',
   /** data-testid="review-competes": before signing a transfer at an open nonce */
   competes: (pending: number, nonce: number) =>
     `It competes with ${pending === 1 ? 'the transaction' : `the ${pending} transactions`} pending at nonce ${nonce}: whichever is executed first uses the nonce up, and the ${pending === 1 ? 'other' : 'others'} can’t execute any more.`,
@@ -380,7 +374,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
           <AddressBookOptions id="address-book" />
           <label>
             Amount{asset === 'eth' ? ' in ETH' : info ? ` in ${info.symbol}` : ''}
-            <input class="input" data-testid="amount-input" inputMode="decimal" autocomplete="off" value={amount} onInput={(e) => setAmount((e.target as HTMLInputElement).value)} placeholder="0.01" />
+            <input class="input amount-input" data-testid="amount-input" inputMode="decimal" autocomplete="off" value={amount} onInput={(e) => setAmount((e.target as HTMLInputElement).value)} placeholder="0.01" />
           </label>
           <NonceChoice chain={props.chain} safe={props.safe} value={chosen} onChange={setChosen} />
           {prefilled && (
@@ -417,11 +411,10 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
               What you signed:
             </p>
           )}
-          <div class="spaced" data-testid="review-summary">
+          <div class={summaryClass(true)} data-testid="review-summary">
             <p>
               Send{' '}
-              <strong>{review.token && info ? <Amount value={review.amount} decimals={info.decimals} unit={info.symbol} round="exact" /> : <Amount value={review.amount} decimals={18} unit="ETH" round="exact" />}</strong>
-              {lean() ? ' ' : <> from{' '}{TEXTS.from(wallet)} </>}to
+              <strong class="tx-summary__amount">{review.token && info ? <Amount value={review.amount} decimals={info.decimals} unit={info.symbol} round="exact" /> : <Amount value={review.amount} decimals={18} unit="ETH" round="exact" />}</strong> to
             </p>
             <AddrBlocks value={review.to} />
           </div>
@@ -465,12 +458,6 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
             </p>
           )}
           {!result && quoted?.left !== undefined && <KeysNotice nonce={Number(quoted.tx.nonce)} left={quoted.left} />}
-          {/* how it goes on from here, after what decides and before the pinned button: not needed to decide (#93) */}
-          {result || lean() ? null : (
-            <p class="t-muted t-small" data-testid="review-how">
-              <Term tip={solo ? TEXTS.solo(wallet) : TEXTS.team}>How it’s sent</Term>
-            </p>
-          )}
           <ErrorLine error={act.error} />
           {result ? null : act.busy ? (
             <ScreenFoot testid="send-foot">

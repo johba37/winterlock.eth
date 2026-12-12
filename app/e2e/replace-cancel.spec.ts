@@ -157,11 +157,10 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await expect(tid(a, 'last-key-hold').locator('[data-s="rest"]')).toHaveText('Hold to sign and propose')
     await expect(tid(a, 'keys-notice')).toHaveCount(1)
     await expect(tid(a, 'sign-propose')).toHaveCount(0)
-    // what decides right above the hold; how it goes on from here below it (#93)
+    // what decides right above the hold (#93)
     const hold = (await tid(a, 'last-key-hold').boundingBox())!
     expect((await tid(a, 'keys-notice').boundingBox())!.y).toBeLessThan(hold.y)
     expect((await tid(a, 'review-competes').boundingBox())!.y).toBeLessThan(hold.y)
-    expect((await tid(a, 'review-how').boundingBox())!.y).toBeGreaterThan(hold.y)
     // let go early: nothing is signed
     await press(a, 'last-key-hold', 300)
     await a.waitForTimeout(500)

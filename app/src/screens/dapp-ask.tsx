@@ -9,7 +9,7 @@ import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
 import { type AdminSafeView, type Quoted, type Sent, adminProposeTx, adminSafeView, adminSendTx, adminSignMessage, createSolo, handInDirect, quoteCall } from '../lib/admin-flows'
 import { type JoinedSafe, addSafe, joinedSafes } from '../lib/admin-join'
-import { ctxFor, safeCallFails, safeState } from '../lib/chain'
+import { ctxFor, safeCallFails } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { CODE, RpcFail } from '../lib/dapp'
 import { currentSafe } from '../lib/current'
@@ -41,7 +41,7 @@ import { type Call, NOT_DECODED, decode, safeTx, tokensOf } from '../lib/safe'
 import { suppliesIn } from '../lib/approvals'
 import { refuseTakeover } from '../lib/takeover'
 import { isMade, isSoloSafe, soloSafe } from '../lib/solo'
-import { Chevron, ErrorLine, Explorer, Panel, Progress, type RouteSpec, Screen, ScreenFoot, ShortAddr, type Stop, Term, go, lean, routeAt, useAction, useRoute } from '../ui'
+import { Chevron, ErrorLine, Explorer, Panel, Progress, type RouteSpec, Screen, ScreenFoot, ShortAddr, type Stop, Term, go, routeAt, useAction, useRoute } from '../ui'
 import { ApprovalEdit, ApprovalWarnings, PermitFacts, notApproval, usePermitReads } from './approvals'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
@@ -106,10 +106,6 @@ export const TEXTS = {
   notMade: (who: 'site' | 'dapp', chain: string) =>
     `Your wallet isn’t on ${chain} yet. The ${who} sees its address already. When the ${who} asks for a transaction, the relayer creates the wallet first, and then you sign. The ${who} can’t get a message signed until then. ${who === 'dapp' ? 'Its requests wait here while Winterlock is open in this browser. ' : ''}You can disconnect the ${who} on the home screen.`,
   yourWallet: 'Your wallet',
-  /** the connect screen: what connecting to each choice means (data-testid="dapp-means", data-means) */
-  meansWallet: 'You sign its transactions here, and the relayer sends them.',
-  meansAlone: 'Your Winterlock signer alone signs for it: you sign its transactions here, and the relayer sends them.',
-  meansShared: (n: number, of: number) => `It needs ${n} of its ${of} signers: a site’s transactions are proposed here, and nothing moves until enough signers confirm them.`,
   /** the request's panel title ("From your wallet", "Sign as your wallet"), and the connected sites ("sees your wallet") */
   wallet: 'your wallet',
   /** a message's note (EIP-1271; data-testid="dapp-signature-note"): one line in view, the fold's
@@ -220,7 +216,7 @@ export function DappAskScreen() {
         {a.via ? (
           <>
             <p>
-              From <strong data-testid="dapp-origin">{a.via.name}</strong> through WalletConnect
+              From <strong class="dapp-origin" data-testid="dapp-origin">{a.via.name}</strong> through WalletConnect
             </p>
             {a.via.url && (
               <p class="t-small">
@@ -233,7 +229,7 @@ export function DappAskScreen() {
           </>
         ) : (
           <p>
-            From <strong data-testid="dapp-origin">{a.origin}</strong>
+            From <strong class="dapp-origin" data-testid="dapp-origin">{a.origin}</strong>
           </p>
         )}
         {list.length > 1 && <p class="t-muted t-small">{list.length - 1} more waiting after this one.</p>}
@@ -365,23 +361,10 @@ function AnswerScreen(props: { x: Answered; dev: AdminDeviceRecord }) {
   )
 }
 
-/** A Safe the site may be connected to, and what connecting to it means for its transactions:
- * this browser sends them alone, or proposes them to the other owners (#78). */
+/** A Safe the site may be connected to: `wallet`, the member's Winterlock Wallet. */
 interface Choice {
   safe: Address
-  means: 'wallet' | 'alone' | 'shared' | null
-  threshold?: number
-  owners?: number
-}
-
-function Means(props: { c: Choice }) {
-  const c = props.c
-  if (!c.means || lean()) return null
-  return (
-    <span class="t-muted t-small" style={{ display: 'block' }} data-testid="dapp-means" data-means={c.means}>
-      {c.means === 'wallet' ? TEXTS.meansWallet : c.means === 'alone' ? TEXTS.meansAlone : TEXTS.meansShared(c.threshold!, c.owners!)}
-    </span>
-  )
+  wallet: boolean
 }
 
 function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
@@ -403,22 +386,9 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       const joined = await joinedSafes(app.env.db)
       const on = joined.filter((s) => s.chain === DAPP_CHAIN)
       const all: JoinedSafe[] = on.some((s) => s.solo) ? on : [{ chain: DAPP_CHAIN, safe: own, at: 0, solo: true }, ...on]
-      // what connecting to each means: whether this browser's owner signs for it alone
-      const ctx = await ctxFor(app.env.db, DAPP_CHAIN).catch(() => null)
-      const choices = await Promise.all(
-        all.map(async (s): Promise<Choice> => {
-          if (isSoloSafe(s.safe, owner)) return { safe: s.safe, means: 'wallet' }
-          try {
-            const st = await safeState(ctx!, s.safe)
-            return { safe: s.safe, means: st.threshold <= 1 ? 'alone' : 'shared', threshold: st.threshold, owners: st.owners.length }
-          } catch {
-            return { safe: s.safe, means: null }
-          }
-        }),
-      )
+      const choices = all.map((s): Choice => ({ safe: s.safe, wallet: isSoloSafe(s.safe, owner) }))
       setList(choices)
-      // the Safe the member has chosen (the switcher's), if the site's chain has it; each choice says
-      // what connecting to it means (#78)
+      // the Safe the member has chosen (the switcher's), if the site's chain has it
       const c = await currentSafe(app.env.db, joined)
       const chosen = c && c.chain === DAPP_CHAIN ? choices.find((s) => s.safe.toLowerCase() === c.safe.toLowerCase()) : undefined
       setPick((chosen ?? choices[0]).safe)
@@ -449,16 +419,14 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           {list.length === 1 ? (
             // one choice: nothing to choose (#79)
             <p data-testid="dapp-safe" data-value={list[0].safe} data-picked={pick === list[0].safe ? 'yes' : undefined}>
-              <strong>{list[0].means === 'wallet' ? TEXTS.yourWallet : 'Safe'}</strong> <ShortAddr value={list[0].safe} />
-              <Means c={list[0]} />
+              <strong>{list[0].wallet ? TEXTS.yourWallet : 'Safe'}</strong> <ShortAddr value={list[0].safe} />
             </p>
           ) : (
             list.map((s) => (
               <label key={s.safe} class="row-label">
                 <input type="radio" name="dapp-safe" data-testid="dapp-safe" data-value={s.safe} data-picked={pick === s.safe ? 'yes' : undefined} checked={pick === s.safe} onChange={() => setPick(s.safe)} />{' '}
                 <span>
-                  {s.means === 'wallet' ? TEXTS.yourWallet : 'Safe'} <ShortAddr value={s.safe} />
-                  <Means c={s} />
+                  {s.wallet ? TEXTS.yourWallet : 'Safe'} <ShortAddr value={s.safe} />
                 </span>
               </label>
             ))
@@ -471,9 +439,7 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         </p>
       ) : (
         <p class="t-muted t-small" data-testid="dapp-sees" data-wallet={pickedWallet ? 'yes' : 'no'}>
-          {/* lean: what it sees goes into the tip too */}
-          {!lean() && <>{sees} </>}
-          <Term tip={lean() ? `${sees} ${canAsk}` : canAsk}>{lean() ? 'What it sees and can ask' : 'What it can ask'}</Term>
+          <Term tip={`${sees} ${canAsk}`}>What it sees and can ask</Term>
         </p>
       )}
       <ErrorLine error={act.error} />
@@ -709,7 +675,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       <p class="t-small" data-testid="dapp-account">
         <ShortAddr value={site.safe} /> on {chainById(site.chain).name}
       </p>
-      <Describe d={decoding.decoded} tokens={tokens} safe={site.safe} reads={reads} wallet={wallet} />
+      <Describe d={decoding.decoded} tokens={tokens} safe={site.safe} reads={reads} wallet={wallet} lead />
       {/* an approval's warning first, before the button that changes its amount (#80) */}
       <ApprovalWarnings call={call} tokens={tokens} wallet={wallet} />
       <ReadableBlock reads={reads} />
@@ -750,19 +716,6 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       {fails && (
         <p class="error" data-testid="call-fails">
           {TEXTS.fails(wallet, fails)}
-        </p>
-      )}
-      {quoted && !lean() && (
-        <p class="t-muted t-small">
-          <Term
-            tip={
-              solo
-                ? `This browser signs with a one-time key and hands it to the relayer, which sends it at once; the ${a.via ? 'dapp' : 'site'} gets its transaction hash.`
-                : `This browser signs with a one-time key and proposes it at Safe’s Transaction Service; the ${a.via ? 'dapp' : 'site'} gets its SafeTx hash. Nothing moves until enough signers confirm it.`
-            }
-          >
-            How it’s sent
-          </Term>
         </p>
       )}
       <ErrorLine error={act.error} />
@@ -837,7 +790,7 @@ export function ConnectedSites(props: { here?: { chain: number; safe: Address } 
     <Panel title="Connected sites">
       {list.length === 0 ? (
         <p class="t-muted t-small" data-testid="dapp-sites-none">
-          {lean() ? <Term tip="A site connects through Winterlock in its list of wallets, and asks here first.">None yet</Term> : 'None. A site connects through Winterlock in its list of wallets, and asks here first.'}
+          <Term tip="A site connects through Winterlock in its list of wallets, and asks here first.">None yet</Term>
         </p>
       ) : (
         list.map((s) => (

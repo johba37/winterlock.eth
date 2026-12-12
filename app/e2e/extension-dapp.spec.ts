@@ -158,9 +158,9 @@ test('a site connects, sends a transaction and has messages signed, through the 
     await p.until(`${testid('dapp-connect')} && ${testid('dapp-origin')}.textContent === ${JSON.stringify(site)}`, 'the site asking to connect', 60_000)
     expect(await p.eval(`${testid('dapp-safe')}.dataset.value`)).toBe(wallet)
     expect(await p.eval(`${testid('dapp-safe')}.dataset.picked`)).toBe('yes')
-    // one wallet: nothing to choose, no radio (#79); what connecting to it means (#78)
+    // one wallet: nothing to choose, no radio (#79), named as yours
     expect(await p.eval(`document.querySelectorAll('[data-testid="dapp-safes"] input[type="radio"]').length`)).toBe(0)
-    expect(await p.eval(`${testid('dapp-means')}.dataset.means`)).toBe('wallet')
+    expect(await p.eval(`${testid('dapp-safe')}.querySelector('strong').textContent`)).toBe('Your wallet')
     // the wallet isn't made on the chain yet: the screen says so, and what the site can do until then
     await p.until(`${testid('dapp-not-made')}?.dataset.chain === '11155111'`, 'the note that the wallet isn’t made yet', 30_000)
     await p.screenshot(join(OUT, '1-connect.png'))

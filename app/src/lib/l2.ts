@@ -21,12 +21,7 @@ export const l2Long = (chain: string, whose: Whose) =>
 /** "A, B and C" */
 const and = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
 
-/** The welcome screen's line on the networks: Sepolia's as before while it is the only one. */
-export function networksLine(chains: ChainConfig[] = enabledChains()): string {
-  return `${prototypeLine(chains)} Audit under way, not audited yet: use test funds only.`
-}
-
-/** Its first sentence, where the prototype runs: the lean look's tip (screens/onboarding.tsx). */
+/** Where the prototype runs: the welcome screen's tip on its test funds (screens/onboarding.tsx). */
 export function prototypeLine(chains: ChainConfig[] = enabledChains()): string {
   const where = chains.length === 1 ? `on the ${chains[0].name} test network` : `on test networks: ${and(chains.map((c) => c.name))}`
   return `Research prototype ${where}.`
