@@ -59,6 +59,8 @@ export default defineConfig(({ command, mode }) => {
   const key = process.env.SAFE_API_KEY ?? env.SAFE_API_KEY
   return {
     base: './',
+    // the optimize cache beside this file, not in node_modules: worktrees sharing node_modules shared one, and one dev server's rebuild gave another "504 Outdated Optimize Dep"
+    cacheDir: fileURLToPath(new URL('.vite-cache', import.meta.url)),
     plugins: [preact(), csp()],
     // the virtual board: the dev server and the tests only, unless VIRTUAL_BOARD=1 (src/board/dev.d.ts).
     // The relayer a build uses until the member names another in Settings: RELAYER_URL at build

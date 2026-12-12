@@ -18,6 +18,8 @@ export const TEXTS = {
   silenceSummary: (kind: Hit['kind']) => `Stop the warnings about this ${kind === 'site' ? 'site' : 'address'}`,
   silence: (kind: Hit['kind']) =>
     `Holding the button stops every list’s warnings about this ${kind === 'site' ? 'site' : 'address'} in this browser. To be warned again: Settings → Warning lists → “Warn again”.`,
+  /** Settings: the fold under the lists' lead sentence, with what is checked against them */
+  coverageSummary: 'What Winterlock checks against them',
 }
 
 /** The listings of a site and of addresses, read again when they change; null until read. */
@@ -185,12 +187,19 @@ export function WarningListsSetting() {
     <Panel title="Warning lists" testid="warning-lists">
       {lists && text && (
         <div data-testid="warning-lists-coverage" data-lists={lists.length} data-sites={String(lists.some((l) => l.domainCount > 0))} data-addresses={String(lists.some((l) => l.addressCount > 0))}>
-          <p class="small">{text.slice(0, cut).join(' ')}</p>
-          {text.slice(cut).map((t) => (
-            <p key={t} class="small">
-              {t}
-            </p>
-          ))}
+          {/* one lead sentence (what the lists are for); what is checked against them, folded */}
+          <p class="small" data-testid="warning-lists-lead">
+            {text[0]}
+          </p>
+          <details class="small" data-testid="warning-lists-more">
+            <summary>{TEXTS.coverageSummary}</summary>
+            <div class="spaced">
+              <p>{text.slice(1, cut).join(' ')}</p>
+              {text.slice(cut).map((t) => (
+                <p key={t}>{t}</p>
+              ))}
+            </div>
+          </details>
         </div>
       )}
       {lists?.map((l, i) => (
