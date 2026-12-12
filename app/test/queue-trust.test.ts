@@ -64,6 +64,8 @@ describe('two queues that list different fields under one SafeTx hash', () => {
       expect(await hashOf(t)).toBe(h)
       expect(t.held).toEqual(['relayer', 'service'])
       expect(t.confirmations!.map((c) => c.signature)).toEqual([a.signature, b.signature])
+      // the screens say that a queue listed other fields (#69): the lying one
+      expect(t.otherFields).toEqual([BigInt(first.value) === HONEST.value ? 'service' : 'relayer'])
     }
     // the first queue's fields, as before, when no core's hash is asked for
     const [plain] = merge(lists(await row(LIE_VALUE, [], h), await row(HONEST, [], h)))
@@ -75,6 +77,7 @@ describe('two queues that list different fields under one SafeTx hash', () => {
     const [t] = await mergeChecked(lists(await row(LIE_VALUE, [], h), await row(LIE_TO, [], h)), hashOf)
     expect(BigInt(t.value)).toBe(LIE_VALUE.value)
     expect(await hashOf(t)).not.toBe(h)
+    expect(t.otherFields).toEqual(['service'])
   })
 
   it('both honest: the same fields, nothing to choose', async () => {
@@ -83,6 +86,7 @@ describe('two queues that list different fields under one SafeTx hash', () => {
     const [t] = await mergeChecked(lists(await row(HONEST, [], h), await row(HONEST, [], h)), async (x) => (asked.push(x), hashOf(x)))
     expect(await hashOf(t)).toBe(h)
     expect(asked).toEqual([])
+    expect(t.otherFields).toBeUndefined()
   })
 
   it('a listing whose data the relayer’s queue let go isn’t chosen; the other’s fields are', async () => {

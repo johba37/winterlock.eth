@@ -9,8 +9,11 @@ import { useApp } from '../app'
 import { type ChainOffer, chainOffer } from '../lib/relayer'
 import { ctxFor } from '../lib/chain'
 import { tokenInfo } from '../lib/flows'
-import type { Away } from '../lib/queues'
+import { type Away, RELAYER_QUEUE } from '../lib/queues'
+import { type SignatureView, countingOnlyAtRelayer } from '../lib/queue-view'
 import { type Decoded, formatUnits } from '../lib/safe'
+import { SAFE_SERVICE, type Source } from '../lib/service'
+import { shortAddress } from '../lib/wallet-view'
 import { ApprovalLine } from './approvals'
 import { exactUnits } from '../lib/safe'
 import type { Held } from '../lib/held-tokens'
@@ -19,9 +22,17 @@ import { type CallName, callKey } from '../lib/readable'
 import { OwnerAddress } from './setup'
 import { SelfCall } from './safe-undo'
 
-/** The sentence #76 added here, in one place (wl-market reads it). */
+/** The sentences this file adds or changes (#69, #76), in one place for the wording read. */
 export const TEXTS = {
-  /** a raw call the ERC-7730 registry describes (data-described="yes") */
+  /** valid signatures only the relayer's queue holds: null for the member's own owner's, else the
+   * short address of the owner */
+  onlyAtRelayer: (who: (string | null)[]) =>
+    who.length === 1
+      ? `${who[0] === null ? 'Your owner’s signature' : `Another owner’s signature (${who[0]})`} is only in the relayer’s queue: Safe’s app doesn’t show it, so co-owners who use Safe’s app see one valid signature fewer.`
+      : `${who.length} valid signatures (${who.map((w) => w ?? 'your owner’s').join(', ')}) are only in the relayer’s queue: Safe’s app doesn’t show them, so co-owners who use Safe’s app see ${who.length} fewer.`,
+  /** a queue lists other fields under the hash: `names` the queues */
+  fieldsDiffer: (names: string[]) => `${names.join(' and ')} ${names.length === 1 ? 'lists' : 'list'} other fields under this SafeTx hash. Shown here are the fields that match it.`,
+  /** a raw call the ERC-7730 registry describes (data-named="described") */
   described: 'What it is meant to do is in its ERC-7730 description below.',
   /** a raw call whose function a list names, as a guess (data-named="guess") */
   guessed: (signatures: string[]) => `Its selector fits ${signatures.join(', ')}: a guess at the function’s name, below.`,
@@ -198,22 +209,34 @@ export function QueuesAway(props: { away: Away[]; shared: boolean }) {
 }
 
 /** For a Safe with more than one owner: what Safe's service doesn't hold, which co-owners who
- * use Safe's app don't see. */
-export function NotAtService(props: { held: string[]; onlyRelayer: number }) {
+ * use Safe's app don't see. Of the signatures, only those that count matter there
+ * (queue-view.ts's countingOnlyAtRelayer): each is named. */
+export function NotAtService(props: { held: string[]; signatures: SignatureView[] }) {
   if (!props.held.includes('relayer')) return null
   if (!props.held.includes('service'))
     return (
-      <span class="small muted" data-testid="not-at-service">
+      <span class="small muted" data-testid="not-at-service" data-what="transaction">
         Only in the relayer’s queue: co-owners who use Safe’s app don’t see it.
       </span>
     )
-  if (props.onlyRelayer > 0)
-    return (
-      <span class="small muted" data-testid="not-at-service">
-        {props.onlyRelayer === 1 ? 'One of its signatures is' : `${props.onlyRelayer} of its signatures are`} only in the relayer’s queue: Safe’s app doesn’t show {props.onlyRelayer === 1 ? 'it' : 'them'}.
-      </span>
-    )
-  return null
+  const only = countingOnlyAtRelayer(props.signatures)
+  if (!only.length) return null
+  return (
+    <span class="small muted" data-testid="not-at-service" data-what="signatures" data-n={only.length} data-signers={only.map((v) => v.shown).join(' ')}>
+      {TEXTS.onlyAtRelayer(only.map((v) => (v.role === 'you' ? null : shortAddress(v.shown))))}
+    </span>
+  )
+}
+
+/** Where a queue lists other fields under the transaction's SafeTx hash than the ones shown, which
+ * hash to it (queues.ts's mergeChecked): one line. */
+export function FieldsDiffer(props: { other?: Source[] }) {
+  if (!props.other?.length) return null
+  return (
+    <span class="small muted" data-testid="fields-differ" data-source={props.other.join(' ')}>
+      {TEXTS.fieldsDiffer(props.other.map((x) => (x === 'relayer' ? RELAYER_QUEUE : SAFE_SERVICE)))}
+    </span>
+  )
 }
 
 /** What a Safe holds, for reading: its ETH, the relayer's USDC where there is one, and the other
