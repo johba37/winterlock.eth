@@ -148,6 +148,7 @@ test.describe('Estimated balance changes before signing', () => {
       const how = panel.getByTestId('balance-changes-how')
       await expect(how.locator('p')).toBeHidden()
       await expect(how.getByTestId('balance-changes-fee-note')).toHaveCount(1)
+      // exact words: the panel never says a transaction is safe
       await expect(panel).not.toContainText(/\bsafe to\b|is safe/i)
       await snap(p, 'send-eth')
       // signing stays open: the warning doesn't stop it
@@ -199,7 +200,8 @@ test.describe('Estimated balance changes before signing', () => {
       await join(p, baseURL!, shared)
       await quote(p, baseURL!, shared, '0.1')
       await tid(p, 'sign-propose').click()
-      await expect(tid(p, 'done')).toContainText('Proposed at nonce 0', { timeout: 120_000 })
+      await expect(tid(p, 'done')).toHaveAttribute('data-state', 'proposed', { timeout: 120_000 })
+      await expect(tid(p, 'done')).toHaveAttribute('data-nonce', '0')
       const hash = (await tid(p, 'done').getAttribute('data-hash')) as Hex
       const txUrl = `${baseURL}/#/safe/${SEPOLIA}/${shared}/tx/${hash}`
       await p.goto(txUrl)
@@ -221,7 +223,7 @@ test.describe('Estimated balance changes before signing', () => {
       await p.goto(txUrl)
       panel = await ran(p, 'checked')
       await expect(panel.getByTestId('balance-changes-not-run')).toContainText('couldn’t simulate')
-      await expect(panel.getByTestId('balance-changes-not-run')).toContainText('Only whether the Safe’s call fails now was checked: it doesn’t.')
+      await expect(panel.getByTestId('balance-changes-fails')).toHaveCount(0)
       await expect(panel.getByTestId('balance-change')).toHaveCount(0)
       await snap(p, 'tx-checked')
       await refuse(p, [])

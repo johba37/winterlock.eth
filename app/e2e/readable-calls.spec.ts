@@ -113,14 +113,15 @@ test.describe('readable calls', () => {
     await expect(parts).toHaveCount(3)
     // the deposit, read with the registry's WETH descriptor
     await expect(parts.nth(0)).toHaveAttribute('data-read', 'yes')
-    await expect(parts.nth(0)).toContainText('Call 1 of the batch')
     await expect(parts.nth(0).getByTestId('readable-intent')).toHaveText('Wrap')
-    await expect(parts.nth(0)).toContainText('0.1 ETH')
+    await expect(parts.nth(0).locator('[data-testid="readable-value"][data-kind="amount"]')).toHaveAttribute('data-amount', String(parseEther('0.1')))
+    // exact words: an ERC-7730 reading doesn't show what the contract does
     await expect(block.getByTestId('readable-source')).toContainText('It doesn’t show that the contract does that.')
     // the same function at an address the registry doesn't bind: a guess from the bundled list
     await expect(parts.nth(1)).toHaveAttribute('data-read', 'no')
-    await expect(parts.nth(1).getByTestId('readable-why')).toHaveText('The bundled ERC-7730 registry doesn’t describe this contract.')
+    await expect(parts.nth(1).getByTestId('readable-why')).toHaveAttribute('data-why', 'none')
     await expect(parts.nth(1).getByTestId('readable-guess')).toContainText('deposit()')
+    // exact words: a guessed name isn't what the contract does
     await expect(parts.nth(1).getByTestId('readable-guess')).toContainText('this is a guess at the function’s name, not what the contract does')
     // nothing names the third: its selector, and the raw call stays in the decoded batch
     const sel = poke.slice(0, 10)
@@ -135,10 +136,12 @@ test.describe('readable calls', () => {
     // 4byte.directory, switched on: asked with the selector's first two bytes only
     await p.goto(`${baseURL}/#/settings`)
     await expect(tid(p, 'service-switch-selector-names')).not.toBeChecked()
+    // exact words: what 4byte.directory gets, nothing until it is switched on (the outside services' text)
     await expect(tid(p, 'service-selector-names')).toContainText('Off until you switch it on.')
     await tid(p, 'service-switch-selector-names').check()
     await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${hash}`)
     await expect(tid(p, 'readable-part').nth(2).getByTestId('readable-guess')).toContainText(POKE, { timeout: 30_000 })
+    // exact words: a guess from a directory where anyone can add a name
     await expect(tid(p, 'readable-part').nth(2).getByTestId('readable-guess')).toContainText('4byte.directory, where anyone can add a name')
     expect(fourByte).toEqual([`https://www.4byte.directory/api/v1/signatures/?hex_signature=${sel.slice(0, 6)}`])
 
@@ -192,7 +195,8 @@ test.describe('readable calls', () => {
     )
     const message = tid(p, 'readable').getByTestId('readable-message')
     await expect(message.getByTestId('readable-intent')).toHaveText('Authorize spending of token', { timeout: 30_000 })
-    await expect(message).toContainText('0.25 WETH', { timeout: 30_000 })
+    await expect(message.locator('[data-testid="readable-value"][data-kind="amount"]')).toHaveAttribute('data-amount', '250000000000000000', { timeout: 30_000 })
+    await expect(message).toContainText('WETH')
     await expect(message).toContainText('2030-03-17T17:46:40Z')
     await expect(message).toContainText('alice.eth')
     await tid(p, 'dapp-reject').click()

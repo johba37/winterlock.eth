@@ -157,7 +157,7 @@ function PartView(props: { p: Part; ctx: Ctx; looked?: Guess[] | string }) {
         <ReadingView r={p.result.reading} ctx={ctx} />
       ) : (
         <>
-          <p class="small" data-testid="readable-why">
+          <p class="small" data-testid="readable-why" data-why={p.operation === 1 ? 'delegatecall' : p.result.why}>
             {p.operation === 1 ? 'A delegatecall: the contract’s code runs as the Safe itself, so a description of calls to it doesn’t apply.' : notReadWhy(p.result)}
           </p>
           {p.guesses.length > 0 && <GuessView guesses={p.guesses} from="the list that comes with Winterlock" />}
@@ -253,7 +253,7 @@ function LineView(props: { l: Line; ctx: Ctx }) {
   return (
     <>
       <dt style={pad}>{l.label}</dt>
-      <dd data-testid="readable-value">
+      <dd data-testid="readable-value" data-kind={l.shown.kind} data-amount={l.shown.kind === 'amount' ? String(l.shown.amount) : undefined}>
         <ShownView s={l.shown} ctx={ctx} />
       </dd>
     </>
