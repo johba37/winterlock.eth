@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Wallet · Winterlock</title>
-  <meta name="description" content="Set up a personal Safe on Sepolia, choose where to keep your keys, or rehearse a treasury migration. Use test funds only.">
+  <meta name="description" content="Create a personal Safe on Ethereum or add hash-based signers to an existing Safe. Manage devices, review payments and plan your treasury migration.">
   <meta property="og:title" content="Winterlock Wallet">
-  <meta property="og:description" content="Set up a personal Safe on Sepolia, choose where to keep your keys, or rehearse a treasury migration. Use test funds only.">
+  <meta property="og:description" content="Create a personal Safe on Ethereum or add hash-based signers to an existing Safe. Manage devices, review payments and plan your treasury migration.">
   <meta name="color-scheme" content="light">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../design/tokens.css">
@@ -51,12 +51,12 @@
         <div class="stack prose">
           <p class="t-label">Wallet</p>
           <h1 id="h-title" class="t-display">Your first post‑quantum wallet</h1>
-          <p class="t-lead">Make a personal Safe on Sepolia. Try a transfer with hash-based keys while your existing wallet stays untouched.</p>
+          <p class="t-lead">Your Ethereum wallet runs in Chrome’s side panel. Sign with hash-based keys on a new Safe or one you already use.</p>
           <div class="cluster">
-            <a class="btn btn--primary" href="../extension/">Try Winterlock</a>
+            <a class="btn btn--primary" href="../extension/">Get Winterlock</a>
             <a class="btn btn--secondary" href="../check/">Check a wallet or Safe</a>
           </div>
-          <p class="t-small t-muted">Use test funds only. The audit is in progress. The Ethereum screens below preview a future release.</p>
+          <a class="more-link" href="../security/">8/8 parts of the signing core verified in Lean →</a>
         </div>
         <figure class="shot-stack" data-shot-stack>
       <div class="shot-stack__stage">
@@ -130,22 +130,22 @@
           </div>
         </div>
       </div>
-      <figcaption class="t-small t-muted">A mockup of 0.4.0, on Ethereum, with sample data.</figcaption>
+      <figcaption class="t-small t-muted">Home, Receive and Send on Ethereum. Balances and addresses are examples.</figcaption>
     </figure>
       </div>
     </section>
 
     <section class="stratum stratum--snow" aria-labelledby="h-ways">
       <div class="wrap stack stack--lg">
-        <h2 id="h-ways">Start with a test transfer</h2>
+        <h2 id="h-ways">Set up your wallet</h2>
         <div class="columns">
           <div class="stack stack--sm prose">
             <h3>A wallet of your own</h3>
-            <p>Choose <strong>Make my Winterlock Wallet</strong> in the extension. You’re the only signer. Use fresh test words and send a small amount of test ETH or USDC to another Sepolia address you control.</p>
+            <p>Choose <strong>Make my Winterlock Wallet</strong> in the extension. You’re the only signer. Open Receive to find your new Safe address.</p>
           </div>
           <div class="stack stack--sm prose">
             <h3>Already use Safe?</h3>
-            <p>Use a separate test Safe. Your team can change signers one at a time while the Safe keeps its address. Adding a signer alone may still leave enough ECDSA keys to approve a transfer.</p>
+            <p>Share your Winterlock signer address with your team. Replace existing signers one at a time without moving the Safe’s funds.</p>
           </div>
         </div>
         <div class="cluster">
@@ -160,16 +160,16 @@
         <h2 id="devices">Choose where your keys live</h2>
         <div class="columns">
           <div class="stack stack--sm">
-            <p class="t-label">Released · Sepolia</p>
+            <p class="t-label">Available now</p>
             <h3>Start in your browser</h3>
             <p>The extension can manage keys and sign transfers. To keep administrative changes offline, use the Android admin app or an ESP32 board. Your browser still signs payments.</p>
             <a class="more-link" href="../extension/#h-need">Check the requirements →</a>
           </div>
           <div class="stack stack--sm">
-            <p class="t-label">Experimental · Separate test build</p>
+            <p class="t-label">Experimental · Android companion</p>
             <h3>Sign offline with Android</h3>
-            <p>Our companion prototype keeps both keys on an offline phone. The browser prepares requests and exchanges QR codes with the phone. This build is still in testing.</p>
-            <a class="more-link" href="../hardware-wallet/">See experiments and hardware preorder updates →</a>
+            <p>The companion keeps both keys on an offline phone. The browser prepares requests and exchanges QR codes with the phone. This setup uses a separate build.</p>
+            <a class="more-link" href="../hardware-wallet/">Explore offline devices →</a>
           </div>
         </div>
       </div>
@@ -227,7 +227,7 @@
 
     <section class="stratum stratum--snow" aria-labelledby="h-transfer">
       <div class="wrap stack stack--lg">
-        <h2 id="h-transfer">Your first transfer in 0.3.0</h2>
+        <h2 id="h-transfer">Your first transfer</h2>
         <ol class="step-list step-list--across">
           <li><p><strong>Review.</strong> Check the recipient, amount and maximum fee.</p></li>
           <li><p><strong>Sign.</strong> The browser uses a fresh one-time key.</p></li>
@@ -241,7 +241,7 @@
       <div class="wrap stack stack--lg">
         <p class="t-label">For Safe treasuries</p>
         <h2 id="treasuries">What if ECDSA breaks before Hegotá?</h2>
-        <p class="t-lead">Practice on a test Safe with the same signing threshold as your treasury. Check modules and other ways funds can move outside that threshold.</p>
+        <p class="t-lead">Start with your Safe’s threshold. Review modules and other ways funds can move outside that threshold.</p>
         <ol class="step-list step-list--across">
           <li><p><strong>Prevent theft.</strong> Could compromised ECDSA keys alone still reach the threshold?</p></li>
           <li><p><strong>Keep approvals possible.</strong> Could the remaining hash-based signers reach it without ECDSA?</p></li>
@@ -250,7 +250,7 @@
         <p>In a 2-of-3 Safe, replacing one ECDSA signer leaves two who can still approve together. Replacing two lets the hash-based pair approve on their own.</p>
         <div class="cluster">
           <a class="btn btn--primary" href="../check/">Check your Safe</a>
-          <a class="btn btn--secondary" href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Plan a rehearsal with us</a>
+          <a class="btn btn--secondary" href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Plan your migration with us</a>
           <a class="more-link" href="../freeze-or-fork/">Explore both scenarios →</a>
         </div>
       </div>
@@ -259,8 +259,7 @@
     <section class="stratum stratum--snow" aria-labelledby="h-0-4-0">
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm prose">
-          <h2 id="h-0-4-0">Preview of 0.4.0</h2>
-          <p class="t-small t-muted">Not released yet; 0.3.0 is out now, on Sepolia.</p>
+          <h2 id="h-0-4-0">Inside the extension</h2>
         </div>
         <div class="columns">
           <div class="stack stack--sm">
@@ -432,10 +431,10 @@ gets <span class="g-a">====</span>
 
     <section class="stratum stratum--snow stratum--compact" aria-labelledby="h-status">
       <div class="wrap stack">
-        <h2 id="h-status">Where it stands</h2>
-        <div class="note note--pending">
-          <p class="note__title">Sepolia only, audit under way</p>
-          <p>Winterlock runs only on Sepolia, Ethereum’s test network. Nothing is audited yet: use test funds only.</p>
+        <h2 id="h-status">Verify your signer</h2>
+        <div class="note note--protected">
+          <p class="note__title">8/8 parts of the signing core verified in Lean</p>
+          <p>Inspect the rules for device access and payments, then run the checks against the contract code.</p>
         </div>
         <div class="cluster">
           <a class="btn btn--secondary" href="../security/">Security</a>
@@ -458,7 +457,7 @@ gets <span class="g-a">====</span>
             </svg>
             <span>Winterlock</span>
           </a>
-          <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
+          <p class="t-small t-muted">Post-quantum Ethereum wallet built on Safe</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
           <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
@@ -469,7 +468,7 @@ gets <span class="g-a">====</span>
           <a href="https://pq.ethereum.org" rel="noopener noreferrer">Source: Ethereum PQ roadmap</a>
         </nav>
         <div class="stack stack--sm" id="contact">
-          <p class="t-small">Planning ahead for a treasury or a DAO? We help read a result, weigh the options and try a migration on a testnet.</p>
+          <p class="t-small">Managing a treasury or DAO? We can review your Safe and help plan your signer migration.</p>
           <div class="cluster">
             <a class="btn btn--secondary" href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Book a 30-minute call</a>
             <a class="btn btn--quiet" href="https://forum.safefoundation.org/t/post-quantum-owners-for-safe-hash-based-signers-winterlock/7165" rel="noopener noreferrer">Discuss on the Safe forum</a>

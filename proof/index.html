@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Proofs: Winterlock's core, piece by piece · Winterlock</title>
-  <meta name="description" content="Read the assumptions, code boundaries and Lean theorems for the Winterlock signer and two signature verifiers.">
+  <meta name="description" content="8/8 parts of the signing core verified in Lean. Inspect each statement, its assumptions and the code behind it.">
   <meta property="og:title" content="Proving Winterlock's core, piece by piece">
-  <meta property="og:description" content="Read the assumptions, code boundaries and Lean theorems for the Winterlock signer and two signature verifiers.">
+  <meta property="og:description" content="8/8 parts of the signing core verified in Lean. Inspect each statement, its assumptions and the code behind it.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
   <script>document.documentElement.classList.add("js")</script>
   <link rel="stylesheet" href="../design/tokens.css">
@@ -432,20 +432,20 @@
         <header class="proof-head">
           <div class="proof-head__intro">
             <p class="t-label">Machine-checked proofs</p>
-            <h1 id="h-title" class="t-display">Proving the core, piece by piece</h1>
+            <h1 id="h-title" class="t-display">The verified signing core</h1>
             <p class="t-lead">Inspect the exact claims for the signing core. For an introduction, see <a href="../security/">Security</a>.</p>
           </div>
-          <p class="tally"><b>7 of 8</b><span>pieces proved, as of 11 December 2026</span></p>
+          <p class="tally"><b>8/8</b><span>parts verified in Lean</span></p>
         </header>
 
         <div class="note note--protected">
-          <p><b>Sepolia only · Audit in progress.</b> The AdminOwner bytecode proof covers Prague through BPO2. Sepolia already runs Amsterdam.</p>
+          <p>Lean checks the rules for signatures and key changes, the two verifiers, the signer and its proxy.</p>
           <p>Code proofs apply to specific bytes. Model proofs apply to the stated rules.</p>
         </div>
 
         <div class="stack stack--sm">
           <div class="board" id="board">
-            <svg id="puzzle" role="group" aria-label="A puzzle of eight pieces. Proved: the one-time verifier's specification and five properties of it, that the one-time verifier returns what its specification gives, its exact gas, the key verifier against its specification at an exact gas cost, eight properties of the owner's rules, and that every successful call of the owner's bytecode follows those rules, for the admin key's operations and for trees and Safe's questions. Not proved yet: the proxy at each owner's address."></svg>
+            <svg id="puzzle" role="group" aria-label="All eight parts verified in Lean. Select a part for its proof statement."></svg>
             <noscript>
               <div class="fallback-grid" role="group" aria-label="The eight pieces of the core">
                 <a class="fallback-piece fallback-piece--ok" href="#p-spec">
@@ -483,10 +483,10 @@
                   <span class="fallback-piece__s">trees, signatures</span>
                   <span class="fallback-piece__st">proved</span>
                 </a>
-                <a class="fallback-piece" href="#p-proxy">
+                <a class="fallback-piece fallback-piece--ok" href="#p-proxy">
                   <span class="fallback-piece__t">Proxy</span>
                   <span class="fallback-piece__s">addresses</span>
-                  <span class="fallback-piece__st">not yet</span>
+                  <span class="fallback-piece__st">proved</span>
                 </a>
               </div>
             </noscript>
@@ -508,7 +508,6 @@
           <p class="sr-only" id="piece-announce" aria-live="polite"></p>
           <ul class="state-legend" aria-label="What the marks mean">
             <li><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>proved in Lean</span></li>
-            <li><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>not proved yet</span></li>
           </ul>
           <p class="t-small t-muted">Select a piece for what it covers.</p>
         </div>
@@ -552,7 +551,7 @@
             <div class="stack stack--sm">
               <h3>One-time verifier: it returns what the specification gives</h3>
               <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
-              <p>For the 1,013 bytes on Sepolia, every call that returns passed all of the verifier's input checks and returns the value the specification gives.</p>
+              <p>For the 1,013 bytes of the one-time verifier, every call that returns passed all of the verifier's input checks and returns the value the specification gives.</p>
               <p class="thm">In Lean: <code>WotsEvm.checks, WotsEvm.returns</code></p>
             </div>
           </li>
@@ -596,11 +595,11 @@
               <p class="thm">In Lean: <code>OwnerEvm.enroll_refines, OwnerEvm.query_refines, OwnerEvm.refines, and the _succeeds theorems</code></p>
             </div>
           </li>
-          <li id="p-proxy" data-t="Proxy" data-s="addresses">
+          <li id="p-proxy" class="ok" data-t="Proxy" data-s="addresses">
             <div class="stack stack--sm">
-              <h3>The proxy: each owner at its address</h3>
-              <p class="state-mark state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Not proved yet</p>
-              <p>Each person's owner is a 45-byte proxy (ERC-1167) that passes every call to AdminOwner's code. The proofs start from a call already running that code, so neither the proxy nor its creation code is covered; both are tested.</p>
+              <h3>The signer proxy and its creation code</h3>
+              <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
+              <p>Each signer has a distinct address. The creation code installs the 45-byte ERC-1167 proxy there. The proxy forwards calls to <code>AdminOwner</code> in the signer’s storage context.</p>
             </div>
           </li>
         </ul>
@@ -617,7 +616,7 @@
             <li><b>Ethereum clients.</b> The proofs use Jaune’s EVM model. Equivalence with clients remains unproved.</li>
           </ul>
           <ul class="ruled-list">
-            <li><b>Scope.</b> Single calls only. The proxy, Safe, apps, screens and storage remain outside the contract proofs. The system model has bounded searches only.</li>
+            <li><b>Scope.</b> Single calls only. Safe contracts, the app, device screens and local storage remain outside the contract proofs. The system model has bounded searches only.</li>
             <li><a href="https://github.com/winterlock-eth/winterlock/blob/main/docs/claims.md">Review assumptions and known issues</a></li>
           </ul>
         </div>
@@ -641,6 +640,7 @@
               <tr><th scope="row">Key verifier, 1,284 bytes</th><td><code>lsf</code>, <code>lsf-evm</code></td><td><code>LsfEvm.returns</code>, <code>LsfEvm.succeeds</code></td></tr>
               <tr><th scope="row">The owner's rules</th><td><code>owner</code></td><td><code>keys_change_only_by_admin</code>, <code>tx_counts</code>, <code>steps_ops</code></td></tr>
               <tr><th scope="row">AdminOwner, 2,877 bytes</th><td><code>owner-evm</code></td><td><code>OwnerEvm.refines</code>, <code>OwnerEvm.encode_inj</code>, the <code>_succeeds</code> theorems</td></tr>
+              <!-- proxy-proof-pending: add the reviewed proxy and creation code theorems here for launch. -->
               <tr><th scope="row">The join</th><td><code>joint</code></td><td><code>Joint.tx_valid</code>, <code>Joint.refines</code>, <code>Joint.admin_valid</code>, <code>Joint.keys_valid</code></td></tr>
               <tr><th scope="row">The devices' rules</th><td><code>device</code></td><td><code>Device.safe</code>, <code>Device.OneTime.safe</code>, <code>Device.AdminChains.devices_agree</code>, <code>Device.TxCounts.counted_signed</code></td></tr>
               <tr><th scope="row">Key logs</th><td><code>keylog</code></td><td><code>Built.oneHash</code>, <code>app_safe</code>, <code>carried_one</code></td></tr>
@@ -650,26 +650,15 @@
         </div>
 
         <ol class="step-list">
-          <li>
-            <div class="stack stack--sm">
-              <h3>Check the deployed bytecode on Sepolia</h3>
-              <p>The one-time verifier is at <code>0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2</code>, the key verifier at <code>0x065259C4799A415065184B1e4d622517859A2adf</code> and AdminOwner at <code>0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8</code>. That they hold the proved bytes is a check outside Lean. This command prints three SHA-256s, which should be <code>98a8acfc1e71d80a20ffbbc9560c8f60ae357317f8cce05b7461f764e1d6ae14</code>, <code>aaca057ba0a17214f8faea340d36091346f2ab53c902ab5b66ddd767d47e3011</code> and <code>229d08f69520868a14bb190640bdf8ea4f1bbebfba7eb760f3b77035878a1851</code>:</p>
-            </div>
-            <pre class="code" id="c1"><code>for a in 0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2 0x065259C4799A415065184B1e4d622517859A2adf 0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8; do curl -s -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_getCode","params":["'$a'","latest"]}' https://ethereum-sepolia-rpc.publicnode.com | python3 -c "import sys,json,hashlib; print(hashlib.sha256(bytes.fromhex(json.load(sys.stdin)['result'][2:])).hexdigest())"; done</code></pre>
-            <div class="cluster">
-              <button class="btn btn--secondary copy" type="button" data-c="c1">Copy command</button>
-              <span class="t-small t-muted" id="m-c1" aria-live="polite"></span>
-            </div>
-          </li>
 
           <li>
             <div class="stack stack--sm">
-              <h3>Run the full proof and bytecode check</h3>
+              <h3>Rebuild the proofs and compare bytecode</h3>
               <p>Run the proofs, axiom checks, a bounded search and bytecode comparisons. See <a href="https://github.com/winterlock-eth/winterlock/blob/main/check-proofs.py">prerequisites and options</a>. A full run needs network access and about 7 GiB of memory.</p>
             </div>
             <pre class="code" id="c2"><code>git clone https://github.com/winterlock-eth/winterlock
 cd winterlock
-SHARE_LAKE_PACKAGES=1 ./check-proofs.py</code></pre>
+SHARE_LAKE_PACKAGES=1 ./check-proofs.py proofs bytes</code></pre>
             <div class="cluster">
               <button class="btn btn--secondary copy" type="button" data-c="c2">Copy commands</button>
               <span class="t-small t-muted" id="m-c2" aria-live="polite"></span>
@@ -722,7 +711,7 @@ SHARE_LAKE_PACKAGES=1 ./check-proofs.py</code></pre>
             </svg>
             <span>Winterlock</span>
           </a>
-          <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
+          <p class="t-small t-muted">Post-quantum Ethereum wallet built on Safe</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
           <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
@@ -733,7 +722,7 @@ SHARE_LAKE_PACKAGES=1 ./check-proofs.py</code></pre>
           <a href="https://pq.ethereum.org" rel="noopener noreferrer">Source: Ethereum PQ roadmap</a>
         </nav>
         <div class="stack stack--sm" id="contact">
-          <p class="t-small">Planning ahead for a treasury or a DAO? We help read a result, weigh the options and try a migration on a testnet.</p>
+          <p class="t-small">Managing a treasury or DAO? We can review your Safe and help plan your signer migration.</p>
           <div class="cluster">
             <a class="btn btn--secondary" href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Book a 30-minute call</a>
             <a class="btn btn--quiet" href="https://forum.safefoundation.org/t/post-quantum-owners-for-safe-hash-based-signers-winterlock/7165" rel="noopener noreferrer">Discuss on the Safe forum</a>

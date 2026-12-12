@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Browser extension 0.3.0: Winterlock in Chrome · Winterlock</title>
-  <meta name="description" content="Try Winterlock 0.3.0 on Sepolia. Download the extension, verify it and load it in Chromium. Test funds only.">
-  <meta property="og:title" content="Winterlock browser extension 0.3.0">
-  <meta property="og:description" content="Try Winterlock 0.3.0 on Sepolia. Download the extension, verify it and load it in Chromium. Test funds only.">
+  <title>Get the Winterlock extension</title>
+  <meta name="description" content="Install the Winterlock Ethereum wallet in your browser. Create a Safe, manage signing devices and send your first payment.">
+  <meta property="og:title" content="Winterlock for your browser">
+  <meta property="og:description" content="Install the Winterlock Ethereum wallet in your browser. Create a Safe, manage signing devices and send your first payment.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../design/tokens.css">
   <link rel="stylesheet" href="../design/base.css">
@@ -57,10 +57,10 @@
   <main>
     <section class="stratum stratum--snow stratum--flush stratum--grain" aria-labelledby="page-title">
       <div class="wrap stack">
-        <p class="t-label">Browser extension 0.3.0</p>
+        <p class="t-label">Browser extension</p>
         <h1 id="page-title">Winterlock in your browser</h1>
-        <p class="t-lead">Create a personal Safe and try a transfer in Chrome’s side panel. Use a fresh browser profile, new test words and Sepolia test funds only.</p>
-        <p>Version 0.3.0 stores signing keys in this profile without a wallet password. <a href="../hardware-wallet/#experiments">Compare offline admin options.</a></p>
+        <p class="t-lead">Create your wallet, connect to sites and approve payments from Chrome’s side panel.</p>
+        <a class="more-link" href="../hardware-wallet/#experiments">Compare offline signing options →</a>
       </div>
     </section>
 
@@ -69,27 +69,20 @@
         <div class="stack">
           <h2 id="h-get">Download</h2>
           <div class="cluster">
-            <a class="btn btn--primary" href="https://github.com/winterlock-eth/winterlock/releases/download/extension-v0.3.0/winterlock-extension-0.3.0.zip" rel="noopener noreferrer">Download the extension (1.9 MB)</a>
+            <button type="button" class="btn btn--primary" disabled data-release-download>Download Winterlock</button>
           </div>
-          <p class="prose t-small t-muted">The download comes from the GitHub release. Its SHA-256 is below: compare it before you unpack.</p>
-          <dl class="kv">
-            <div class="kv__row"><dt>File</dt><dd><code>winterlock-extension-0.3.0.zip</code>, 1,908,723 bytes</dd></div>
-            <div class="kv__row"><dt>SHA-256</dt><dd><code>a681e78708fe7d93f6c3f3709f226a586018ca7c31dce88fedd95b0078636005</code></dd></div>
-            <div class="kv__row"><dt>Built from</dt><dd><a href="https://github.com/winterlock-eth/winterlock/commit/9fced477a8a9b45f9bfd746db9c7e33a73c20c81" rel="noopener noreferrer"><code>9fced477a8a9</code></a>, tag <a href="https://github.com/winterlock-eth/winterlock/releases/tag/extension-v0.3.0" rel="noopener noreferrer"><code>extension-v0.3.0</code></a></dd></div>
-            <div class="kv__row"><dt>Extension ID</dt><dd><code>ejblmljcmhepodkhfkhjnahbdipehhib</code></dd></div>
-            <div class="kv__row"><dt>Relayer</dt><dd><code>https://relayer.offbearin.gs</code>, on Sepolia; Settings can name another</dd></div>
-          </dl>
-          <p class="prose t-small t-muted">To compare the SHA-256: <code>shasum -a 256 winterlock-extension-0.3.0.zip</code> on a Mac, <code>sha256sum</code> on Linux.</p>
+          <p class="prose t-small t-muted">Verify the ZIP against the SHA-256 checksum in the release before unpacking it.</p>
+          <!-- release-details -->
         </div>
 
         <div class="stack rule-top">
           <h2 id="h-install">Load it</h2>
           <div class="columns">
             <ol class="step-list" role="list">
-              <li>Unpack the zip. It holds one folder, <code>winterlock-extension-0.3.0</code>. Put that folder where it can stay: Chrome loads the extension from it each time it starts.</li>
+              <li>Unpack the ZIP and keep the extension folder where Chrome can load it.</li>
               <li>Open <code>chrome://extensions</code> and turn on <b>Developer mode</b>, top right.</li>
               <li>Click <b>Load unpacked</b> and choose the folder.</li>
-              <li>Check that the ID under Winterlock is <code>ejblmljcmhepodkhfkhjnahbdipehhib</code>, and the version 0.3.0 (9fced477a8a9).</li>
+              <li>Compare the extension ID and version with the release details.</li>
               <li>Pin Winterlock in the toolbar. Its button opens the app in the side panel.</li>
             </ol>
             <div class="stack stack--sm">
@@ -97,7 +90,6 @@
               <ul class="ruled-list">
                 <li><b>For compatible updates,</b> replace the folder's files with the new version's, then click the reload arrow on Winterlock's card in <code>chrome://extensions</code>.</li>
                 <li><b>Keep the extension installed.</b> Removing it deletes this browser’s keys and signing history.</li>
-                <li><b>Moving from 0.2.x?</b> Version 0.3.0 cannot manage the earlier signer. Keep the old profile and use new words in a fresh profile for 0.3.0.</li>
               </ul>
             </div>
           </div>
@@ -110,17 +102,17 @@
         <div class="stack">
           <h2 id="h-need">What you need</h2>
           <ul class="ruled-list">
-            <li><b>Chrome, Edge or Brave, on a computer.</b> The tests run in Chromium.</li>
-            <li><b>Choose an admin device.</b> Start in this browser or keep admin approvals on an <a href="../hardware-wallet/#android">offline Android phone</a> or an <a href="../board/">ESP32 with firmware 0.4.0</a>. The browser signs transactions.</li>
-            <li><b>Choose a Safe.</b> Make your own or join a test Safe. The Sepolia relayer offers free setup and 2 test USDC per new Safe while supplies last. Check the maximum fee before signing.</li>
+            <li><b>A desktop browser.</b> Use Chrome, Edge or Brave.</li>
+            <li><b>An admin key.</b> Choose where to keep it. Your admin key decides which devices can sign.</li>
+            <li><b>A Safe.</b> Create a personal wallet or join an existing Safe.</li>
           </ul>
         </div>
         <div class="stack">
-          <h2 id="h-inside">Your first test</h2>
+          <h2 id="h-inside">Your first payment</h2>
           <ol class="step-list">
-            <li>Write down the new admin words in order and pass the backup check. Keep these words separate from every real wallet.</li>
-            <li>Choose <b>Make my Winterlock Wallet</b>. You can receive at the new address before the first transfer deploys your Safe.</li>
-            <li>Use a different Sepolia address you control as the recipient. Check the network, amount, fee and destination before you approve. Confirm the recipient’s balance afterward.</li>
+            <li>Write down your new admin words in order and complete the backup check.</li>
+            <li>Choose <b>Make my Winterlock Wallet</b>. Open Receive to find your Safe’s address.</li>
+            <li>Choose Send. Check the recipient, network, amount and fee, then sign the payment.</li>
           </ol>
           <h3>How the extension connects</h3>
           <p class="prose">This Manifest V3 extension uses the side panel. A page script offers the wallet to sites. Scripts load locally. See <a href="privacy/">privacy</a> for network requests, WalletConnect and data retention.</p>
@@ -132,36 +124,17 @@
       <div class="wrap stack">
         <h2 id="h-check">Check it yourself</h2>
         <div class="stack stack--sm">
-          <h3>Build the same bytes</h3>
-          <p class="prose t-muted">The zip is reproducible: the same commit and the same tools give the same bytes. Two builds in different folders, one from a fresh checkout, gave the zip on this page; a build on another machine hasn't been compared yet. With Rust's installer, rustup, and Node 24.14.0 in place:</p>
-          <pre class="code"><code>rustup toolchain install 1.98.1 --target wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.130 --locked
-git clone https://github.com/winterlock-eth/winterlock
-cd winterlock/app
-git checkout extension-v0.3.0
-npm ci
-WC=$(unzip -p ~/Downloads/winterlock-extension-0.3.0.zip 'winterlock-extension-0.3.0/assets/index-*.js' | grep -oE '"[0-9a-f]{32}"' | tr -d '"')
-RUSTUP_TOOLCHAIN=1.98.1 RELAYER_URL=https://relayer.offbearin.gs VITE_WALLETCONNECT_PROJECT_ID=$WC npm run extension:zip
-cat release-extension/SHA256SUMS</code></pre>
-          <p class="prose t-small t-muted">The last command prints the SHA-256 above. Two local builds matched, including a clean checkout. Reproduction on a second machine remains open. The relayer's address is part of the build, and so is the WalletConnect project ID, as in every WalletConnect wallet's code: a rebuild needs the same ones. The third line reads the ID from the zip you downloaded (change the path to where it is). How the zip is packed, and why, is in <code>app/scripts/pack-extension.mjs</code>.</p>
+          <h3>Verify your download</h3>
+          <p>In the folder where you saved the ZIP, run the command for your system with the downloaded filename. Compare the entire result with the release checksum.</p>
+          <pre class="code"><code># macOS
+shasum -a 256 winterlock-extension-*.zip
+
+# Linux
+sha256sum winterlock-extension-*.zip</code></pre>
         </div>
       </div>
     </section>
 
-    <section class="stratum stratum--snow stratum--compact" aria-labelledby="h-caveats">
-      <div class="wrap stack">
-        <h2 id="h-caveats" class="sr-only">Caveats</h2>
-        <div class="columns">
-          <div class="note note--pending">
-            <p><b>Sepolia only.</b> The extension and signer contracts are unaudited.</p>
-          </div>
-          <div class="note">
-            <p>The extension isn't in the Chrome Web Store: you load it by hand, and Chrome doesn't update it. This page names the newest build.</p>
-            <p>What it keeps and what it sends, to whom: <a href="privacy/">privacy</a>.</p>
-          </div>
-        </div>
-      </div>
-    </section>
   </main>
 
   <div class="page-end stratum--dusk" data-v="V-17"></div>
@@ -177,7 +150,7 @@ cat release-extension/SHA256SUMS</code></pre>
             </svg>
             <span>Winterlock</span>
           </a>
-          <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
+          <p class="t-small t-muted">Post-quantum Ethereum wallet built on Safe</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
           <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
@@ -188,7 +161,7 @@ cat release-extension/SHA256SUMS</code></pre>
           <a href="https://pq.ethereum.org" rel="noopener noreferrer">Source: Ethereum PQ roadmap</a>
         </nav>
         <div class="stack stack--sm" id="contact">
-          <p class="t-small">Planning ahead for a treasury or a DAO? We help read a result, weigh the options and try a migration on a testnet.</p>
+          <p class="t-small">Managing a treasury or DAO? We can review your Safe and help plan your signer migration.</p>
           <div class="cluster">
             <a class="btn btn--secondary" href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Book a 30-minute call</a>
             <a class="btn btn--quiet" href="https://forum.safefoundation.org/t/post-quantum-owners-for-safe-hash-based-signers-winterlock/7165" rel="noopener noreferrer">Discuss on the Safe forum</a>

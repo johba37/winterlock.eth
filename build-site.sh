@@ -18,15 +18,29 @@
 #   extension/                 the browser extension's page and its privacy page; its zip stays on the GitHub release
 #                              (eth.limo serves no .zip), checked there against release.json
 # Usage: ./build-site.sh [out-dir]   (default: site-dist, which must not exist yet)
+# For local copy review only, run ./build-site.sh --launch-preview <out-dir>.
+# This omits the extension release and leaves the download button disabled.
 # Needs Node and npm. The result is the folder to pin to IPFS; nothing else in the repository
 # belongs in it. The board's images come from BOARD_IMAGES (default: build-release.sh's output
 # folder) or else from the GitHub release. The extension's zip is checked on its GitHub release, so
 # the site doesn't build until that release has it.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+preview=false
+if [[ "${1:-}" == --launch-preview ]]; then
+  preview=true
+  shift
+  : "${1:?name a separate output directory for the launch preview}"
+fi
 out="${1:-$here/site-dist}"
 if [ -e "$out" ]; then
   echo "$out exists already: remove it, or name another folder" >&2
+  exit 1
+fi
+# The preview describes the future proof milestone. Keep the public build off
+# until its last theorem references are available for the auditor table.
+if ! $preview && grep -Fq 'proxy-proof-pending' "$here/proof/index.html"; then
+  echo "Launch copy needs the signer proxy and creation code proofs. Use --launch-preview for local review." >&2
   exit 1
 fi
 (cd "$here/exposure" && npm ci --silent && npm run build --silent)
@@ -53,8 +67,14 @@ cp "$here/board/node_modules/esptool-js/LICENSE" "$out/board/esptool-js-LICENSE.
 node "$here/board/images.mjs" "$here/board/release.json" \
   "${BOARD_IMAGES:-$here/hardware/board-signer/firmware/target/release-image}" "$out/board"
 mkdir -p "$out/extension"
-cp "$here/extension/index.html" "$here/extension/release.json" "$out/extension/"
+cp "$here/extension/index.html" "$out/extension/"
 mkdir -p "$out/extension/privacy"
 cp "$here/extension/privacy/index.html" "$out/extension/privacy/"
-node "$here/extension/zip.mjs" "$here/extension/release.json" "$here/extension/index.html"
+if $preview; then
+  printf 'User-agent: *\nDisallow: /\n' > "$out/robots.txt"
+  echo "Local launch preview only. No extension download."
+else
+  node "$here/extension/zip.mjs" "$here/extension/release.json" "$out/extension/index.html" --render
+  cp "$here/extension/release.json" "$out/extension/"
+fi
 echo "site in $out: $(find "$out" -type f | wc -l) files, $(du -sh "$out" | cut -f1)"

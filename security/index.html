@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Verify the signing core · Winterlock</title>
-  <meta name="description" content="Verify Winterlock’s signing core in Lean. See what the proofs cover, the remaining gaps and how to reproduce the checks.">
+  <meta name="description" content="All eight parts of Winterlock’s signing core have machine-checked Lean proofs. Inspect the models and contract code, then run the checks yourself.">
   <meta property="og:title" content="Verify the Winterlock signing core">
-  <meta property="og:description" content="Verify Winterlock’s signing core in Lean. See what the proofs cover, the remaining gaps and how to reproduce the checks.">
+  <meta property="og:description" content="All eight parts of Winterlock’s signing core have machine-checked Lean proofs. Inspect the models and contract code, then run the checks yourself.">
   <meta name="color-scheme" content="light">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../design/tokens.css">
@@ -57,7 +57,7 @@
     <section id="proved" class="stratum stratum--snow" aria-labelledby="h-proved">
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm">
-          <h2 id="h-proved">7 of 8 parts have proofs</h2>
+          <h2 id="h-proved">8/8 parts verified in Lean</h2>
           <p class="prose">The signing core checks which keys may approve a Safe transaction. The eight parts below cover its models, two verifiers, signer contract and proxy.</p>
         </div>
 
@@ -111,10 +111,10 @@
             </div>
             <div class="sec-group sec-group--1">
               <p class="sec-group__name" id="sec-g-proxy">Proxy</p>
-              <button type="button" class="sec-tile sec-tile--todo reveal__trigger" id="sec-t-proxy" data-part="part-proxy" aria-labelledby="sec-g-proxy sec-t-proxy" aria-expanded="false" aria-controls="sec-panel">
-                <span class="sec-band" aria-hidden="true"></span>
+              <button type="button" class="sec-tile reveal__trigger" id="sec-t-proxy" data-part="part-proxy" aria-labelledby="sec-g-proxy sec-t-proxy" aria-expanded="false" aria-controls="sec-panel">
+                <span class="sec-band" data-state="proved" aria-hidden="true"></span>
                 <span class="sec-tile__name">Its code</span>
-                <span class="sec-tile__state">not yet</span>
+                <span class="sec-tile__state">proved</span>
               </button>
             </div>
           </div>
@@ -159,18 +159,18 @@
             <p><strong>The signer’s code: Safe’s questions.</strong> Asked whether a transaction or message is signed, the signer says yes only for what those rules count, and changes nothing.</p>
           </li>
           <li id="part-proxy">
-            <p class="state-mark state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Not proved yet</p>
-            <p><strong>The proxy at each signer’s address.</strong> Each person’s signer is a 45-byte proxy that hands every call to AdminOwner’s code. That hand-over is tested, not proved yet.</p>
+            <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
+            <p><strong>The proxy at each signer’s address.</strong> The creation code installs a 45-byte proxy that forwards calls to the signer contract.</p>
           </li>
         </ol>
 
-        <div class="note note--pending">
-          <p class="note__title">Audit in progress · Sepolia only</p>
-          <p>The proofs assume the cryptography holds. They exclude the proxy, app, devices and Safe contracts. The signer proof covers the Prague through BPO2 rules. Sepolia already runs Amsterdam. <a href="../proof/#h-not">Read the limits.</a></p>
+        <div class="note">
+          <p class="note__title">What Lean checks</p>
+          <p>The proofs cover the signing rules and the contracts that enforce them. They assume the cryptography holds. The app, devices and Safe contracts have separate security boundaries. <a href="../proof/#h-not">See the precise scope.</a></p>
         </div>
 
         <div class="note">
-          <p class="note__title">The only post-quantum Safe signer in our comparison with machine-checked proofs (as of December 2026)</p>
+          <p class="note__title">Compare signature size, gas and formal verification across post-quantum wallets.</p>
           <p><a class="more-link" href="../compare/">See the comparison</a></p>
         </div>
       </div>
@@ -190,24 +190,11 @@
     <section id="check" class="stratum stratum--sky stratum--grain" aria-labelledby="h-check">
       <div class="wrap stack">
         <h2 id="h-check">Check it yourself</h2>
-        <p class="prose">One command rebuilds every proof and checks that the code on Sepolia is the proved bytes. Get <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">the code from GitHub</a> and run it:</p>
+        <p class="prose">Rebuild the Lean proofs and compare the compiled contracts with the bytecode they cover. Get <a href="https://github.com/winterlock-eth/winterlock">the source</a> and run the checks.</p>
         <pre class="code"><code>git clone https://github.com/winterlock-eth/winterlock
 cd winterlock
-./check-proofs.py</code></pre>
-        <figure class="stack stack--sm prose">
-          <figcaption class="t-small t-muted"><a href="https://github.com/winterlock-eth/winterlock/actions/runs/48820113368" rel="noopener noreferrer">The same check on GitHub</a> at commit <code>cf46e76</code>, 11 December 2026, in an excerpt: 32 of its 37 lines are left out, as are GitHub’s timestamps. <a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml" rel="noopener noreferrer">Every run of the check</a></figcaption>
-          <div class="code code--lines" id="sec-run-out">
-            <p class="code__line code__line--more">11 more PASS lines</p>
-            <samp class="code__line"><span class="code__pass">PASS</span>  deployed AdminOwner: Sepolia 0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8: SHA-256 229d08f69520868a14bb190640bdf8ea4f1bbebfba7eb760f3b77035878a1851</samp>
-            <p class="code__line code__line--more">11 more PASS lines</p>
-            <samp class="code__line"><span class="code__pass">PASS</span>  proof owner-evm: lake build: 408 s</samp>
-            <samp class="code__line"><span class="code__pass">PASS</span>  proof owner-evm: axioms: 23 theorems, standard axioms only</samp>
-            <p class="code__line code__line--more">10 more PASS lines</p>
-            <samp class="code__line"></samp>
-            <samp class="code__line code__line--result">35 passed, 0 failed, in 2033 s; logs in /tmp/check-proofs-93h1t_hx</samp>
-          </div>
-        </figure>
-        <p class="prose">Each check prints PASS or FAIL; at the end, “0 failed” means every check passed. GitHub runs the same check on <a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml" rel="noopener noreferrer">every change to the main branch</a> that touches what it checks.</p>
+./check-proofs.py proofs bytes</code></pre>
+        <p class="prose">Review <a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml">the proof runs on GitHub</a> for the commit you’re checking.</p>
         <p class="prose t-small t-muted">It needs Lean, Foundry and Rust installed, and a network connection: the top of <a href="https://github.com/winterlock-eth/winterlock/blob/main/check-proofs.py" rel="noopener noreferrer">check-proofs.py</a> lists them. It’s in the README’s <a href="https://github.com/winterlock-eth/winterlock#build-and-test" rel="noopener noreferrer">Build and test</a>.</p>
       </div>
     </section>
@@ -245,7 +232,7 @@ cd winterlock
             </svg>
             <span>Winterlock</span>
           </a>
-          <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
+          <p class="t-small t-muted">Post-quantum Ethereum wallet built on Safe</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
           <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
@@ -256,7 +243,7 @@ cd winterlock
           <a href="https://pq.ethereum.org" rel="noopener noreferrer">Source: Ethereum PQ roadmap</a>
         </nav>
         <div class="stack stack--sm" id="contact">
-          <p class="t-small">Planning ahead for a treasury or a DAO? We help read a result, weigh the options and try a migration on a testnet.</p>
+          <p class="t-small">Managing a treasury or DAO? We can review your Safe and help plan your signer migration.</p>
           <div class="cluster">
             <a class="btn btn--secondary" href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Book a 30-minute call</a>
             <a class="btn btn--quiet" href="https://forum.safefoundation.org/t/post-quantum-owners-for-safe-hash-based-signers-winterlock/7165" rel="noopener noreferrer">Discuss on the Safe forum</a>

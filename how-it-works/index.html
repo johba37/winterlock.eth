@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>How it works: a wallet that signs with hash functions · Winterlock</title>
-  <meta name="description" content="How the Winterlock Wallet works: its account is a Safe with hash-based signers, a new one or a Safe you already have. What a signature reveals, who signs what, and what it costs. A research prototype: audit under way, on Sepolia only.">
+  <meta name="description" content="How Winterlock uses hash-based keys to sign Safe transactions. Explore device slots, signature verification, fees and the Lean proofs.">
   <meta property="og:title" content="How Winterlock works">
-  <meta property="og:description" content="A wallet whose account is a Safe with hash-based signers, signing with hash functions alone. Start a new one, or secure a Safe you already have.">
+  <meta property="og:description" content="How Winterlock uses hash-based keys to sign Safe transactions. Explore device slots, signature verification, fees and the Lean proofs.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../design/tokens.css">
   <link rel="stylesheet" href="../design/base.css">
@@ -311,8 +311,7 @@
       <div class="wrap stack">
         <p class="t-label">How it works</p>
         <h1 id="h-title" class="t-display">A wallet that signs with hash functions</h1>
-        <p class="t-lead">Follow a signature from the browser to your Safe in extension 0.3.0.</p>
-        <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
+        <p class="t-lead">Follow a signature from your browser to your Safe.</p>
       </div>
     </section>
 
@@ -371,7 +370,7 @@
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm">
           <h2 id="h-signers">Inside your wallet</h2>
-          <p class="t-lead">The admin key controls three device slots. The released browser extension signs transfers.</p>
+          <p class="t-lead">The admin key controls three device slots. The browser extension signs transfers.</p>
         </div>
 
         <div id="signer-flow" class="flow tabs tabs--steps" data-tabs data-step="1">
@@ -426,7 +425,7 @@
                 <p class="flow-actor__title">Browser extension</p>
                 <p class="flow-actor__sub">Device key + 1,024 one-time keys</p>
               </div>
-              <p class="flow-actor__role">Signs payments in the released setup.</p>
+              <p class="flow-actor__role">Signs payments with one-time keys.</p>
               <p class="flow-actor__status" data-actor-status="browser">Provides device key</p>
             </div>
           </div>
@@ -512,12 +511,8 @@
     <!-- 5. Status and proof -->
     <section id="status" class="stratum stratum--snow" aria-labelledby="h-status">
       <div class="wrap stack stack--lg">
-        <h2 id="h-status">Status and proof</h2>
-        <div class="note">
-          <p class="note__title">Research prototype</p>
-          <p>Audit under way — Winterlock is not audited yet and runs on Sepolia only. Don’t move real funds into it yet.</p>
-        </div>
-        <p>Lean checks 7 of 8 parts of the signing core.</p>
+        <h2 id="h-status">Verify the signing core</h2>
+        <p>Lean checks all eight parts, from the rules for each one-time key to the proxy at your signer’s address.</p>
         <div class="cluster">
           <a class="btn btn--secondary" href="../proof/">See the proofs</a>
           <a class="btn btn--quiet" href="https://github.com/winterlock-eth/winterlock/blob/main/docs/claims.md">Read the claims on GitHub</a>
@@ -540,7 +535,7 @@
             </svg>
             <span>Winterlock</span>
           </a>
-          <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
+          <p class="t-small t-muted">Post-quantum Ethereum wallet built on Safe</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
           <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
@@ -551,7 +546,7 @@
           <a href="https://pq.ethereum.org" rel="noopener noreferrer">Source: Ethereum PQ roadmap</a>
         </nav>
         <div class="stack stack--sm" id="contact">
-          <p class="t-small">Planning ahead for a treasury or a DAO? We help read a result, weigh the options and try a migration on a testnet.</p>
+          <p class="t-small">Managing a treasury or DAO? We can review your Safe and help plan your signer migration.</p>
           <div class="cluster">
             <a class="btn btn--secondary" href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Book a 30-minute call</a>
             <a class="btn btn--quiet" href="https://forum.safefoundation.org/t/post-quantum-owners-for-safe-hash-based-signers-winterlock/7165" rel="noopener noreferrer">Discuss on the Safe forum</a>

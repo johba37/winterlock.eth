@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Board firmware 0.4.0: put the signer on your board · Winterlock</title>
-  <meta name="description" content="Experimental ESP32 admin signer for Sepolia. Check compatibility before updating firmware over USB.">
+  <meta name="description" content="Set up the ESP32 developer board as an admin signer. Check firmware compatibility and connect over USB.">
   <meta property="og:title" content="Winterlock board firmware 0.4.0">
-  <meta property="og:description" content="Experimental ESP32 admin signer for Sepolia. Check compatibility before updating firmware over USB.">
+  <meta property="og:description" content="Set up the ESP32 developer board as an admin signer. Check firmware compatibility and connect over USB.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../design/tokens.css">
   <link rel="stylesheet" href="../design/base.css">
@@ -75,7 +75,7 @@
       <div class="wrap stack">
         <p class="t-label">Board firmware 0.4.0</p>
         <h1 id="page-title">ESP32 admin signer</h1>
-        <p class="t-lead">Experimental hardware for Sepolia. The board approves key changes over USB. Your browser signs transfers.</p>
+        <p class="t-lead">Use an ESP32 development board to approve key changes over USB. Your browser signs transfers.</p>
         <p>Already set up? <a href="#h-keeps">Check compatibility before flashing.</a> An update can leave you unable to sign for an earlier account.</p>
         <a class="more-link" href="../hardware-wallet/">Looking for hardware wallet preorder updates? →</a>
       </div>
@@ -182,10 +182,10 @@ cat ../board-images/SHA256SUMS</code></pre>
         <h2 id="h-caveats" class="sr-only">Caveats</h2>
         <div class="columns">
           <div class="note note--pending">
-            <p>Test funds only. The firmware and contracts are unaudited.</p>
+            <p><b>Developer hardware.</b> Use the board for firmware development and offline signing experiments.</p>
           </div>
           <div class="note">
-            <p>Keep this prototype physically secure. The PIN does not protect the flash against physical access.</p>
+            <p>Keep the board physically secure. The PIN does not protect the flash against physical access.</p>
           </div>
         </div>
       </div>
@@ -205,7 +205,7 @@ cat ../board-images/SHA256SUMS</code></pre>
             </svg>
             <span>Winterlock</span>
           </a>
-          <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
+          <p class="t-small t-muted">Post-quantum Ethereum wallet built on Safe</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
           <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
@@ -216,7 +216,7 @@ cat ../board-images/SHA256SUMS</code></pre>
           <a href="https://pq.ethereum.org" rel="noopener noreferrer">Source: Ethereum PQ roadmap</a>
         </nav>
         <div class="stack stack--sm" id="contact">
-          <p class="t-small">Planning ahead for a treasury or a DAO? We help read a result, weigh the options and try a migration on a testnet.</p>
+          <p class="t-small">Managing a treasury or DAO? We can review your Safe and help plan your signer migration.</p>
           <div class="cluster">
             <a class="btn btn--secondary" href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Book a 30-minute call</a>
             <a class="btn btn--quiet" href="https://forum.safefoundation.org/t/post-quantum-owners-for-safe-hash-based-signers-winterlock/7165" rel="noopener noreferrer">Discuss on the Safe forum</a>

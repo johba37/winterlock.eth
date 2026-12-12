@@ -419,7 +419,7 @@ function safeEvidence(r: SafeReport, chain: Chain): Node[] {
   out.push(h('h4', { id: 'change' }, 'What would change this'))
   out.push(r.changes.length ? h('ul', { class: 'plain' }, ...r.changes.map((c) => h('li', null, explain.changeText(c, v)))) : h('p', null, 'Nothing the check can name.'))
   if (r.changes.some((c) => c.type === 'replace-owners' || c.type === 'raise-threshold')) {
-    out.push(h('p', { class: 'hint' }, 'Hash-based owners for Safe are at the research stage: Winterlock’s run on Sepolia only; an audit is under way and its contracts are not audited yet.'))
+    out.push(h('p', { class: 'hint' }, 'Check whether the new signer set can meet the threshold without ECDSA.'))
   }
   const extras = h('ul', { class: 'plain' })
   extras.append(h('li', null, r.modules.length ? `Modules: ${r.modules.map(named).join(', ')}${r.modulesComplete ? '' : ', and more'}.` : 'No module is enabled.'))

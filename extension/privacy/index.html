@@ -73,9 +73,6 @@
           <p class="t-label">Browser extension</p>
           <h1 id="page-title">Privacy</h1>
           <p class="t-lead">No account, analytics or ads. Here is what the extension stores, which services it contacts and what each receives.</p>
-          <div class="note">
-            <p><b>Released 0.3.0 and preview 0.4.0.</b> Items marked “Preview” apply only to the upcoming extension. Updated 12 December 2026.</p>
-          </div>
         </div>
       </section>
 
@@ -84,13 +81,13 @@
           <h2 id="h-stays">What stays in your browser</h2>
           <div class="columns">
             <ul class="ruled-list">
-              <li><b>Keys.</b> The extension stores the browser signing key, one-time keys and any local admin key in this browser. Private keys stay here. Approved signatures leave it. Version 0.3.0 has no wallet password. <b>Preview</b> adds password encryption for stored keys. The password stays local.</li>
+              <li><b>Keys.</b> The extension stores the browser signing key, one-time keys and any local admin key in this browser. Private keys stay here. Approved signatures leave it. Your wallet password protects the stored keys with encryption. The password stays local.</li>
               <li><b>What you set up.</b> The Safes you joined, the Safe you chose, a record of what each one-time key signed, your settings, and the sites you connected.</li>
             </ul>
             <ul class="ruled-list">
               <li><b>Removing the extension deletes this data.</b> The 12 words restore the admin identity. A replacement browser needs a fresh signing key. Restoring words cannot reconstruct the old key or its one-time signing log.</li>
-              <li><b>Board or phone.</b> The released Android app and ESP32 hold an admin key only. They never receive the browser’s private transaction key. Admin requests and replies travel locally over USB or QR. The extension sends signed admin operations to the relayer.</li>
-            <li><b>Preview · Warning list.</b> A copy of PhishDestroy's list of reported phishing sites comes with the extension, and the sites that connect are checked against it in your browser: nothing is sent anywhere for it.</li>
+              <li><b>Board or phone.</b> The Android admin app and ESP32 hold an admin key only. They never receive the browser’s private transaction key. Admin requests and replies travel locally over USB or QR. The extension sends signed admin operations to the relayer.</li>
+            <li><b>Warning list.</b> A copy of PhishDestroy's list of reported phishing sites comes with the extension, and the sites that connect are checked against it in your browser: nothing is sent anywhere for it.</li>
             </ul>
           </div>
         </div>
@@ -99,10 +96,10 @@
       <section class="stratum stratum--snow" aria-labelledby="h-leaves">
         <div class="wrap stack">
           <h2 id="h-leaves">What leaves it, and to whom</h2>
-          <p class="t-muted">Services see your IP address when contacted. Explorer and Safe links open only on click. <b>Preview</b> lists services and available switches in Settings under “Outside services”.</p>
+          <p class="t-muted">Services see your IP address when contacted. Explorer and Safe links open only on click. The extension lists services and available switches in Settings under “Outside services”.</p>
           <ul class="ruled-list">
-            <li><b>Ethereum node (RPC).</b> Receives addresses and queries for balances, nonces, events and connected sites’ chain reads. The default is ethereum-sepolia-rpc.publicnode.com. You can change it in Settings.
-              <p><b>Preview.</b> ENS lookups where supported reveal addresses shown for transactions and messages. Balance simulations send the proposed transaction before approval. The node sees these even if you decline. Opening Settings sends each active chain endpoint a simulation capability check without your data. “Search the chain” in Find your Safes queries past blocks for your signer address.</p>
+            <li><b>Ethereum node (RPC).</b> Receives addresses and queries for balances, nonces, events and connected sites’ chain reads. Settings lists the RPC provider for each network and lets you choose another.
+              <p>ENS lookups where supported reveal addresses shown for transactions and messages. Balance simulations send the proposed transaction before approval. The node sees these even if you decline. Opening Settings sends each active chain endpoint a simulation capability check without your data. “Search the chain” in Find your Safes queries past blocks for your signer address.</p>
             </li>
             <li class="stack stack--sm">
               <p><b>The relayer</b> (by default relayer.offbearin.gs; Settings can name another).</p>
@@ -111,7 +108,7 @@
                 <li>It sets your signer up in your Safes, quotes its fee, and sends your Safe's transactions to the chain.</li>
                 <li>For that it receives your Safe and signer addresses, your signer's admin operations, the transactions you approve and their signatures, and it keeps them in its queue so that other signers can confirm, no one-time key signs twice, and a browser of yours can read your admin operations before it pairs.</li>
                 <li>The extension also asks it for your Safes' pending transactions when it reads their queues.</li>
-                <li><b>Preview.</b> When you click "Ask the relayer" under Find your Safes, it gets your signer's address and answers with the Safes it knows for it.</li>
+                <li>When you click "Ask the relayer" under Find your Safes, it gets your signer's address and answers with the Safes it knows for it.</li>
               </ul>
               <b>What it keeps</b>
               <p>What is kept, and for how long, is said here for the default relayer; another relayer's operator decides that for theirs.</p>
@@ -121,11 +118,11 @@
                 <li>When the relayer or its node fails on a request, the relayer's log can hold the request's URL (which can name a Safe, a signer or a transaction), for about eight weeks. When the relayer itself fails, its operator gets an alert through Telegram, which can include the same URL.</li>
               </ul>
             </li>
-            <li><b>Safe’s Transaction Service</b> (api.safe.global, run by Safe). The extension reads pending transactions and shares signed proposals and confirmations for other signers in Safe’s app, after sending them to the relayer. These records are public. Version 0.3.0 shares for Safes with multiple signers.
-              <p><b>Preview.</b> Sharing applies when more than one signature is required. “Ask Safe’s service” in Find your Safes sends your signer address even if you never proposed or confirmed a transaction. Turning off this service in Settings stops both sides from seeing each other’s proposals and confirmations through it.</p>
+            <li><b>Safe’s Transaction Service</b> (api.safe.global, run by Safe). The extension reads pending transactions and shares signed proposals and confirmations for other signers in Safe’s app, after sending them to the relayer. These records are public.
+              <p>Sharing applies when more than one signature is required. “Ask Safe’s service” in Find your Safes sends your signer address even if you never proposed or confirmed a transaction. Turning off this service in Settings stops both sides from seeing each other’s proposals and confirmations through it.</p>
             </li>
             <li><b>WalletConnect's relay</b> (relay.walletconnect.org, run by Reown), only when you connect a site with WalletConnect. It learns that the extension is connected to a site, and carries the messages between the two, encrypted end to end so that it can't read them, under a random ID. The extension turns WalletConnect's telemetry and its Verify service off. Disconnect the site to stop it.</li>
-            <li><b>Preview · 4byte.directory</b> A public list of function names where anyone can add one, asked only if you switch it on in Settings: it is off until you do. A call names its function only by its selector, four bytes made from the function's name and the types of its values. When a transaction or a site's request calls a function that nothing coming with the extension names, the extension sends it the first two bytes of that function's selector, not the whole selector, and picks the call's own name from its answer. Your browser keeps an answer for 30 days. While it is off, such a function shows only its selector.</li>
+            <li><b>4byte.directory</b> A public list of function names where anyone can add one, asked only if you switch it on in Settings: it is off until you do. A call names its function only by its selector, four bytes made from the function's name and the types of its values. When a transaction or a site's request calls a function that nothing coming with the extension names, the extension sends it the first two bytes of that function's selector, not the whole selector, and picks the call's own name from its answer. Your browser keeps an answer for 30 days. While it is off, such a function shows only its selector.</li>
             <li><b>The sites you connect.</b> Each site you connect gets the address of the Safe you choose for it and the chain, the signatures you approve, and for each transaction you approve its hash or an ID to follow it by. Every https site can see that a wallet named Winterlock is installed, as with other wallets (EIP-6963), but learns no address until you connect it. You disconnect a site on the home screen.</li>
           </ul>
         </div>
@@ -176,7 +173,7 @@
             </svg>
             <span>Winterlock</span>
           </a>
-          <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
+          <p class="t-small t-muted">Post-quantum Ethereum wallet built on Safe</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
           <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
@@ -187,7 +184,7 @@
           <a href="https://pq.ethereum.org" rel="noopener noreferrer">Source: Ethereum PQ roadmap</a>
         </nav>
         <div class="stack stack--sm" id="contact">
-          <p class="t-small">Planning ahead for a treasury or a DAO? We help read a result, weigh the options and try a migration on a testnet.</p>
+          <p class="t-small">Managing a treasury or DAO? We can review your Safe and help plan your signer migration.</p>
           <div class="cluster">
             <a class="btn btn--secondary" href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Book a 30-minute call</a>
             <a class="btn btn--quiet" href="https://forum.safefoundation.org/t/post-quantum-owners-for-safe-hash-based-signers-winterlock/7165" rel="noopener noreferrer">Discuss on the Safe forum</a>
