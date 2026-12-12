@@ -1,7 +1,7 @@
 // The outside services in Settings: every service the app talks to, what it learns, and the
 // switch for Safe's Transaction Service, kept across a reload.
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 import { tid } from './admin'
 
 test('Settings lists the outside services; Safe’s service switched off stays off', async ({ page, baseURL }) => {

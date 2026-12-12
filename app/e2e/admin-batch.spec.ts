@@ -15,7 +15,7 @@
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
 // relayer's build. Spends nothing: nothing is sent to Sepolia itself.
 
-import { type Page, expect, test } from '@playwright/test'
+import { type Page, expect, test } from './fixtures'
 import { type Address, type Hex, decodeFunctionData, getAddress, keccak256, parseAbi, parseEther, toHex } from 'viem'
 import { MULTISEND, SAFE_ABI } from '../src/lib/safe'
 import { soloSafe } from '../src/lib/solo'
