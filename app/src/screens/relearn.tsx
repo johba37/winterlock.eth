@@ -17,19 +17,20 @@ import { shortKey } from '../lib/admin-chain'
 import { short } from '../lib/chain'
 import type { KeyRef } from '../lib/db'
 import { type OwnerSafes, ownerSafes } from '../lib/find-safes'
-import { type Finding, type Keeper, findAdoption } from '../lib/relearn'
+import { type Finding, type Keeper, findAdoption, moveSource } from '../lib/relearn'
 import { ErrorLine, Panel, Progress, Qr, useAction } from '../ui'
 import { CodeReader } from './reader'
 import { OwnerAddress } from './setup'
 
 type Device = 'board' | 'phone'
 
-/** The chains that applied the update, as the texts name them. */
-const appliedOn = (f: Extract<Finding, { kind: 'found' }>) =>
-  f.chains
-    .filter((c) => c.kind === 'found' || c.kind === 'signed')
-    .map((c) => c.chain)
-    .join(' and ')
+/** Where to ask for help: the project's issues. */
+const ISSUES = 'https://github.com/winterlock-eth/winterlock/issues'
+const issuesLink = (testid: string) => (
+  <a href={ISSUES} target="_blank" rel="noopener noreferrer" data-testid={testid}>
+    github.com/winterlock-eth/winterlock/issues
+  </a>
+)
 
 /** Who keeps a signed update, as the texts name them. */
 const keepers = (from: Keeper[]) => from.map((k) => (k === 'browser' ? 'this browser' : 'the relayer')).join(' and ')
@@ -47,9 +48,9 @@ function ChainLines(props: { finding: Finding }) {
           {c.kind === 'found'
             ? `your admin key became this key with operation ${c.number}.`
             : c.kind === 'signed'
-              ? `its records of your owner’s admin key don’t reach back that far; the signed update ${c.number} to this key comes from ${keepers(c.from)}, and both its signatures hold.`
+              ? `the search of its logs didn’t find the update of your owner’s admin key; the signed update ${c.number} to this key comes from ${keepers(c.from)}, and both its signatures are valid.`
               : c.kind === 'disagree'
-                ? `its records of your owner’s admin key don’t reach back that far, and signed updates to this key whose signatures hold name different operations: ${c.updates.map((u) => `${u.number}${u.reset ? ' (emptying every slot)' : ''} from ${keepers(u.from)}`).join('; ')}.`
+                ? `the search of its logs didn’t find the update of your owner’s admin key, and signed updates to this key with valid signatures name different operations: ${c.updates.map((u) => `${u.number}${u.reset ? ' (emptying every slot)' : ''} from ${keepers(u.from)}`).join('; ')}.`
                 : c.kind === 'other'
                   ? 'your owner isn’t there, or its admin key there is another one.'
                   : c.kind === 'more'
@@ -69,7 +70,7 @@ function NotFound(props: { finding: Finding; device: Device; deviceKey: KeyRef; 
     return (
       <Panel tone="warn" testid="relearn-not-admin">
         <p>
-          On no chain is your owner’s admin key the {props.device === 'board' ? 'board’s' : 'phone’s'} key, {shortKey(props.deviceKey)}: there is nothing for it to relearn. Once a chain has applied the move of your admin key to it, try again.
+          No chain has the {props.device === 'board' ? 'board’s' : 'phone’s'} key, {shortKey(props.deviceKey)}, as your owner’s admin key: there is nothing for it to relearn. Once a chain has applied the move of your admin key to it, try again.
         </p>
         <ChainLines finding={f} />
         <button type="button" class="secondary" data-testid="relearn-again" disabled={props.busy} onClick={props.onAgain}>
@@ -85,7 +86,7 @@ function NotFound(props: { finding: Finding; device: Device; deviceKey: KeyRef; 
           number only, and Winterlock doesn’t pick one for it.
         </p>
         <ChainLines finding={f} />
-        <p>Winterlock can’t bring the chains back in step yet.</p>
+        <p>Winterlock can’t make the chains agree again yet.</p>
       </Panel>
     )
   if (f.kind === 'more')
@@ -160,8 +161,8 @@ function SignedForOwn(props: { device: Device; deviceKey: KeyRef }) {
   const board = props.device === 'board'
   const erase = (
     <p data-testid="refused-erase">
-      {board ? 'Erase the board, recover it from the same 12 words, and relearn.' : 'Clear the admin app’s data, enter the same 12 words there again, and relearn.'} It forgets what it signed for the owner its words make. That owner guards
-      nothing unless you made it an owner of a Safe; if you did, don’t do this, and ask for help instead.
+      {board ? 'Erase the board and recover it from the same 12 words: then it can relearn your owner.' : 'Clear the admin app’s data and enter the same 12 words there again: then it can relearn your owner.'} That makes it forget what it
+      signed for the owner its words make. That owner controls nothing unless you made it an owner of a Safe; if you did, don’t do this, and ask for help instead: {issuesLink('refused-erase-issues')}
     </p>
   )
   const checkButton = (label: string) =>
@@ -197,7 +198,8 @@ function SignedForOwn(props: { device: Device; deviceKey: KeyRef }) {
             ))}
           </ul>
           <p data-testid="refused-help">
-            <strong>{board ? 'Don’t erase the board' : 'Don’t clear the admin app’s data'}</strong>: what it signed for this owner guards {safes.safes.length === 1 ? 'that Safe' : 'those Safes'}. Ask for help instead.
+            <strong>{board ? 'Don’t erase the board' : 'Don’t clear the admin app’s data'}</strong>: its record of what it signed for this owner protects {safes.safes.length === 1 ? 'that Safe' : 'those Safes'}. Ask for help instead:{' '}
+            {issuesLink('refused-help-issues')}
           </p>
         </div>
       )}
@@ -229,15 +231,20 @@ function SignedForOwn(props: { device: Device; deviceKey: KeyRef }) {
 
 /** The device refused to relearn: why, as the board says it (`why`) or as the phone may show it. */
 export function RelearnRefused(props: { device: Device; deviceKey: KeyRef; why?: 'signed-for-own' | 'adopted-once' }) {
-  const newWords = <p data-testid="refused-new-words">Make new words for your owner with “Move your admin key”, from a device that serves your owner.</p>
+  const newWords = (
+    <p data-testid="refused-new-words">
+      If another device was set up from the same 12 words and still serves your owner, start “Move your admin key” with it: it moves your admin key to new words. (For example{' '}
+      {props.device === 'board' ? 'the phone' : 'the board'}, if it holds these words too.) If you have no such device, nothing in Winterlock can move your admin key: ask for help at {issuesLink('refused-new-words-issues')}
+    </p>
+  )
   return (
-    <Panel title="It can’t relearn your owner" tone="warn" testid="relearn-refused">
+    <Panel title={`The ${props.device === 'board' ? 'board' : 'admin app'} can’t relearn your owner`} tone="warn" testid="relearn-refused">
       <p data-testid="relearn-refused-why" data-why={props.why ?? 'said'}>
         {props.why === 'signed-for-own'
           ? 'The board refused: since it was set up again, it has signed for the owner its words make, and so it can’t serve your owner.'
           : props.why === 'adopted-once'
             ? 'The board refused: it became another owner’s admin key already, and serves that owner only.'
-            : 'If the admin app says these words have signed for the owner they make, or became another owner’s admin key already, this phone can’t serve your owner.'}
+            : 'If the admin app says these words have signed for the owner they make, or became another owner’s admin key already, the admin app can’t serve your owner.'}
       </p>
       {props.why === 'adopted-once' && newWords}
       {props.why === 'signed-for-own' && <SignedForOwn device={props.device} deviceKey={props.deviceKey} />}
@@ -268,7 +275,7 @@ export function BoardRelearn(props: { owner: Address; boardKey: KeyRef; finding?
   async function relearn() {
     const f = finding as Extract<Finding, { kind: 'found' }>
     const adopted = await sign.run(async (step, signal) => {
-      step(`Check on the board: new admin key, operation ${f.number}, for the owner below. Then hold both buttons`)
+      step(`Check on the board: new admin key, operation ${f.number}, for the owner above. Then hold both buttons`)
       const c = link.need()
       let half: Uint8Array
       try {
@@ -299,8 +306,8 @@ export function BoardRelearn(props: { owner: Address; boardKey: KeyRef; finding?
       {finding?.kind === 'found' && (
         <Panel title="The board relearns your owner" testid="relearn-board" >
           <p data-testid="relearn-board-why" data-number={finding.number} data-reset={finding.reset ? 'yes' : 'no'}>
-            The board’s key is your owner’s admin key, but the board serves the owner its 12 words make: a board set up again from its words starts so. It serves your owner again once it has signed again operation {finding.number}, the move of
-            your admin key to its key, which {appliedOn(finding)} applied. That signs nothing new.
+            The board’s key is your owner’s admin key, but the board serves the owner its 12 words make: that is how a board starts after it is set up again from its words. It serves your owner again once it has signed operation{' '}
+            {finding.number} again: the move of your admin key to its key, {moveSource(finding)}. That signs nothing new.
           </p>
           {fromSigned(finding) && <ChainLines finding={finding} />}
           <p>Check that the board shows operation {finding.number} and this owner:</p>
@@ -310,7 +317,7 @@ export function BoardRelearn(props: { owner: Address; boardKey: KeyRef; finding?
             <Progress step={sign.step} started={sign.started} onCancel={sign.cancel} />
           ) : (
             <button type="button" data-testid="relearn-board-go" onClick={relearn}>
-              Relearn it on the board
+              Sign operation {finding.number} again on the board
             </button>
           )}
         </Panel>
@@ -385,11 +392,12 @@ export function PhoneRelearn(props: { owner: Address; signer: KeyRef; back: stri
         <>
           <Panel title={`Operation ${finding.number} again: the admin app relearns your owner`} testid="relearn-phone-panel">
             <p data-testid="relearn-phone-why" data-number={finding.number} data-reset={finding.reset ? 'yes' : 'no'}>
-              The admin app serves the owner its 12 words make: its data was cleared, or it was set up again from your words. It serves your owner again once it has signed again operation {finding.number}, the move of your admin key to its
-              key, which {appliedOn(finding)} applied. That signs nothing new.
+              The admin app says it serves the owner its 12 words make: that is how it starts after its data was cleared, or after it was set up again from the same words. It serves your owner again once it has signed operation{' '}
+              {finding.number} again: the move of your admin key to its key, {moveSource(finding)}. That signs nothing new.
             </p>
             {fromSigned(finding) && <ChainLines finding={finding} />}
-            <p>Open “Sign a request” in the admin app and scan this code. Check that it shows operation {finding.number} and your owner.</p>
+            <p>Open “Sign a request” in the admin app and scan this code. Check that it shows operation {finding.number} and this owner:</p>
+            <OwnerAddress address={props.owner} testid="relearn-phone-owner" />
             <div class="qr-box" data-testid="relearn-request-qr" data-value={request}>
               <Qr text={request} size={260} />
             </div>
@@ -424,7 +432,7 @@ export function MovedHere(props: { device: Device; deviceKey: KeyRef; ownOwner: 
       const t = text.trim()
       if (!isAddress(t, { strict: false })) throw new Error('That isn’t an address: 0x and 40 hex characters.')
       const o = getAddress(t)
-      if (isAddressEqual(o, props.ownOwner)) throw new Error('That is the owner these words make: their admin key didn’t move to them. Go back and set up that owner.')
+      if (isAddressEqual(o, props.ownOwner)) throw new Error('That is the owner these words make: no move is needed for it. Go back and set up that owner.')
       step('Asking the relayer for that owner’s first admin key')
       setOwner({ owner: o, firstAdmin: await firstAdminOf(env.db, o) })
     })
@@ -450,8 +458,11 @@ export function MovedHere(props: { device: Device; deviceKey: KeyRef; ownOwner: 
     <>
       <form class="panel" onSubmit={find} data-testid="moved-form">
         <p data-testid="moved-form-says">
-          Give your owner’s address: the one your Safes list as an owner. Winterlock reads on its chains when your admin key moved to these words, and the {props.device === 'board' ? 'board' : 'admin app'} learns that owner again. Nothing is signed
-          for the owner these words make.
+          Give your owner’s address: the one your wallet or your Safes list as an owner. Winterlock looks on each chain for the operation that moved your admin key to these words; then the {props.device === 'board' ? 'board' : 'admin app'}{' '}
+          relearns that owner. Nothing is signed for the owner these words make.
+        </p>
+        <p class="small" data-testid="moved-relayer-says">
+          The relayer gets this address, with your IP address, and gives that owner’s first admin key, which is checked against the address.
         </p>
         <label>
           Your owner’s address

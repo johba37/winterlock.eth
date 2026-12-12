@@ -25,7 +25,7 @@ import { BalanceChanges } from './balance-changes'
 import { LastKeyGate } from './last-key'
 import { MessageButtons, MessageNotes } from './message-guards'
 import { Readable } from './readable'
-import { Describe, useChainOffer, useTokens } from './safe'
+import { Describe, useChainOffer, useTokens } from './safe-shared'
 import { AddToBatch, CallsAsk } from './batch'
 import { AskListGate, ListedNote } from './warning-lists'
 

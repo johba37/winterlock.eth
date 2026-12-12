@@ -1,30 +1,111 @@
-# Runs the test suites on every push to main, and by hand from the Actions tab (on any branch): that every file and
-# name docs/claims.md cites exists (docs/check-claims.py), the contracts, the Rust core and the board's logic, the app,
-# the exposure check, and the Python reference. Tests that need a network or keys skip themselves. The relayer is in
-# its own repository (private for now), with its own workflow.
+# Runs the test suites on a push to any branch, on pull requests, and by hand from the Actions tab: that every file
+# and name docs/claims.md cites exists (docs/check-claims.py), the contracts, the Rust core and the board's logic, the
+# app, the exposure check, and the Python reference. Tests that need a network or keys skip themselves. The relayer is
+# in its own repository (private for now), with its own workflow.
 # Not here: the Android app (Gradle and the NDK; android/README.md) and the core's no_std build for the ESP32
 # (Espressif's toolchain; core/check.sh). The proofs have their own workflow, check-proofs.yml.
+#
+# A job runs only when a file it reads changed (the `changes` job's filters; issue #61), and every job runs when a
+# workflow changed or when started by hand; `claims`, which reads the whole tree and takes seconds, runs always. What
+# changed: on main, the pushed commits; on another branch, everything since it left main, so a branch's latest run
+# covers all it would merge; on a pull request, the pull request.
 name: tests
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: false
+  # main: a group per commit, so every push gets its own run (a run checks only its push's changes, so none may be
+  # dropped); elsewhere a newer push cancels the older run of the same branch or pull request
+  group: tests-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   # the toolchain the app's WebAssembly is built with (the published build's hash depends on it), and the
-  # wasm-bindgen-cli the crates pin (app/scripts/build-wasm.sh)
+  # wasm-bindgen-cli the crates pin (app/scripts/build-wasm.sh); both are in the cargo caches' keys
   RUST_TOOLCHAIN: "1.98.1"
   WASM_BINDGEN: "0.2.130"
+  NODE_VERSION: "24"
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      contracts: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.contracts == 'true' }}
+      rust: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.rust == 'true' }}
+      app: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.app == 'true' }}
+      exposure: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.exposure == 'true' }}
+      signer: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.signer == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # with token '' it compares with git, which fetches what it needs from the public repository, rather than
+      # asking the API for a pull request's files (which needs pull-requests: read)
+      - id: filter
+        if: github.event_name != 'workflow_dispatch'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          token: ""
+          filters: |
+            ci: &ci
+              - '.github/workflows/**'
+            # forge test, with the key verifier's cases from formal/lsf/gen (on the core) and the core's vectors
+            contracts:
+              - *ci
+              - 'contracts/**'
+              - '.gitmodules'
+              - 'formal/lsf/gen/**'
+              - 'core/**'
+              - 'device/**'
+            rust:
+              - *ci
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'core/**'
+              - 'device/**'
+              - 'hardware/board-signer/logic/**'
+            # the app's WebAssembly (core-wasm, the board's bindings, the admin tool) and what its tests read: the
+            # crates' vectors, the Python reference (the local chain, vectors, contracts.json), Safe's release
+            # build (contracts/setup.sh), the exposure check's vectors and the proved owner's bytes
+            app:
+              - *ci
+              - 'app/**'
+              - 'extension/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'core/**'
+              - 'device/**'
+              - 'core-wasm/**'
+              - 'hardware/board-signer/logic/**'
+              - 'hardware/board-signer/wasm/**'
+              - 'android/rust/**'
+              - 'android/testtool/**'
+              - 'signer/**'
+              - 'contracts/setup.sh'
+              - 'contracts/lib/**'
+              - '.gitmodules'
+              - 'exposure/test/vectors/**'
+              - 'formal/owner-evm/AdminOwner.runtime.hex'
+            exposure:
+              - *ci
+              - 'exposure/**'
+              - 'fonts/**'
+              - 'core/src/admin.rs'
+              - 'core/tests/vectors/**'
+              - 'signer/winterlock_signer/contracts.json'
+            signer:
+              - *ci
+              - 'signer/**'
+              - 'contracts/test/fixtures/**'
+
   claims:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -36,6 +117,8 @@ jobs:
         run: python3 docs/check-claims.py
 
   contracts:
+    needs: changes
+    if: needs.changes.outputs.contracts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -48,6 +131,17 @@ jobs:
           version: v1.9.0
       - name: Submodules, and Safe's releases with their own settings
         run: contracts/setup.sh
+      # the same key as check-proofs.yml's
+      - name: Cache cargo's registry and the case generator's build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            formal/lsf/gen/target/
+          key: cargo-lsf-gen-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('formal/lsf/gen/Cargo.lock') }}
+          restore-keys: cargo-lsf-gen-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
       - name: The key verifier's cases from the Rust core (formal/lsf/gen), for test_rustCoreCases
         working-directory: formal/lsf/gen
         run: |
@@ -60,21 +154,38 @@ jobs:
         run: forge test
 
   rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Cache cargo's registry, the workspace's build and wasm-bindgen-cli
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            ~/.cargo/bin/wasm-bindgen
+            ~/.cargo/bin/wasm-bindgen-test-runner
+            ~/.cargo/bin/wasm2es6js
+            target/
+          key: cargo-rust-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.WASM_BINDGEN }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-rust-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.WASM_BINDGEN }}-
       - name: Rust, the WebAssembly target and wasm-bindgen-cli
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
           rustup default "$RUST_TOOLCHAIN"
-          cargo install wasm-bindgen-cli --version "$WASM_BINDGEN" --locked
+          if [ "$(wasm-bindgen --version 2>/dev/null | awk '{print $2}')" != "$WASM_BINDGEN" ]; then
+            cargo install wasm-bindgen-cli --version "$WASM_BINDGEN" --locked --force
+          fi
       - name: Node, for the core's WebAssembly tests
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
       - name: The core, with tiny-keccak
         working-directory: core
         run: cargo test
@@ -101,20 +212,43 @@ jobs:
   app:
     # some of the app's tests start a local chain with Safe v1.4.1's release build through the Python reference
     # (app/e2e/local_chain.py, signer/.venv)
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Cache cargo's registry, the WebAssembly build and wasm-bindgen-cli
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            ~/.cargo/bin/wasm-bindgen
+            ~/.cargo/bin/wasm-bindgen-test-runner
+            ~/.cargo/bin/wasm2es6js
+            target/
+          key: cargo-app-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.WASM_BINDGEN }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-app-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.WASM_BINDGEN }}-
       - name: Rust, the WebAssembly target and wasm-bindgen-cli
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
           rustup default "$RUST_TOOLCHAIN"
-          cargo install wasm-bindgen-cli --version "$WASM_BINDGEN" --locked
+          if [ "$(wasm-bindgen --version 2>/dev/null | awk '{print $2}')" != "$WASM_BINDGEN" ]; then
+            cargo install wasm-bindgen-cli --version "$WASM_BINDGEN" --locked --force
+          fi
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Cache npm's downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-app-${{ runner.os }}-node${{ env.NODE_VERSION }}-${{ hashFiles('app/package-lock.json') }}
+          restore-keys: npm-app-${{ runner.os }}-node${{ env.NODE_VERSION }}-
       - name: Foundry, for anvil
         uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
         with:
@@ -137,6 +271,8 @@ jobs:
           npm test
 
   exposure:
+    needs: changes
+    if: needs.changes.outputs.exposure == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -145,7 +281,13 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Cache npm's downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-exposure-${{ runner.os }}-node${{ env.NODE_VERSION }}-${{ hashFiles('exposure/package-lock.json') }}
+          restore-keys: npm-exposure-${{ runner.os }}-node${{ env.NODE_VERSION }}-
       - name: The exposure check
         working-directory: exposure
         run: |
@@ -154,6 +296,8 @@ jobs:
           npm run build
 
   signer:
+    needs: changes
+    if: needs.changes.outputs.signer == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

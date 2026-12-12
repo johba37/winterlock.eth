@@ -2,8 +2,8 @@
 // (safe.ts, Describe): the bundled ERC-7730 registry's description where one binds the contract
 // (lib/erc7730.ts), else names for the function's selector (lib/selectors.ts), and the names of
 // the addresses it shows (lib/ens.ts over the member's RPC, and the registry). One block, under
-// the decoded transaction on the transaction screen and on a site's request (screens/safe.tsx,
-// screens/dapp-ask.tsx). It says nothing where it has nothing to add.
+// the decoded transaction on the transaction screen and on a site's request
+// (screens/transaction.tsx, screens/dapp-ask.tsx). It says nothing where it has nothing to add.
 
 import { Fragment } from 'preact'
 import { useEffect, useState } from 'preact/hooks'

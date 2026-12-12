@@ -15,7 +15,8 @@ import { type OwnerChange, decodeOwnerChange, ownerChangeData } from '../lib/own
 import { type OwnerChangeView, type OwnerKind, explainOwnerChange, kindText, ownerKinds } from '../lib/owners'
 import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { LastKeyGate } from './last-key'
-import { Describe, SentResult, useChainOffer } from './safe'
+import { Describe, useChainOffer } from './safe-shared'
+import { SentResult } from './send'
 import { OwnerAddress } from './setup'
 
 /** A change's owners and threshold after it, what each owner is, and what to look out for. */
