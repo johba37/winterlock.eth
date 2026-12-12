@@ -323,6 +323,16 @@ test('a browser set up before keys were encrypted: its keys are sealed once it h
   await expect(t(page, 'owner-again')).toHaveAttribute('data-same', 'no')
   await expect(t(page, 'owner-what')).toBeVisible()
   await expect(t(page, 'key-next')).toHaveText('I wrote them down')
+
+  // a phone (or a board) held the admin key: the slot and the owner go on through the choice of
+  // device to the reading of its key
+  await page.goto(`${baseURL}/#/`)
+  await page.goto(`${baseURL}/#/keys-deleted/phone/1/${OWNER}`)
+  await expect(t(page, 'keys-deleted-restore')).toHaveAttribute('data-to', `/setup/again/1/${OWNER}`)
+  await t(page, 'keys-deleted-restore').click()
+  await t(page, 'admin-phone').click()
+  await expect(t(page, 'setup-key')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`#/setup/key/again/1/${OWNER}$`))
 })
 
 test('set up again from the 12 words after the delete: the same owner, said; its old slot goes on to the pairing', async ({ page, baseURL, browser }) => {

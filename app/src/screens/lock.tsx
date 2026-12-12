@@ -7,6 +7,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { isAddress } from 'viem'
 import { useApp } from '../app'
+import { clearAgain, noteAgain } from '../lib/again'
 import { short } from '../lib/chain'
 import { asks, watchAsks } from '../lib/dapp-ext'
 import type { AdminDevice } from '../lib/db'
@@ -309,11 +310,13 @@ export function Unlock() {
   }
   async function startAgain() {
     // what the next screens tell: where the admin key was, the slot this browser's key is in, and
-    // the owner, which the setup from the 12 words compares with the one they give. In the route
-    // only: the delete leaves no record of them (KEPT_STORES)
+    // the owner, which the setup compares with the one the admin key gives. The delete leaves no
+    // record of them (KEPT_STORES): the routes carry them, and the extension's storage.session
+    // keeps the owner and the slot for a side panel closed in between (lib/again.ts)
     const was = app.adminDevice
     await act.run(async () => {
       await deleteEverything(db)
+      if (was) await noteAgain(db, was.owner, was.slot)
       go(was ? `/keys-deleted/${was.adminDevice}/${was.slot}/${was.owner}` : '/keys-deleted')
     })
   }
@@ -354,14 +357,15 @@ export function Unlock() {
 
 /** After the hold-to-delete: what went, what is needed now, and the old key left in its slot; on to
  * the setup from the 12 words (or with the phone or board that holds the admin key). `admin`, `slot`
- * and `owner` are the deleted record's, when there was one; the setup from the words carries the
- * slot and the owner on (screens/setup.tsx, `again`). */
+ * and `owner` are the deleted record's, when there was one; the setup carries the slot and the
+ * owner on (screens/setup.tsx, `again`), from the words or from the phone or board. */
 export function KeysDeleted(props: { admin?: string; slot?: number; owner?: string }) {
   const admin: AdminDevice | null = props.admin === 'browser' || props.admin === 'phone' || props.admin === 'board' ? props.admin : null
   const slot = props.slot && props.slot > 0 ? props.slot : null
   const owner = props.owner && isAddress(props.owner, { strict: false }) ? props.owner : null
   // the 12 words go into this browser only where they were kept: never a phone's or a board's
-  const to = admin === 'phone' || admin === 'board' ? '/setup' : `/setup/words/again${slot && owner ? `/${slot}/${owner}` : ''}`
+  const known = slot && owner ? `/${slot}/${owner}` : ''
+  const to = admin === 'phone' || admin === 'board' ? (known ? `/setup/again${known}` : '/setup') : `/setup/words/again${known}`
   return (
     <Screen title={TEXTS.deletedTitle} back="/" testid="keys-deleted">
       <Panel>
@@ -392,7 +396,10 @@ export function KeysDeleted(props: { admin?: string; slot?: number; owner?: stri
 /** Once this browser is paired again with the owner it had before the delete (screens/setup.tsx,
  * PairDevice): the step "Keys deleted" named, take the old key out of its slot, with the way there. */
 export function AgainDone(props: { slot: number }) {
+  const db = useApp().env.db
   const to = `/slot/${props.slot}`
+  // either way the step is shown: the note of the delete has done its part
+  const leave = (path: string) => clearAgain(db).then(() => go(path))
   return (
     <Screen title={TEXTS.againTitle} back="/" testid="again-done">
       <Panel>
@@ -401,10 +408,10 @@ export function AgainDone(props: { slot: number }) {
         </p>
       </Panel>
       <div class="actions">
-        <button type="button" data-testid="again-take-out" data-to={to} onClick={() => go(to)}>
+        <button type="button" data-testid="again-take-out" data-to={to} onClick={() => leave(to)}>
           {TEXTS.againTakeOut(props.slot)}
         </button>
-        <button type="button" class="secondary" data-testid="again-later" onClick={() => go('/')}>
+        <button type="button" class="secondary" data-testid="again-later" onClick={() => leave('/')}>
           {TEXTS.againLater}
         </button>
       </div>

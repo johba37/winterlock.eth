@@ -3,13 +3,15 @@
 // without one; this browser makes its own device key, and the admin key puts it into one of the
 // owner's slots. Three screens:
 //
-//   /setup        where the admin key is
+//   /setup        where the admin key is. /setup/again/<slot>/<owner>: so, after a forgotten
+//                 password's delete when a phone or a board held the admin key; on to /setup/key/again/…
 //   /setup/key    the admin key read: the admin device's setup code, or in this browser 12 words
 //                 made and checked, or entered; and the owner, whose first and last 8 characters
 //                 the member notes. /setup/words: the same, in this browser, at the 12 words entered.
 //                 /setup/words/again[/<slot>/<owner>]: so, after a forgotten password's delete
 //                 (screens/lock.tsx), with the deleted record's slot and owner: the owner the words
-//                 give is compared with it, and the slot goes on to the pairing
+//                 give is compared with it, and the slot goes on to the pairing. Without them in the
+//                 route, the extension's note of the delete gives them (lib/again.ts)
 //   /setup/pair   this browser's device key, the request that a slot holds it, and the admin
 //                 device's answer read and checked (in this browser: signed here after its own
 //                 screen, and read as the board's answer is); then this browser is set up. On the
@@ -36,6 +38,7 @@ import { persist } from '../lib/platform'
 import { enabledChains } from '../lib/chains'
 import { ADMIN_KEYS, type AdminDevice, type AdminDeviceRecord, type Hex, type KeyRef, type OpRecord, ops, putOp, putSetting, setting, writeStrict } from '../lib/db'
 import { RelayerError, relayerOps, relayerUrl } from '../lib/relayer'
+import { againNote, clearAgain } from '../lib/again'
 import { shortAddress } from '../lib/wallet-view'
 import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { CodeReader } from './reader'
@@ -50,7 +53,9 @@ const TEXTS = {
   wordsAgain: 'Type your 12 words to set this browser up again.',
   wordsAgainSubmit: 'Set this browser up again',
   ownerSame: 'This is the owner this browser had before you deleted its keys.',
-  ownerDiffers: (before: string) => `This isn’t the owner this browser had before you deleted its keys (${shortAddress(before)}). Check that these are the right 12 words.`,
+  ownerDiffers: (before: string) => `This isn’t the owner this browser had before you deleted its keys (${shortAddress(before)}).`,
+  /** after ownerDiffers, for 12 words entered here */
+  ownerDiffersWords: 'Check that these are the right 12 words.',
 }
 
 /** The deleted record's slot and owner, from the route (screens/lock.tsx, KeysDeleted), when it had them. */
@@ -58,6 +63,8 @@ export interface Again {
   slot?: number
   owner?: string
 }
+
+const againPath = (a?: Again) => (a?.slot && a.owner ? `/${a.slot}/${a.owner}` : '')
 
 interface PendingSetup {
   adminDevice: AdminDevice
@@ -103,11 +110,12 @@ export function OwnerAddress(props: { address: string; testid?: string }) {
 
 // --- 1: where the admin key is ---
 
-export function ChooseAdminDevice() {
+/** `again`: after a forgotten password's delete, the deleted record's slot and owner, carried on. */
+export function ChooseAdminDevice(props: { again?: Again } = {}) {
   const { env } = useApp()
   async function choose(adminDevice: AdminDevice) {
     await restartPending(env.db, { adminDevice })
-    go('/setup/key')
+    go(props.again ? `/setup/key/again${againPath(props.again)}` : '/setup/key')
   }
   return (
     <Screen title="Your admin key" back="/" testid="setup-choose">
@@ -145,7 +153,15 @@ export function ChooseAdminDevice() {
 
 export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
   const { env } = useApp()
+  /** the setup again after the delete, by its route */
   const again = props.again
+  /** the deleted record's owner and slot: the route's, or the extension's note of the delete
+   * (lib/again.ts), for a side panel closed in between */
+  const [noted, setNoted] = useState<Again | null>(null)
+  useEffect(() => {
+    if (!again?.owner) againNote(env.db).then((n) => n && setNoted({ owner: n.owner, slot: n.slot }))
+  }, [])
+  const known = again?.owner ? again : noted
   /** `deviceKey`: the board's or the phone's own key, which signs; `recovered`: a board recovered
    * from its words that adopted no owner */
   const [read, setRead] = useState<{ firstAdmin: KeyRef; owner: Hex; adminSeed?: Hex; wordsMovedIn?: boolean; moved?: number; deviceKey?: KeyRef; recovered?: boolean } | null>(null)
@@ -192,8 +208,8 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
     if (!props.words) pending(env.db).then((p) => setDevice(p?.adminDevice ?? 'phone'))
   }, [])
 
-  // set up again after the delete: the owner the words give, against the deleted record's
-  const same = again?.owner && read ? again.owner.toLowerCase() === read.owner.toLowerCase() : null
+  // set up again after the delete: the owner the admin key gives, against the deleted record's
+  const same = known?.owner && read ? known.owner.toLowerCase() === read.owner.toLowerCase() : null
 
   async function next() {
     await restartPending(env.db, {
@@ -204,7 +220,7 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
       ...(read!.wordsMovedIn ? { wordsMovedIn: true } : {}),
     })
     // the same owner: its old key's slot is next, once paired
-    go(same && again?.slot ? `/setup/pair/again/${again.slot}` : '/setup/pair')
+    go(same && known?.slot ? `/setup/pair/again/${known.slot}` : '/setup/pair')
   }
 
   // a board or a phone that adopted no owner: its words may have become another owner's admin key
@@ -246,7 +262,7 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
     ))
 
   return (
-    <Screen title={device === 'browser' ? 'Your admin key' : 'Read your admin key'} back={again ? `/keys-deleted/browser${again.slot && again.owner ? `/${again.slot}/${again.owner}` : ''}` : '/setup'} testid="setup-key">
+    <Screen title={device === 'browser' ? 'Your admin key' : 'Read your admin key'} back={again ? (props.words ? `/keys-deleted/browser${againPath(again)}` : `/setup/again${againPath(again)}`) : '/setup'} testid="setup-key">
       {moved}
       {!read && device === 'board' && (
         <>
@@ -274,7 +290,7 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
             )}
             {same !== null && (
               <p class={same ? undefined : 'error'} data-testid="owner-again" data-same={same ? 'yes' : 'no'}>
-                {same ? TEXTS.ownerSame : TEXTS.ownerDiffers(getAddress(again!.owner!))}
+                {same ? TEXTS.ownerSame : `${TEXTS.ownerDiffers(getAddress(known!.owner!))}${read.wordsMovedIn ? ` ${TEXTS.ownerDiffersWords}` : ''}`}
               </p>
             )}
             {same ? null : device === 'browser' && !read.wordsMovedIn ? (
@@ -489,7 +505,7 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
           <button type="submit" data-testid="admin-phrase-submit" disabled={!text.trim() || !nowhereElse}>
             {props.again ? TEXTS.wordsAgainSubmit : 'Move them here'}
           </button>
-          {!props.again && (
+          {!(props.again && props.enter) && (
             <button type="button" class="secondary" onClick={() => setStage('choose')}>
               Back
             </button>
@@ -871,8 +887,13 @@ export function PairDevice(props: { again?: number } = {}) {
     await writeStrict(env.db, 'device', [dev])
     await putSetting(env.db, PENDING, null)
     await reload()
-    // set up again with the same owner: the old key's slot next, unless this pairing took its place
-    go(props.again && props.again !== p.slot ? `/again-done/${props.again}` : '/')
+    // set up again with the same owner: the old key's slot next, unless this pairing took its place.
+    // The route's slot, or the extension's note of the delete when its owner is this one
+    const n = props.again ? null : await againNote(env.db)
+    const old = props.again ?? (n && n.owner.toLowerCase() === p.owner!.toLowerCase() ? n.slot : undefined)
+    if (old && old !== p.slot) return go(`/again-done/${old}`)
+    await clearAgain(env.db)
+    go('/')
   }
 
   return (
