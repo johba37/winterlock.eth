@@ -2,15 +2,21 @@
 // add the member's owner; then this browser makes a key tree for the Safe, and the relayer sets the
 // owner up on the chain and enrols the tree, paid back by the Safe's next transaction through it.
 // #/join/{safe}/{chain} names the chain (Find your Safes does); #/join/{safe} is on the first
-// enabled chain.
+// enabled chain. Once the Safe is read, setting up this browser is the main action and "Check" a
+// secondary one; once joined, opening the Safe is, and the Safe is the chosen one (lib/current.ts),
+// so the switcher names it at once. The chain's errors are shown as known reasons
+// (lib/rpc-errors.ts), never in the endpoint's own words.
 
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, formatUnits, getAddress, isAddress } from 'viem'
 import { useApp } from '../app'
-import { type JoinState, askToJoin, joinState } from '../lib/admin-join'
-import { ctxFor, short } from '../lib/chain'
+import { type JoinState, addSafe, askToJoin, joinState } from '../lib/admin-join'
+import { ctxFor, fmtEth } from '../lib/chain'
 import { type ChainConfig, chainById, enabledChains } from '../lib/chains'
+import { chooseSafe } from '../lib/current'
+import { TREE_HEIGHT } from '../lib/flows'
 import { type ChainOffer, chainOffer, relayerUrl } from '../lib/relayer'
+import { chainTrouble, plainErrors } from '../lib/rpc-errors'
 import { isSoloSafe } from '../lib/solo'
 import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { useAdminDevice } from './admin'
@@ -18,6 +24,24 @@ import { SafeSettingsCheck } from './guards'
 import { OwnerAddress } from './setup'
 
 const POLL_MS = { listed: 15_000, setup: 5_000 }
+
+/** The transactions a new key tree covers. */
+const LEAVES = 2 ** (TREE_HEIGHT - 1)
+
+const TEXTS = {
+  /** the main line before the setup (join-keys); `whose`: "this Safe’s" or "your wallet’s" */
+  makesKeys: (whose: string) => `This browser makes its keys for ${whose} next ${LEAVES} transactions.`,
+  /** under Details (join-details) */
+  keysDetail: (whose: string, chain: string) =>
+    `The keys are one-time keys, one for each of ${whose} next ${LEAVES} nonces, in a key tree. The relayer then sets up your owner on ${chain} and enrols the tree, so that your owner accepts this browser’s signatures there.`,
+  /** after the 0.001 ETH it needs (join-cost) */
+  holds: (eth: string) => `It holds ${eth} ETH now.`,
+  /** once joined (join-tree) */
+  joined: (count: number, whose: string) => `Its keys cover ${count} of ${whose} transactions.`,
+  /** under Details once joined */
+  joinedDetail: (whose: string, from: number, to: number) => `Its key tree covers ${whose} nonces ${from} to ${to}.`,
+  details: 'Details',
+}
 
 export function AdminJoin(props: { safe?: string; chain?: string }) {
   const chain = props.chain === undefined ? enabledChains()[0] : enabledChains().find((c) => String(c.id) === props.chain)
@@ -41,14 +65,19 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
   const [state, setState] = useState<JoinState | null>(null)
   const [readError, setReadError] = useState<string | null>(null)
   const [relayer, setRelayer] = useState('')
+  // the Safe's ETH, read with its state while it is ready to join: next to what the setup needs
+  const [balance, setBalance] = useState<bigint | null>(null)
   const act = useAction()
 
   async function read(at: Address) {
     try {
-      setState(await joinState(env, dev, await ctxFor(env.db, chain.id), at))
+      const ctx = await ctxFor(env.db, chain.id)
+      const st = await joinState(env, dev, ctx, at)
+      setState(st)
+      if (st.kind === 'ready') ctx.client.getBalance({ address: at }).then(setBalance, () => setBalance(null))
       setReadError(null)
     } catch (e) {
-      setReadError(short(e))
+      setReadError(chainTrouble(e))
     }
   }
 
@@ -88,14 +117,24 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
   }
 
   async function ask() {
-    const r = await act.run(async (step) => askToJoin(env, dev, await ctxFor(env.db, chain.id), safe!, step))
+    const r = await act.run((step) => plainErrors(async () => askToJoin(env, dev, await ctxFor(env.db, chain.id), safe!, step)))
     if (r) setState({ kind: 'setup', setup: r })
   }
+
+  // joined: the Safe is in the list and the chosen one, so the switcher names it at once
+  const joined = state?.kind === 'joined'
+  useEffect(() => {
+    if (!joined || !safe) return
+    addSafe(env.db, chain.id, safe, isSoloSafe(safe, getAddress(dev.owner)))
+      .then(() => chooseSafe(env.db, chain.id, safe))
+      .catch(() => {})
+  }, [joined, safe])
 
   // the member's own Safe, their Winterlock Wallet (its screen links here without a key tree):
   // "your wallet" in the lines
   const wallet = !!safe && isSoloSafe(safe, getAddress(dev.owner))
   const it = wallet ? 'your wallet' : 'the Safe'
+  const whose = wallet ? 'your wallet’s' : 'this Safe’s'
 
   return (
     <Screen title={wallet ? 'Keys for your wallet' : 'Join a Safe'} back="/" testid="admin-join">
@@ -104,7 +143,7 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
           {wallet ? 'Your wallet’s' : 'The Safe’s'} address on {chain.name}
         </label>
         <input id="join-safe" data-testid="join-safe-input" autocomplete="off" placeholder="0x…" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} />
-        <button type="submit" data-testid="join-check">
+        <button type="submit" class={safe ? 'secondary' : undefined} data-testid="join-check">
           Check
         </button>
       </form>
@@ -133,8 +172,10 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
           )}
           {state.kind === 'ready' && (
             <Panel title={wallet ? 'This browser has no key tree for your wallet yet' : 'Your owner is an owner of this Safe'}>
-              <p>This browser makes a key tree for {it}: one-time keys for its next 512 transactions. The relayer then sets up your owner on {chain.name} and enrols the tree.</p>
-              <p class="muted small" data-testid="join-cost">
+              <p data-testid="join-keys" data-count={LEAVES}>
+                {TEXTS.makesKeys(whose)}
+              </p>
+              <p class="muted small" data-testid="join-cost" data-balance={balance?.toString()}>
                 {offer?.freeSetups
                   ? `On ${chain.name} setups are free: the relayer pays for them, and ${it} pays nothing back and needs no ETH for one.${
                       offer.grantUsdc
@@ -145,25 +186,33 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
                     }`
                   : wallet
                     ? 'The relayer pays for this first setup. Your wallet pays it back with its next transaction through the relayer. Your wallet needs at least 0.001 ETH for that.'
-                    : 'The relayer pays for this first setup. The Safe pays it back with its next transaction through the relayer. The Safe needs at least 0.001 ETH for that.'}{' '}
-                Relayer: <code>{relayer}</code>
+                    : 'The relayer pays for this first setup. The Safe pays it back with its next transaction through the relayer. The Safe needs at least 0.001 ETH for that.'}
+                {!offer?.freeSetups && balance !== null && ` ${TEXTS.holds(fmtEth(balance))}`}
               </p>
               <button type="button" data-testid="join-ask" disabled={act.busy} onClick={ask}>
                 Set up this browser for {it}
               </button>
+              <details data-testid="join-details">
+                <summary class="small muted">{TEXTS.details}</summary>
+                <p class="muted small">
+                  {TEXTS.keysDetail(whose, chain.name)} Relayer: <code>{relayer}</code>
+                </p>
+              </details>
             </Panel>
           )}
           {state.kind === 'setup' && <SetupPanel state={state} explorer={chainById(chain.id).explorer} onAgain={ask} busy={act.busy} />}
           {state.kind === 'joined' && (
             <Panel title={wallet ? 'This browser signs for your wallet' : 'This browser signs for this Safe'} tone="ok">
-              <p>
-                Its key tree covers {wallet ? 'your wallet’s' : 'the Safe’s'} nonces {state.tree.start} to {state.tree.start + 2 ** (state.tree.height - 1) - 1}.
+              <p data-testid="join-tree" data-start={state.tree.start} data-end={state.tree.start + 2 ** (state.tree.height - 1) - 1}>
+                {TEXTS.joined(2 ** (state.tree.height - 1), whose)}
               </p>
-              <p>
-                <a href={`#/safe/${chain.id}/${safe}`} data-testid="open-safe">
-                  {wallet ? 'Open your wallet' : 'Open the Safe'}
-                </a>
-              </p>
+              <a class="button" href={`#/safe/${chain.id}/${safe}`} data-testid="open-safe">
+                {wallet ? 'Open your wallet' : 'Open the Safe'}
+              </a>
+              <details>
+                <summary class="small muted">{TEXTS.details}</summary>
+                <p class="muted small">{TEXTS.joinedDetail(whose, state.tree.start, state.tree.start + 2 ** (state.tree.height - 1) - 1)}</p>
+              </details>
             </Panel>
           )}
         </div>

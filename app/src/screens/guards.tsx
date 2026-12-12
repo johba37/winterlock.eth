@@ -6,9 +6,10 @@
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
-import { ctxFor, short } from '../lib/chain'
+import { ctxFor } from '../lib/chain'
 import { Refused } from '../lib/keylog'
 import { relayerTerms, relayerUrl } from '../lib/relayer'
+import { chainTrouble } from '../lib/rpc-errors'
 import type { SafeTx } from '../lib/safe'
 import { type SafeSettings, MODULES_PAGE, allDefault, defaultHandler, readSafeSettings } from '../lib/safe-settings'
 import type { UndoAsk } from '../lib/safe-undo'
@@ -16,6 +17,11 @@ import { isSoloSafe } from '../lib/solo'
 import { refuseTakeover } from '../lib/takeover'
 import { Panel } from '../ui'
 import { UndoButton, UndoPanel } from './safe-undo'
+
+const TEXTS = {
+  /** in the join screen's box, above the default settings' line (safe-settings-means) */
+  meansDefault: (wallet: boolean) => (wallet ? 'Nothing but your owner can move your wallet’s funds or block its transactions.' : 'Nothing but its owners can move this Safe’s funds or block its transactions.'),
+}
 
 /**
  * A transaction from the queue that Winterlock doesn't sign: the reason, in place of confirming it.
@@ -118,7 +124,7 @@ export function useSafeSettings(chain: number, safe: Address, again = 0): Settin
         setS(r)
         setError(null)
       } catch (e) {
-        if (live) setError(short(e))
+        if (live) setError(chainTrouble(e))
       }
     })()
     return () => {
@@ -188,6 +194,7 @@ export function SafeSettingsView(props: { chain: number; safe: Address; read: Se
   if (!props.framed) return body
   return (
     <Panel title="Modules, guard and fallback handler" tone={!error && s && !allDefault(s) ? 'warn' : 'plain'}>
+      {isDefault && <p data-testid="safe-settings-means">{TEXTS.meansDefault(wallet)}</p>}
       {body}
     </Panel>
   )
