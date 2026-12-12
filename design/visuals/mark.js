@@ -1,15 +1,18 @@
 // V-15: the # mark assembled from characters. The characters start in a large circle around the
 // mark's box, clipped to the section the mark stands in (the nearest [data-v-area]), and drift into
-// the mark from the first frame in 3.8 s, the amber cell landing last and warming from the flying
-// blue to amber just before it lands; characters near a moving pointer are stirred: they turn to hex
-// and light up in amber (--state-amber, as on the mountain), then settle back. The finished mark fills its box. In flight they are drawn on a canvas laid over
-// the whole area, behind its text; once the mark is whole that canvas is removed and the mark stays
-// on its own canvas in the box. Then its cell of light stays alive: a few of its characters at a
-// time show hex, and 3 s later, then every 6 to 12 s, a drop lands on it and sends one to three
-// waves, each a thin ring about 2 characters thick that runs out from the cell's centre past the
-// mark's outermost characters. The characters inside the ring are stirred as the pointer stirs
-// them and settle back behind it; the ring is amber near the cell and fades to a lighter yellow
-// toward the mark's edges. No character changes more than 3 times a second.
+// the mark from the first frame in 3.4 s, the amber cell landing last. Over the second half of its
+// flight each character fades from the pale flying ink into its own colour, the heading ink or,
+// for the cell of light, amber, so the mark fades in as it lands and the cell of light warms up.
+// Characters near a moving pointer are stirred: they turn to hex and light up in amber
+// (--state-amber, as on the mountain), then settle back. The finished mark fills its box. In
+// flight they are drawn on a canvas laid over the whole area, behind its text; once the mark is
+// whole that canvas is removed and the mark stays on its own canvas in the box. Then its cell of
+// light stays alive: a few of its characters at a time show hex, and 2.7 s later, then every 6 to
+// 12 s, a drop lands on it and sends one to three waves, each a thin ring about 2 characters thick
+// that runs out from the cell's centre past the mark's outermost characters. The characters inside
+// the ring are stirred as the pointer stirs them and settle back behind it; the ring is amber near
+// the cell, turns a brighter yellow (--state-amber-text-dark) as it spreads and fades toward the
+// surface at the mark's edges. No character changes more than 3 times a second.
 // Only the characters that change are drawn again; between waves it wakes 10 times a second. With
 // reduced motion the finished mark is still. It mounts at once, not when it nears the screen. Its
 // grid uses DM Mono's advance, so it starts before the font has loaded and doesn't move when it
@@ -29,24 +32,25 @@
 
   WLV.register("V-15", (el) => {
     // Every character sets off on the first frame and drifts into place in FLY to FLY + SPREAD
-    // seconds; the amber cell takes longest and lands last, at ARRIVE. Over the last WARM share of
-    // its flight (the last 1.1 s, while it covers the last tenth of its way), each character of the
-    // amber cell turns from the flying ink to amber in WARM_STEPS steps, on a soft ease.
-    const FLY = 2.2, SPREAD = 1.1, ARRIVE = 3.8, WARM = 0.3, WARM_STEPS = 16;
+    // seconds; the amber cell takes longest and lands last, at ARRIVE. Over the last FADE share of
+    // its flight (the cell of light: its last 1.7 s) each character fades from the flying ink into
+    // its own colour, the heading ink or amber, in FADE_STEPS steps on a soft ease.
+    const FLY = 2.0, SPREAD = 1.0, ARRIVE = 3.4, FADE = 0.5, FADE_STEPS = 16;
     // Once whole, a drop lands on the amber cell FIRST seconds later, then APART[0] to APART[1]
     // seconds apart (the first drop is a chosen exception to the 6 s loop rule: see README). A drop
     // sends one to three waves, GAP[0] to GAP[1] seconds apart: at least GAP[0], so the next wave can stir a
     // character again within its 3 changes a second, and the rings never run together. A wave's
     // front reaches the mark's farthest character in CROSS seconds and runs on past it; the
     // characters within BAND cells behind the front are stirred the way the pointer stirs them:
-    // hex, lit toward amber in LEVELS steps as on the mountain (V-17), here all the way; and the
-    // farther a character is from the cell, the more of the surface its amber takes, up to PALE at
-    // the farthest one (a lighter yellow on snow), in LEVELS steps that grow with the square of the
-    // distance, so the ring stays amber through the middle and fades at the edges. Between
+    // hex, lit toward amber in LEVELS steps as on the mountain (V-17), here all the way. The farther
+    // a character is from the cell, the further its colour goes along the ring's fade, in LEVELS
+    // steps that grow with the square of the distance: from amber toward the brighter yellow
+    // (--state-amber-text-dark), and with the square of that toward the surface, up to END at the
+    // farthest one, so the ring stays amber through the middle and ends a pale, bright yellow. Between
     // waves, a SHARE of the amber cell's characters show hex, each keeping a glyph at least GLIMPSE
     // seconds, redrawn TICK seconds apart. No character changes more than 3 times a second.
-    const FIRST = 3, APART = [6, 12], GAP = [1.1, 1.5], CROSS = 1.6, BAND = 2;
-    const LEVELS = 8, PALE = 0.6, NC = 2 * LEVELS + 1, SHARE = 0.15, GLIMPSE = 0.4, TICK = 0.1;
+    const FIRST = 2.7, APART = [6, 12], GAP = [1.1, 1.5], CROSS = 1.45, BAND = 2;
+    const LEVELS = 8, END = 0.35, NC = 2 * LEVELS + 1, SHARE = 0.15, GLIMPSE = 0.4, TICK = 0.1;
     const REACH = 1.6; // characters start within this many box sides of the box's centre
     const TRIES = 6; // candidate starts a character draws; it takes the first inside the circle
     const ADVANCE = 0.6; // DM Mono's advance in em (600 of 1000 units): the grid's cell width
@@ -129,16 +133,22 @@
       // far: the farthest character; end: where a front has left every character behind.
       const far = Math.max(...cells.map((c) => c.d)), end = Math.max(...cells.map((c) => c.d + BAND / c.k));
       // steps: the colours a stirred character passes through, from the heading ink to amber
-      // (--state-amber), as the mountain's stirred characters do; then amber fading toward the
-      // surface, up to PALE. fade: the step a character takes in a wave's ring.
-      const steps = Array.from({ length: NC }, (_, k) => k <= LEVELS
-        ? WLV.mix(pal.heading, pal.amber, k / LEVELS) : WLV.mix(pal.amber, pal.surface, (PALE * (k - LEVELS)) / LEVELS));
+      // (--state-amber), as the mountain's stirred characters do; then the ring's fade, u from 0 to
+      // 1: amber toward the brighter yellow by u, and that toward the surface by END · u².
+      // fade: the step a character takes in a wave's ring.
+      const steps = Array.from({ length: NC }, (_, k) => {
+        if (k <= LEVELS) return WLV.mix(pal.heading, pal.amber, k / LEVELS);
+        const u = (k - LEVELS) / LEVELS;
+        return WLV.mix(WLV.mix(pal.amber, pal.amberTextDark, u), pal.surface, END * u * u);
+      });
       for (const c of cells) c.fade = LEVELS + Math.round(LEVELS * (c.d / far) ** 2);
-      // flying: the ink of a character in flight; warm: the steps from it to amber for the cell of light.
+      // In flight: the steps from the flying ink (the heading ink, paled toward the surface) to a
+      // character's own colour, ink for the mark and warm for the cell of light.
       const flying = WLV.mix(pal.heading, pal.surface, 0.55);
-      const warm = Array.from({ length: WARM_STEPS + 1 }, (_, k) => WLV.mix(flying, pal.amber, k / WARM_STEPS));
+      const ink = Array.from({ length: FADE_STEPS + 1 }, (_, k) => WLV.mix(flying, pal.heading, k / FADE_STEPS));
+      const warm = Array.from({ length: FADE_STEPS + 1 }, (_, k) => WLV.mix(flying, pal.amber, k / FADE_STEPS));
       return { key: [b.w, b.h, box.cv.width, a.w, a.h, a.x, a.y].join(), fs, cw, ch, cells, far, end, steps,
-        lights: cells.filter((c) => c.amber), full: true, stirred: false, flying, warm };
+        lights: cells.filter((c) => c.amber), full: true, stirred: false, ink, warm };
     };
 
     // Eager: the first frame is drawn now and the next one requested, before the area is known
@@ -216,10 +226,9 @@
           // A soft ease out: moving from the first frame, slowing as it lands.
           const p = clamp01(t / c.fly), e = Math.sin((Math.PI / 2) * p);
           c.x = c.sx + (c.tx - c.sx) * e; c.y = c.sy + (c.ty - c.sy) * e;
-          if (c.amber) {
-            const u = clamp01((p - 1 + WARM) / WARM);
-            f.fillStyle = L.warm[Math.round(u * u * (3 - 2 * u) * WARM_STEPS)];
-          } else f.fillStyle = p < 1 ? L.flying : pal.heading;
+          // Over the last FADE of its flight, from the flying ink into its own colour.
+          const u = clamp01((p - 1 + FADE) / FADE);
+          f.fillStyle = (c.amber ? L.warm : L.ink)[Math.round(u * u * (3 - 2 * u) * FADE_STEPS)];
           f.fillText(c.heat > 0.2 ? HEX[hexOf(c, t)] : c.glyph, c.x + dx, c.y + dy);
         }
         return true;

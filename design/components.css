@@ -6,7 +6,7 @@
      1. Page structure: wrap, stacks, strata, notes, terms, tables
      2. Site parts: header, footer, docs layout
      3. Buttons, and their behaviour: the light pass (B-1)
-     4. Input fields and the address check form
+     4. Input fields, the address check form and radio choices
      5. State marks
      6. Signer bands: loading, failed, filling
      7. The exposure slab
@@ -27,6 +27,7 @@
     22. Dated ledger and sources list
     23. Reveal: tap a thing to read a short explanation
     24. A link on its own line
+    25. Tabs: one of several views
 
    One format per use case: design/README.md says which component serves which use, and what never
    to use for it. State marks (5) take their glyphs from icons.svg. */
@@ -125,7 +126,7 @@
   opacity: var(--grain-opacity-dark);
 }
 
-/* Notes and callouts: a ruled bar at the start, no box. --protected for what hash-based owners
+/* Notes and callouts: a ruled bar at the start, no box. --protected for what hash-based signers
    make true; --pending for waiting or cautions; --danger for failures and security warnings. */
 .note {
   display: flex;
@@ -449,7 +450,8 @@
 /* Figures in one of two units, as a transaction's cost in gas or in dollars: a switch in the
    group's header, two buttons of which the one shown is pressed, lit as an open reveal is. The
    page's script flips aria-pressed and the figures; write the switch hidden, and show it once the
-   script has what the second unit needs. The choice lasts for the page view.
+   script has what the second unit needs. The choice lasts for the page view. It changes only how
+   the table shows its figures; a choice an action follows is .choice (4), a view .tabs (25).
    <span class="table-switch" role="group" aria-label="Show the cost in" hidden><button type="button" class="btn btn--quiet" aria-pressed="true">Gas</button><button type="button" class="btn btn--quiet" aria-pressed="false">$<span class="sr-only"> (dollars)</span></button></span> */
 .table-switch {
   display: flex;
@@ -1137,7 +1139,7 @@
 /* =============================================================================================
    4. Input fields: label above, a hint, an error; a white field with a 1.5 px rule; mono for
    addresses (.input--mono). Mark an invalid field with aria-invalid="true" and point
-   aria-describedby at its hint and error.
+   aria-describedby at its hint and error. Radio choices (.choice) for one of a few options.
    ============================================================================================= */
 
 .field {
@@ -1260,6 +1262,54 @@ select.input:focus {
   flex: 1 0 auto;
 }
 
+/* Radio choices: one of a few options, for the action that follows them (the board page: which
+   image to write). A fieldset, its question as the legend, and one row a choice: a native radio,
+   its label and a short muted line. The whole row is the 44 px target; the radio keeps the
+   browser's own focus ring and keyboard. Not for switching what a table or a view shows: that is
+   .table-switch or .tabs.
+   <fieldset class="choice-group"><legend class="field__label">…</legend>
+     <label class="choice"><input type="radio" name="…" value="…" checked><span>…<small>…</small></span></label> …
+   </fieldset> */
+.choice-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: var(--measure);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice-group > legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-height: var(--target);
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+.choice > input {
+  flex: none;
+  width: var(--space-5);
+  height: var(--space-5);
+  margin: var(--space-1) 0 0;
+  accent-color: var(--heading-color);
+}
+
+.choice small {
+  display: block;
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
 /* =============================================================================================
    5. State marks: a glyph and a word, so a state never rests on colour alone. Four states, the
    same on every stratum, each with its glyph from icons.svg:
@@ -1380,6 +1430,15 @@ select.input:focus {
      .bands--failed   V-38: the bands drop to one flat red band, no shake.
      .bands--fill     V-39: a band fills with amber when its data-state becomes "signed".
    .bands__threshold: a rule under the first N bands (style="grid-column: 1 / span N").
+   Progress through a known amount, as the bytes of a firmware written: .bands--fill with ten
+   bands, each one tenth of the whole, signed once its tenth is done, and the share in words beside
+   them ("43 % written", whole percent, rounded down). The bands and the words sit in one element
+   with role="progressbar", aria-valuemin="0", aria-valuemax="100", aria-valuenow and
+   aria-valuetext saying the same words; a failure turns the bands .bands--failed.
+   <div class="stack stack--sm" role="progressbar" aria-label="…" aria-valuemin="0"
+     aria-valuemax="100" aria-valuenow="43" aria-valuetext="43 % written">
+     <div class="bands bands--fill" aria-hidden="true"><span class="band" data-state="signed"></span> …</div>
+     <p class="t-small">43 % written</p></div>
    ============================================================================================= */
 
 .bands {
@@ -1491,8 +1550,8 @@ select.input:focus {
 
 /* =============================================================================================
    7. The exposure slab (V-09): the check's result as a graded label in a frosted resin case.
-   The owners are a list, one <li class="slab__owner" data-state="…"> each, with the check's own
-   classes: exposed, not-known, hash-based or unknown. Each owner is one layer of the cast block
+   The signers are a list, one <li class="slab__owner" data-state="…"> each, with the check's own
+   classes: exposed, not-known, hash-based or unknown. Each signer is one layer of the cast block
    at the left of the list, in its state's colour; the words beside it say the same in text.
    ============================================================================================= */
 
@@ -2072,7 +2131,7 @@ select.input:focus {
 
 /* =============================================================================================
    11. List rows and key-value pairs (extension): ruled horizontal rows flat on the stratum,
-   used for Safes, transaction queues, Safe owners and structured key-value details (.kv).
+   used for Safes, transaction queues, Safe signers and structured key-value details (.kv).
    ============================================================================================= */
 
 .list {
@@ -2742,7 +2801,7 @@ select.input:focus {
 
 /* =============================================================================================
    16. The crossroads (V-40): freeze or fork. A road drawn in characters leaves Today, splits into
-   the freeze and the fork, and both branches run into the # mark, your Winterlock wallet. Each
+   the freeze and the fork, and both branches run into the # mark, your Winterlock Wallet. Each
    sign is a button that opens its panel below the map, through the reveal (23). Load
    visuals/kit.js, visuals/reveal.js and visuals/crossroads.js. On snow.
    <div class="crossroads" data-reveal>
@@ -2756,11 +2815,11 @@ select.input:focus {
        … --freeze, --fork …
        <div class="crossroads__mark"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
          the brand mark's two paths</svg></div>
-       <button … crossroads__sign--wallet" data-road="wallet" …>Your Winterlock wallet</button>
+       <button … crossroads__sign--wallet" data-road="wallet" …>Your Winterlock Wallet</button>
      </div>
      <div class="crossroads__panels">
        <div class="note crossroads__panel" id="ID"><h3 class="note__title">…</h3><p>…</p>
-         <div class="cluster"><a class="crossroads__more" href="…">… <span aria-hidden="true">→</span></a>
+         <div class="cluster"><a class="more-link" href="…">…<span aria-hidden="true"> →</span></a>
          <button type="button" class="btn btn--quiet" data-reveal-close hidden>Close</button></div></div>
        …
      </div>
@@ -2862,12 +2921,15 @@ select.input:focus {
   box-shadow: 0 0 0 calc(var(--focus-offset) + var(--focus-w) * 2) var(--field);
 }
 
+/* Open: lit as an open reveal is (23), with the strong rule along its foot; the light lies on the
+   sign's white board (--light-pass-field), so the road never shows through it. */
 .crossroads.is-live .crossroads__sign[aria-expanded="true"] {
-  box-shadow: inset 0 0 0 var(--rule-w-strong) var(--ink);
+  background-color: var(--light-pass-field);
+  box-shadow: inset 0 calc(-1 * var(--rule-w-strong)) 0 currentColor;
 }
 
 .crossroads.is-live .crossroads__sign[aria-expanded="true"]:focus-visible {
-  box-shadow: inset 0 0 0 var(--rule-w-strong) var(--ink), 0 0 0 calc(var(--focus-offset) + var(--focus-w) * 2) var(--field);
+  box-shadow: inset 0 calc(-1 * var(--rule-w-strong)) 0 currentColor, 0 0 0 calc(var(--focus-offset) + var(--focus-w) * 2) var(--field);
 }
 
 .crossroads__sign--today { grid-area: today; }
@@ -2916,13 +2978,6 @@ select.input:focus {
 
 .crossroads__panel .cluster {
   gap: 0 var(--space-4);
-}
-
-.crossroads__more {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target);
-  font-weight: var(--weight-semibold);
 }
 
 @container (min-width: 46rem) {
@@ -3102,7 +3157,9 @@ select.input:focus {
    the field's edge, kept to the measure. No window chrome, no prompt sign, no syntax colours. It
    wraps by default, so a long command reads on 320 px. .code--scroll keeps every line whole and
    scrolls sideways: give it tabindex="0", role="region" and an aria-label, so a keyboard can
-   scroll it. A caption, when it needs one, goes above it in a figure.
+   scroll it. A log that grows while it runs (the board page's flasher) adds .code--log: at most
+   --code-log-h tall, it scrolls inside, and its script keeps it scrolled to its end. A caption,
+   when it needs one, goes above it in a figure.
    <pre class="code"><code>…</code></pre>
    <figure class="stack stack--sm"><figcaption class="t-small t-muted">…</figcaption>
      <pre class="code"><code>…</code></pre></figure>
@@ -3147,6 +3204,11 @@ select.input:focus {
 
 .code--scroll {
   overflow-x: auto;
+}
+
+.code--log {
+  max-height: var(--code-log-h);
+  overflow-y: auto;
 }
 
 .code--lines {
@@ -3410,4 +3472,139 @@ select.input:focus {
   font-size: var(--text-label);
   font-weight: var(--weight-semibold);
   line-height: var(--leading-label);
+}
+
+/* =============================================================================================
+   25. Tabs: one of several views, one shown at a time, as Freeze or fork's account chooser and
+   How it works' walkthrough. Load visuals/tabs.js; it needs nothing else.
+   A group carries data-tabs: a tab list (role="tablist", named by the heading above it) of quiet
+   buttons, each naming its panel with aria-controls, and the panels (role="tabpanel",
+   tabindex="0", named by their tab). A click shows a tab's panel; in the list, the arrow keys move
+   to the previous or next tab and show it, Home and End to the first and the last; only the shown
+   tab is in the tab order. Nothing rests on hover. Write the markup as the script leaves it, so
+   nothing jumps while the page loads: the first tab aria-selected="true" and tabindex="0", the
+   others aria-selected="false" and tabindex="-1", and every panel but the first hidden.
+   <div class="tabs" data-tabs>
+     <h2 id="ID-title">…</h2>
+     <div class="tabs__list" role="tablist" aria-labelledby="ID-title">
+       <button type="button" class="btn btn--quiet tabs__tab" role="tab" id="ID-tab-1"
+         aria-selected="true" tabindex="0" aria-controls="ID-panel-1">…</button> …
+     </div>
+     <div class="tabs__panel" role="tabpanel" id="ID-panel-1" aria-labelledby="ID-tab-1"
+       tabindex="0"><h3 class="tabs__title">…</h3> …</div>
+     <div class="tabs__panel" role="tabpanel" id="ID-panel-2" aria-labelledby="ID-tab-2"
+       tabindex="0" hidden>…</div> …
+   </div>
+   The states: at rest, the muted ink on the list's rule; hover and keyboard focus, the light pass
+   (B-1) and the focus ring; shown, the heading ink, lit as an open reveal is, with a strong rule in
+   the text's colour along its foot. Below 40em the tabs stand one under the other, ruled, the shown
+   one with the strong rule at its start. .tabs--steps numbers the tabs (01, 02 …) as numbered steps
+   do, for views that follow in order. A panel is a plain block; put a .stack inside it if it needs
+   one. Without JavaScript the list hides and every panel shows, one under the other, each under
+   its title (.tabs__title, which a screen reader reads while the tabs work).
+   ============================================================================================= */
+
+.tabs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+/* Components set display on their own blocks, which would beat the hidden attribute. */
+.tabs__panel[hidden] {
+  display: none;
+}
+
+.tabs__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.tabs__tab {
+  margin-bottom: calc(-1 * var(--rule-w));
+  border-radius: var(--radius) var(--radius) 0 0;
+  color: var(--text-muted);
+}
+
+.tabs__tab[aria-selected="true"] {
+  background-color: var(--light-pass);
+  box-shadow: inset 0 calc(-1 * var(--rule-w-strong)) 0 currentColor;
+  color: var(--heading-color);
+}
+
+.tabs--steps .tabs__list {
+  counter-reset: tab;
+}
+
+.tabs--steps .tabs__tab {
+  counter-increment: tab;
+}
+
+/* The number is drawn, so a screen reader reads only the tab's words (and its place in the list). */
+.tabs--steps .tabs__tab::after {
+  content: counter(tab, decimal-leading-zero);
+  content: counter(tab, decimal-leading-zero) / "";
+  order: -1;
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabs__title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 40em) {
+  .tabs__list {
+    flex-direction: column;
+    gap: 0;
+    border-top: var(--rule-w) solid var(--rule);
+    border-bottom: 0;
+  }
+
+  .tabs__tab {
+    justify-content: flex-start;
+    margin: 0;
+    border-radius: 0;
+    border-bottom-color: var(--rule);
+    text-align: start;
+  }
+
+  .tabs__tab[aria-selected="true"] {
+    box-shadow: inset var(--rule-w-strong) 0 0 currentColor;
+  }
+}
+
+@media (scripting: none) {
+  .tabs__list {
+    display: none;
+  }
+
+  .tabs .tabs__panel[hidden] {
+    display: block;
+  }
+
+  .tabs__panel + .tabs__panel {
+    margin-top: var(--space-6);
+  }
+
+  .tabs__title {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0 0 var(--space-3);
+    overflow: visible;
+    clip: auto;
+    white-space: normal;
+  }
 }

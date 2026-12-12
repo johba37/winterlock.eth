@@ -94,6 +94,7 @@
   --tint-best: color-mix(in srgb, var(--state-amber) 30%, transparent); /* the best answer in a table's column (.table__best): violet text 5.1:1 on it over snow, ink 11:1 */
   --scrim: color-mix(in srgb, var(--ink) 42%, transparent); /* backdrop behind the mobile navigation popover */
   --light-pass: color-mix(in srgb, currentColor 10%, transparent);
+  --light-pass-field: color-mix(in srgb, currentColor 10%, var(--field)); /* the same light on a white board, opaque: the crossroads' open sign over its road */
   --light-pass-primary: var(--state-amber-text-dark);
   --band-light: var(--state-amber); /* the light crossing loading bands; paler inside an amber button */
   --owner-unknown: color-mix(in srgb, var(--stratum-snow) 62%, var(--ink-muted));
@@ -197,6 +198,7 @@
   --screen-bar-h: 52px; /* compact sticky extension screen bar */
   --qr-size: 240px; /* QR code stage target size */
   --msg-max-h: 18rem; /* max scroll height of a message-to-sign payload */
+  --code-log-h: 14rem; /* tallest a log that grows while it runs (.code--log) gets before it scrolls */
   --board-bar-dock: 19rem; /* width of the board connection bar when docked beside wide screens */
   --breaker-h: clamp(200px, 30vw, 440px);
   --page-end-h: clamp(240px, 23vw, 360px); /* the mountain that closes a page (V-17): 240 px on phones */
