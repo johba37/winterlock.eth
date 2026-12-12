@@ -73,7 +73,7 @@ describe('a call to the Safe itself', () => {
   it('from the queue: modules, guard, fallback handler and setup refused; a change of owners or threshold passes', () => {
     for (const data of [enableModule, setGuard, setHandler, setup, '0xdeadbeef' as Hex]) expect(takeoverRefusal(tx({ to: SAFE, data }), SAFE, 'queue', null)?.rule).toBe('self')
     expect(takeoverRefusal(tx({ to: SAFE, data: enableModule }), SAFE, 'queue', null)?.text).toBe(
-      'It calls the Safe itself (enableModule). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. Winterlock signs no such call, apart from a cancel, a change of owners or threshold, removing a module or a guard, and putting back Safe’s default fallback handler.',
+      'It calls the Safe itself (enableModule). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. Of the calls a Safe makes to itself, Winterlock signs only a cancel, a change of owners or threshold, removing a module or a guard, and putting back Safe’s default fallback handler. In a batch it signs no change of owners or threshold, and for a site or dapp only a cancel.',
     )
     for (const data of [addOwner, ownerChangeData([OWNER, STRANGER], { kind: 'remove', owner: STRANGER, threshold: 1 }), ownerChangeData([OWNER], { kind: 'threshold', threshold: 1 })]) {
       expect(takeoverRefusal(tx({ to: SAFE, data }), SAFE, 'queue', null)).toBeNull()
