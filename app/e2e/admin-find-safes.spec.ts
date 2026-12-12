@@ -213,8 +213,10 @@ test.describe('AdminOwner: find your Safes', () => {
     await expect(onChain.getByTestId('found-add')).toHaveCount(0)
     await expect(tid(p, 'searched-added')).toBeVisible()
     await expect(tid(p, 'searched-enrolled')).toBeVisible()
-    // the fork serves its own blocks, so the search across all contracts covers some: the time said
-    await expect(tid(p, 'searched-added')).toHaveAttribute('data-seconds', /^\d+$/)
+    // a fork serves the blocks it searched, so the time they cover is said; the saved chain state
+    // (the default) has no blocks before its own, so there the time is left out, never made up
+    if ((process.env.E2E_FORK_URL ?? 'state') !== 'state') await expect(tid(p, 'searched-added')).toHaveAttribute('data-seconds', /^\d+$/)
+    else await expect(tid(p, 'searched-added')).not.toHaveAttribute('data-seconds', /./)
     await expect(tid(p, 'find-safes')).not.toContainText(/allnodes|Please specify|pruned history/i)
     expect(asked).toHaveLength(1)
 
