@@ -14,7 +14,7 @@
 // relayer's build.
 
 import { readFileSync } from 'node:fs'
-import { type Page, expect, test } from '@playwright/test'
+import { type Page, expect, test } from './fixtures'
 import { encodeAbiParameters, getAddress, keccak256, pad, parseAbi, parseEther, toHex } from 'viem'
 import { adminOwnerProxy } from '../src/lib/chain'
 import { SAFE_141, initializer, soloCreation } from '../src/lib/solo'
