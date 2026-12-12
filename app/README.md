@@ -105,6 +105,8 @@ npm run extension   # the same, as a Chromium extension in dist-extension/ (exte
 
 `RELAYER_URL=https://… npm run extension` (or `build`) makes that relayer the build's default, which a member can still change in Settings; without it the default is a relayer on this machine (`http://127.0.0.1:8547`). The address is a build setting, not written into the repository.
 
+`CHAINS_ON=421614,11155420` switches on chains that `src/lib/chains.ts` keeps off, for a local build, the dev server or a test run: Arbitrum Sepolia and OP Sepolia stay off by default until the relayer serves them (#64). Safe's app and Transaction Service serve neither, so there the relayer's queue is the only queue. `LIVE_CODE=1 npx vitest run test/live-code.test.ts` reads the code the app relies on (Safe v1.4.1's contracts and ours) on every chain in that file.
+
 `dist/` is a static site. Its Content Security Policy allows scripts only from the app itself; nothing loads from another server at run time, and there is no analytics. RPC endpoints, Safe's service and the relayer are the network peers, and WalletConnect's relay (`wss://relay.walletconnect.org`) for dapps in another browser or on a phone. A build has WalletConnect only with `VITE_WALLETCONNECT_PROJECT_ID`; the ID isn't in the repository (extension/README.md, "Dapps through WalletConnect").
 
 ## Published until 2026-12-09

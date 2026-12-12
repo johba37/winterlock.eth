@@ -3,7 +3,9 @@
 // gas table, and the ETH a transaction sends.
 // contracts/test/integration/SafeRefundGas.t.sol checks the gas table against measured transactions.
 
-import { type Hex, concat, encodeAbiParameters, getAddress, keccak256, padHex, size } from 'viem'
+import { readFileSync } from 'node:fs'
+import { brotliCompressSync, constants, deflateRawSync } from 'node:zlib'
+import { type Hex, concat, encodeAbiParameters, getAddress, hexToBytes, keccak256, padHex, size } from 'viem'
 import { describe, expect, it } from 'vitest'
 import {
   ASSUMED_HEIGHT,
@@ -14,9 +16,12 @@ import {
   adminSignatureLength,
   decodeSimulation,
   ethOut,
+  incompressible,
+  l1Calldata,
+  l1StandIns,
   standIns,
 } from '../src/lib/refund-gas'
-import { batchTx, contractSignature, execCalldata, pack, safeTx } from '../src/lib/safe'
+import { batchTx, contractSignature, execCalldata, pack, safeTx, splitExec } from '../src/lib/safe'
 
 const SAFE = getAddress('0x68521c87Cb9B4F5F59316568a0A8b6B14fF46c0B')
 const OWNER = getAddress('0x84B09d93781EB6400d705278be0eaD9b0B937BB3')
@@ -70,6 +75,68 @@ describe('the calldata', () => {
     )
     expect(`0x${data.slice(0, 2 * 416)}`).toBe(concat([header, words]))
     expect(data.slice(2 * 416).match(/../g)!.includes('00')).toBe(false)
+  })
+})
+
+describe('the stand-ins for an L2’s data fee', () => {
+  const brotli = (b: Uint8Array) => brotliCompressSync(b, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length
+  const zlib = (b: Uint8Array) => deflateRawSync(b, { level: 9 }).length
+  const signers = [{ owner: OWNER, kind: 'admin' as const }, { owner: OTHER, kind: 'eoa' as const }]
+
+  it('fill the one-time signature and the path with bytes that don’t compress', () => {
+    const raw = incompressible(adminSignatureLength(ASSUMED_HEIGHT) - 416, 0)
+    expect(brotli(raw)).toBeGreaterThanOrEqual(0.95 * raw.length)
+    expect(zlib(raw)).toBeGreaterThanOrEqual(0.95 * raw.length)
+    // the calldata stand-ins' filler does compress: that is why these exist
+    const periodic = hexToBytes(standIns(refundTx(), SAFE, [{ owner: OWNER, kind: 'admin' }])).slice(97 + 416)
+    expect(brotli(periodic)).toBeLessThan(0.5 * periodic.length)
+  })
+
+  it('are of the same size as the calldata stand-ins, with the same header and SafeTx words', () => {
+    const tx = refundTx()
+    const a = standIns(tx, SAFE, signers)
+    const b = l1StandIns(tx, SAFE, signers)
+    expect(size(b)).toBe(size(a))
+    // the static parts (an owner sorts first here), the length word, AdminOwner's 416 bytes of words
+    const head = 2 + 2 * (65 + 65 + 32 + 416)
+    expect(b.slice(0, 2 + 2 * 65)).not.toBe(a.slice(0, 2 + 2 * 65))
+    expect(b.slice(2 + 2 * 65, head)).toBe(a.slice(2 + 2 * 65, head))
+    expect(b.slice(head)).not.toBe(a.slice(head))
+    // an owner's ECDSA stand-in ends in v = 27, as an eth_sign-free signature does
+    const eoa = BigInt(OTHER) < BigInt(OWNER) ? b.slice(2, 2 + 2 * 65) : b.slice(2 + 2 * 65, 2 + 2 * 130)
+    expect(eoa.slice(-2)).toBe('1b')
+  })
+
+  it('are the same on every run, and differ per signer', () => {
+    const tx = refundTx()
+    expect(l1StandIns(tx, SAFE, signers)).toBe(l1StandIns(tx, SAFE, signers))
+    expect(incompressible(100, 0)).toEqual(incompressible(100, 0))
+    expect(incompressible(100, 0)).not.toEqual(incompressible(100, 1))
+    expect(incompressible(33, 0)).toEqual(incompressible(100, 0).slice(0, 33))
+  })
+
+  it('compress like a real execTransaction on Sepolia, where the calldata stand-ins compress to far less', () => {
+    // 0x3cb420c5…7d11 on Sepolia: a 1-of-1 Safe's first transaction, one AdminOwner confirmation
+    // at height 10, a USDC refund
+    const real = readFileSync(new URL('./fixtures/sepolia-exec-0x3cb420c5.hex', import.meta.url), 'utf8').trim() as Hex
+    const exec = splitExec(real)!
+    expect(exec.rest).toBe('0x')
+    const sig = hexToBytes(exec.signatures)
+    expect(sig.length).toBe(65 + 32 + adminSignatureLength(ASSUMED_HEIGHT))
+    const owner = getAddress(`0x${Buffer.from(sig.slice(12, 32)).toString('hex')}`)
+    const data = sig.slice(97)
+    const safe = getAddress(`0x${Buffer.from(data.slice(76, 96)).toString('hex')}`)
+    const nonce = BigInt(`0x${Buffer.from(data.slice(96 + 9 * 32, 96 + 10 * 32)).toString('hex')}`)
+    const tx = { ...exec.tx, nonce }
+    const mine = hexToBytes(l1Calldata(tx, safe, [{ owner, kind: 'admin' }]))
+    const filler = hexToBytes(execCalldata(tx, standIns(tx, safe, [{ owner, kind: 'admin' }])))
+    const raw = hexToBytes(real)
+    expect(mine.length).toBe(raw.length)
+    for (const size of [brotli, zlib]) {
+      expect(size(mine)).toBeGreaterThanOrEqual(0.95 * size(raw))
+      expect(size(mine)).toBeLessThanOrEqual(1.05 * size(raw))
+      expect(size(filler)).toBeLessThan(0.75 * size(raw))
+    }
   })
 })
 

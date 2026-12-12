@@ -41,6 +41,16 @@ function relayerOrigin(url: string | undefined): string {
   return u.origin
 }
 
+/** CHAINS_ON: chain ids separated by commas, which the build or test run switches on besides the
+ * chains on by default (src/lib/chains.ts). */
+function chainsOn(v: string | undefined): number[] {
+  if (!v?.trim()) return []
+  return v.split(',').map((x) => {
+    if (!/^\s*\d+\s*$/.test(x)) throw new Error(`CHAINS_ON takes chain ids separated by commas: ${v}`)
+    return Number(x)
+  })
+}
+
 export default defineConfig(({ command, mode }) => {
   // Development only: SAFE_API_KEY from the environment, added by the dev server's proxy for
   // writes to Safe's service when VITE_SERVICE_PROXY=/safe-service is set. Never bundled: the
@@ -56,6 +66,8 @@ export default defineConfig(({ command, mode }) => {
     define: {
       __VIRTUAL_BOARD__: JSON.stringify(command === 'serve' || mode === 'test' || process.env.VIRTUAL_BOARD === '1'),
       __DEFAULT_RELAYER__: JSON.stringify(relayerOrigin(process.env.RELAYER_URL)),
+      // more chains on for a local build or a test run: CHAINS_ON=421614,11155420 (src/lib/chains.ts)
+      __CHAINS_ON__: JSON.stringify(chainsOn(process.env.CHAINS_ON)),
     },
     resolve: {
       // WalletKit's payments client (api.pay.walletconnect.com, with its own WebAssembly) stays out

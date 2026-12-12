@@ -163,6 +163,12 @@ test('a site connects, sends a transaction and has messages signed, through the 
     expect(await connecting).toEqual({ result: [wallet] })
     expect(await req('eth_accounts')).toEqual({ result: [wallet] })
     expect(await req('wallet_switchEthereumChain', [{ chainId: '0x1' }])).toMatchObject({ error: { code: 4902 } })
+    // an L2 this app knows (Arbitrum Sepolia, off in this build): refused with why, and the side
+    // panel says so until the member clicks OK (#64, lib/site-chains.ts)
+    expect(await req('wallet_switchEthereumChain', [{ chainId: '0x66eee' }])).toMatchObject({ error: { code: 4902, message: 'Winterlock connects sites on Sepolia only: it doesn’t serve Arbitrum Sepolia yet.' } })
+    await p.until(`${testid('site-chain-refused')}?.textContent.includes('asked to use Arbitrum Sepolia, and was refused')`, 'the panel’s word on the refused L2', 20_000)
+    await p.click('site-chain-ok')
+    await p.until(`!${testid('site-chain-refused')}`, 'the word gone once read', 20_000)
 
     // a transaction from the wallet, which isn't on the chain yet: the relayer creates it first
     await chain.setBalance(wallet, parseEther('0.05'))

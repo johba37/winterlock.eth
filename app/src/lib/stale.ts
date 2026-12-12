@@ -106,8 +106,9 @@ export function sources(ctx: Ctx, db: IDBDatabase, q: Queues, tree: TreeRecord, 
         throw new Refused(
           `The relayer at ${q.relayerUrl} keeps no queue on ${chainById(q.chainId).name}, and this browser checks its signatures there before it signs (the stale-log check): use a relayer that keeps one (Settings).`,
         )
-      // Safe's service switched off: a key tree made before the relayer kept a queue can't be checked
-      if (!q.service && !tree.relayerFirst)
+      // Safe's service switched off: a key tree made before the relayer kept a queue can't be checked.
+      // On a chain Safe's service doesn't serve, no signature was ever there
+      if (!q.service && !tree.relayerFirst && chainById(q.chainId).service)
         throw new Refused(
           'Safe’s Transaction Service is switched off in Settings. This browser’s key tree for the Safe is from before the relayer kept a queue, so some of its signatures may be only at Safe’s service, and this browser has to read them there before it signs again. Switch the service on to sign with this key tree.',
         )
