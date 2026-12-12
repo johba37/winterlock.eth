@@ -13,6 +13,14 @@ import { type SafeTx, formatUnits } from '../lib/safe'
 
 export const BALANCE_CHANGES_TITLE = 'Estimated balance changes (current state)'
 
+const TEXTS = {
+  /** the transaction's own call fails on the chain's current state */
+  fails: (reason?: string) => `This transaction would fail now${reason ? ` (${reason})` : ''}, so it moves no funds.`,
+  /** it runs and moves nothing; `fee`: what it pays apart from that, the relayer's fee or a gas refund */
+  none: (fee: 'relayer' | 'refund' | null) =>
+    fee === 'relayer' ? 'This moves no ETH or tokens, apart from the relayer’s fee.' : fee === 'refund' ? 'This moves no ETH or tokens, apart from the gas refund.' : 'This moves no ETH or tokens.',
+}
+
 const shortAddress = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`
 
 /** An amount of an asset as the list shows it: "1.5 USDC", "PUNK #42". */
@@ -62,7 +70,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
   const s = est?.simulation
   const it = props.wallet ? 'your wallet' : 'the Safe'
   const fee = props.relayer ? 'the relayer’s fee' : 'the gas refund'
-  const amber = !!error || s?.kind === 'not-run' || s?.kind === 'checked'
+  const amber = !!error || s?.kind === 'not-run' || s?.kind === 'checked' || (s?.kind === 'ran' && !s.success)
   const state = error ? 'error' : !s ? 'running' : s.kind === 'ran' ? (s.success ? 'ran' : 'fails') : s.kind
   const tried = s?.kind === 'not-run' || s?.kind === 'checked' ? (s.tried ?? []) : []
   return (
@@ -106,13 +114,13 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
         </details>
       )}
       {s?.kind === 'ran' && !s.success && (
-        <p class="error small" data-testid="balance-changes-fails">
-          In this run {it}’s call fails{s.reason ? ` (${s.reason})` : ''}, so there are no balance changes to list.
+        <p class="small" data-testid="balance-changes-fails">
+          {TEXTS.fails(s.reason)}
         </p>
       )}
       {s?.kind === 'ran' && s.success && s.moves.length === 0 && (
-        <p class="small" data-testid="balance-changes-none">
-          No ETH or tokens leave or enter {it} in this run.
+        <p class="small" data-testid="balance-changes-none" data-fee={props.tx.gasPrice > 0n ? (props.relayer ? 'relayer' : 'refund') : undefined}>
+          {TEXTS.none(props.tx.gasPrice > 0n ? (props.relayer ? 'relayer' : 'refund') : null)}
         </p>
       )}
       {s?.kind === 'ran' && s.success && s.moves.length > 0 && (
