@@ -13,7 +13,7 @@ import { isSoloSafe } from '../lib/solo'
 import type { Hex } from '../lib/db'
 import { type Collected, collect, listingHash, type Rejected, safeTxHash } from '../lib/flows'
 import { type Away, queuesFor, transaction } from '../lib/queues'
-import { type Reason, type SignatureView, type Who, invalidListed, signatureView } from '../lib/queue-view'
+import { type Reason, type SignatureView, type Who, invalidListed, notRelayableCase, signatureView } from '../lib/queue-view'
 import { decode, formatUnits, fromService, parseSignature, signatureDevice, tokensOf } from '../lib/safe'
 import type { ServiceTx } from '../lib/service'
 import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
@@ -69,6 +69,11 @@ const TEXTS = {
     /** a Safe whose one owner is this browser's, with no key left at the nonce for a copy (#75) */
     noKey: (nonce: number) =>
       `It pays the relayer nothing, so the relayer won’t send it, and this browser has no one-time key left for nonce ${nonce} to sign a copy that pays the relayer. Anyone with an account that holds ETH can execute it, for example in Safe’s app: that can be an account of your own.`,
+    /** the same, where only the relayer's queue has it. Another browser of the owner has its own
+     * key tree for the Safe (its slot's, made when it joins, from the Safe's nonce then: lib/admin-join.ts),
+     * so its own two one-time keys at a pending nonce (lib/replace.ts, keysLeft) */
+    relayerNoKey: (nonce: number, wallet: boolean) =>
+      `It pays the relayer nothing, so the relayer won’t send it. Only the relayer’s queue has it, which Safe’s app doesn’t show, and this browser has no one-time key left for nonce ${nonce}, so it can’t sign a replacement. Another browser paired with your owner can replace it, if it has joined ${wallet ? 'your wallet' : 'this Safe'}. Otherwise someone has to send the signed transaction to the chain from an account that holds ETH, which Winterlock can’t do yet.`,
   },
   safeAppQueue: 'The Safe’s queue in Safe’s app',
   /** fields that don't hash to the hash the entry is listed under */
@@ -285,6 +290,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   // #75: a Safe whose one owner is this browser's: no other owner to execute what the relayer won't
   // send, and no line about it while a copy can still be signed (resign)
   const oneOwner = !!col && col.owners.length === 1
+  const notRelayable = notRelayableCase({ atService, oneOwner, keysLeft: keysAt?.left, resign })
   // #75: this browser's last key at the nonce, its other key spent on another transaction there
   const competes = !!t && !rec?.isExecuted && hashOk === true && !refused && keysAt?.left === 1 && !signedThis && signedOther.length > 0 && (!mineValid || resign)
   return (
@@ -510,24 +516,19 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                       </button>
                     </div>
                   )}
-                  {ready && feeAccount && !relayable && !resign && !resent && (!oneOwner || keysAt?.left === 0) && (
-                    <p class="muted small" data-testid="not-relayable" data-where={atService ? 'service' : 'relayer'} data-owners={oneOwner ? 'one' : 'more'}>
-                      {atService && oneOwner ? (
-                        <>
-                          {TEXTS.notRelayable.noKey(Number(t.nonce))}{' '}
-                          <a href={`${c.safeApp}/transactions/queue?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener" data-testid="safe-app-queue">
-                            {TEXTS.safeAppQueue}
-                          </a>
-                        </>
-                      ) : atService ? (
-                        <>
-                          {TEXTS.notRelayable.service}{' '}
-                          <a href={`${c.safeApp}/transactions/queue?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener" data-testid="safe-app-queue">
-                            {TEXTS.safeAppQueue}
-                          </a>
-                        </>
-                      ) : (
+                  {ready && feeAccount && !relayable && !resent && notRelayable && (
+                    <p class="muted small" data-testid="not-relayable" data-where={atService ? 'service' : 'relayer'} data-case={notRelayable}>
+                      {notRelayable === 'one-owner-relayer-only' ? (
+                        TEXTS.notRelayable.relayerNoKey(Number(t.nonce), wallet)
+                      ) : notRelayable === 'relayer-only' ? (
                         TEXTS.notRelayable.relayerOnly
+                      ) : (
+                        <>
+                          {notRelayable === 'one-owner' ? TEXTS.notRelayable.noKey(Number(t.nonce)) : TEXTS.notRelayable.service}{' '}
+                          <a href={`${c.safeApp}/transactions/queue?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener" data-testid="safe-app-queue">
+                            {TEXTS.safeAppQueue}
+                          </a>
+                        </>
                       )}
                     </p>
                   )}

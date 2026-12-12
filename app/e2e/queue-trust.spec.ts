@@ -172,6 +172,7 @@ test.describe('Two queues that disagree, and the lists the app chooses from', ()
     expect(await attrs('data-who')).toEqual(['owner', 'other', 'owner', 'you'])
     await expect(tid(p, 'not-relayable').getByTestId('safe-app-queue')).toHaveAttribute('href', new RegExp(`/transactions/queue\\?safe=sep:${safe}$`))
     await expect(tid(p, 'not-relayable')).toHaveAttribute('data-where', 'service')
+    await expect(tid(p, 'not-relayable')).toHaveAttribute('data-case', 'service')
     await expect(tid(p, 'forged-warning')).toHaveCount(0)
     await expect(tid(p, 'not-at-service')).toHaveCount(0)
 

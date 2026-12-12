@@ -393,7 +393,9 @@ export function controlsSafe(c: { to: Address; data: Hex }, safe: Address): bool
  * canonical address (safe-settings.ts, DEFAULT_HANDLER), in its exact encoding: the shape the
  * takeover rule passes (safe-undo.ts, undoOf). That takes a way in away rather than adding one, so
  * it isn't flagged as a change of control. The rule's reads of the chain (the Safe's version, the
- * handler's code) are checkUndos'. */
+ * handler's code) are checkUndos', and this doesn't make them: a call of that shape the rule then
+ * refuses, such as another release's default handler (1.3.0's on a v1.4.1 Safe) or setModuleGuard(0)
+ * on a Safe before v1.5.0, is still plain here. The refusal shows on the transaction's screen. */
 export function putsBack(c: { to: Address; value: bigint; data: Hex; operation?: number }, safe: Address): boolean {
   if (c.to.toLowerCase() !== safe.toLowerCase() || c.value !== 0n || (c.operation ?? 0) !== 0) return false
   let d
