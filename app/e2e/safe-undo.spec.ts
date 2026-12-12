@@ -120,15 +120,16 @@ test.describe('Putting a Safe’s settings back', () => {
     // one list of what Winterlock signs, here and in the queue's refusals below
     const signed: string = await page.evaluate(async () => (await import('/src/lib/takeover.ts' as string)).SIGNED_SELF_CALLS)
     await expect(tid(page, 'undo-rule')).toHaveText(signed)
-    // the module the registry names is named in the list too
-    await expect(page.locator(`[data-testid="safe-module"][data-address="${NAMED}"] [data-testid="undo-names"]`)).toHaveAttribute('data-registry', 'Ekubo Protocol: Ekubo DCA Orders')
+    // the module the registry names is named in the list too; its owner, a company, not as its name (#80)
+    await expect(page.locator(`[data-testid="safe-module"][data-address="${NAMED}"] [data-testid="undo-names"]`)).toHaveAttribute('data-registry', 'Ekubo DCA Orders')
+    await expect(page.locator(`[data-testid="safe-module"][data-address="${NAMED}"] [data-testid="undo-names"]`)).toHaveAttribute('data-owner', 'Ekubo Protocol')
     await expect(page.locator(`[data-testid="safe-module"][data-address="${PLAIN}"] [data-testid="undo-names"]`)).toHaveCount(0)
     await snap(page, '1-modules')
 
     // the named one removed: its name in the check, then signed and sent
     await page.locator(`[data-testid="undo-module"][data-address="${NAMED}"]`).click()
     await expect(tid(page, 'undo-what')).toContainText(`Removes the module ${NAMED}`, { timeout: 30_000 })
-    await expect(tid(page, 'undo-what').getByTestId('undo-names')).toContainText('Ekubo Protocol: Ekubo DCA Orders in the registry')
+    await expect(tid(page, 'undo-what').getByTestId('undo-names')).toContainText('Ekubo DCA Orders in the registry, which names Ekubo Protocol as its owner')
     await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 120_000 })
     await expect(tid(page, 'undo-hold')).toHaveCount(0)
     // the rule isn't repeated under the check
