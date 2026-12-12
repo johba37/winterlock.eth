@@ -254,13 +254,18 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
   }
 
   /** The form on the token whose contract refused the ETH: the relayer's USDC, or the token by its
-   * address; the amount stays, and "To" is emptied for the recipient's address. */
+   * address, kept as one this wallet dealt with (lib/held-tokens.ts) and its balance read again
+   * for the form's line (#98); the amount stays, and "To" is emptied for the recipient's address. */
   function sendInstead(t: TokenAt) {
     chosenAsset.current = true
     if (offer?.usdc && t.address.toLowerCase() === offer.usdc.toLowerCase()) setAsset('usdc')
     else {
       setAsset('token')
       setToken(t.address)
+      noteTokens(app.env.db, props.chain, props.safe, [t.address])
+        .then(() => ctxFor(app.env.db, props.chain))
+        .then((ctx) => knownHoldings(app.env.db, ctx, props.safe, [offer?.usdc]))
+        .then(setHeld, () => {})
     }
     setTo('')
     setInstead(null)
