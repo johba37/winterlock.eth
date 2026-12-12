@@ -61,8 +61,8 @@ const TEXTS = {
   /** a fully signed transaction that doesn't pay the relayer */
   notRelayable: 'It pays the relayer nothing, so the relayer can’t send it: another owner executes it, in Safe’s app, say. Anyone with a funded account can execute it there, you too.',
   safeAppQueue: 'The Safe’s queue in Safe’s app',
-  /** the same, on a chain Safe's app doesn't serve (#64) */
-  notRelayableNoApp: 'It pays the relayer nothing, so the relayer can’t send it: another owner executes it. Anyone with a funded account can execute it, you too.',
+  /** the same, on a chain Safe's app doesn't serve (#64; wl-market's read of #69) */
+  notRelayableNoApp: 'It pays the relayer nothing, so the relayer won’t send it, and it is only in the relayer’s queue, which Safe’s app doesn’t show. Replace it with a transaction that pays the relayer.',
   /** fields that don't hash to the hash the entry is listed under */
   hashDiffers: 'This entry is broken or forged: you can ignore it.',
   hashDiffersDetail: 'These fields don’t hash to this SafeTx hash, so what they do isn’t shown, and this browser won’t sign them.',
