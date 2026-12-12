@@ -4,7 +4,7 @@
 
 import { Fragment } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
-import type { Address } from 'viem'
+import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
 import { type ChainOffer, chainOffer } from '../lib/relayer'
 import { ctxFor } from '../lib/chain'
@@ -18,7 +18,9 @@ import { ApprovalLine } from './approvals'
 import { exactUnits } from '../lib/safe'
 import type { Held } from '../lib/held-tokens'
 import { Amount } from '../ui'
-import { type CallName, callKey } from '../lib/readable'
+import { callKey } from '../lib/readable'
+import { isSoloSafe } from '../lib/solo'
+import { CallReading, type Reads } from './readable'
 import { OwnerAddress } from './setup'
 import { SelfCall } from './safe-undo'
 
@@ -32,10 +34,13 @@ export const TEXTS = {
       : `${who.length} valid signatures (${who.map((w) => w ?? 'your owner’s').join(', ')}) are only in the relayer’s queue: Safe’s app doesn’t show them, so co-owners who use Safe’s app see ${who.length} fewer.`,
   /** a queue lists other fields under the hash: `names` the queues */
   fieldsDiffer: (names: string[]) => `${names.join(' and ')} ${names.length === 1 ? 'lists' : 'list'} other fields under this SafeTx hash. Shown here are the fields that match it.`,
-  /** a raw call the ERC-7730 registry describes (data-named="described") */
-  described: 'What it is meant to do is in its ERC-7730 description below.',
-  /** a raw call whose function a list names, as a guess (data-named="guess") */
-  guessed: (signatures: string[]) => `Its selector fits ${signatures.join(', ')}: a guess at the function’s name, below.`,
+  /** a raw call nothing describes or names (no data-named) */
+  cantSay: 'The app can’t say what it does.',
+  /** a batch's calls (data-testid="batch-kind"), here, on a site's request and on the batch's screen */
+  allOrNone: (n: number) => `${n} calls, made in this order: all of them or none.`,
+  /** behind a fold under it (data-testid="batch-how"): `it` is "your wallet" or "the Safe" */
+  batchHowTitle: 'How',
+  batchHow: (it: string) => `One transaction of ${it}: a delegatecall to Safe’s MultiSendCallOnly contract, which can only make calls.`,
   /** a token's title in what a Safe holds (data-testid="held-token") */
   heldTitle: (exact: string, symbol: string, token: string) => `${exact} ${symbol}: the token at ${token}, by its own symbol`,
 }
@@ -75,11 +80,24 @@ export function useChainOffer(chain: number): ChainOffer | null | undefined {
   return offer
 }
 
-/** What a transaction does, as decode reads it. `names`: what the block under it says of its raw
- * calls (screens/readable.tsx, onNames): a call it describes or names by a guess isn't called
- * unreadable here (#76, #78). */
-export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: string; decimals: number }>; safe: Address; names?: Map<string, CallName> }) {
+/** The jargon of a batch, behind a fold (#79): how its calls go out. */
+export function BatchHow(props: { wallet: boolean }) {
+  return (
+    <details class="small" data-testid="batch-how">
+      <summary class="muted">{TEXTS.batchHowTitle}</summary>
+      <p class="muted">{TEXTS.batchHow(props.wallet ? 'your wallet' : 'the Safe')}</p>
+    </details>
+  )
+}
+
+/** What a transaction does, as decode reads it. `reads`: what the screen read of its raw calls
+ * (screens/readable.tsx, useReadable): each call's description or guess goes with the call, and a
+ * call it describes or names by a guess isn't called unreadable here (#76, #78). */
+export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: string; decimals: number }>; safe: Address; reads?: Reads | null }) {
+  const app = useApp()
   const d = props.d
+  // the member's own Safe is "your wallet" (#76)
+  const wallet = !!app.adminDevice && isSoloSafe(props.safe, getAddress(app.adminDevice.owner))
   if (d.kind === 'cancel') return <p>Cancel: an empty transaction that only uses up this nonce.</p>
   if (d.kind === 'eth')
     return (
@@ -112,18 +130,19 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
         transaction before it signs.
       </p>
     )
-  if (d.kind === 'allowance') return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} />
-  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} />
+  if (d.kind === 'allowance') return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} wallet={wallet} />
+  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} wallet={wallet} />
   if (d.kind === 'batch')
     return (
       <div data-testid="tx-summary">
-        <p>
-          <span class="tag">batch</span> {d.calls.length} calls, made in this order, all or none (a delegatecall to Safe’s MultiSendCallOnly, which can only make calls):
+        <p data-testid="batch-kind">
+          <span class="tag">batch</span> {TEXTS.allOrNone(d.calls.length)}
         </p>
+        <BatchHow wallet={wallet} />
         <ol class="calls">
           {d.calls.map((c, i) => (
             <li key={i} data-testid="batch-call">
-              <Describe d={c.decoding.decoded} tokens={props.tokens} safe={props.safe} names={props.names} />
+              <Describe d={c.decoding.decoded} tokens={props.tokens} safe={props.safe} reads={props.reads} />
             </li>
           ))}
         </ol>
@@ -137,7 +156,7 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
           Safe’s nonce when it runs:
         </p>
         <div data-testid="tx-executed">
-          <Describe d={d.inner.decoded} tokens={props.tokens} safe={d.to} names={props.names} />
+          <Describe d={d.inner.decoded} tokens={props.tokens} safe={d.to} reads={props.reads} />
         </div>
       </div>
     )
@@ -168,30 +187,37 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
     )
   }
   if (d.kind === 'self') return <SelfCall d={d} />
-  const name = props.names?.get(callKey(d.to, d.value, d.data))
+  const k = callKey(d.to, d.value, d.data)
+  const name = props.reads?.names.get(k)
+  const call = (
+    <>
+      Calls <code>{d.to}</code>
+      {d.value > 0n && (
+        <>
+          {' '}
+          with <Amount value={d.value} decimals={18} unit="ETH" round="up" />
+        </>
+      )}
+      , function <code>{d.selector}</code>.
+    </>
+  )
+  // a description leads, the call under it; else the raw call, with why there is none and any
+  // guess at its function's name under it (#78)
   return (
     <div data-testid="tx-summary" data-named={name?.described ? 'described' : name?.guesses.length ? 'guess' : undefined}>
       {name?.described ? (
-        <p>
-          Calls <code>{d.to}</code>
-          {d.value > 0n && (
-            <>
-              {' '}
-              with <Amount value={d.value} decimals={18} unit="ETH" round="up" />
-            </>
-          )}, function <code>{d.selector}</code>. {TEXTS.described}
-        </p>
+        <>
+          <CallReading reads={props.reads} k={k} />
+          <p class="small muted">{call}</p>
+        </>
       ) : (
-        <p>
-          <span class="tag red">raw call</span> Calls <code>{d.to}</code>
-          {d.value > 0n && (
-            <>
-              {' '}
-              with <Amount value={d.value} decimals={18} unit="ETH" round="up" />
-            </>
-          )}, function <code>{d.selector}</code>.{' '}
-          {name?.guesses.length ? TEXTS.guessed(name.guesses) : 'The app can’t say what it does.'}
-        </p>
+        <>
+          <p>
+            <span class="tag red">raw call</span> {call}
+            {name?.guesses.length ? '' : ` ${TEXTS.cantSay}`}
+          </p>
+          <CallReading reads={props.reads} k={k} />
+        </>
       )}
       <details>
         <summary class="small">Raw data ({(d.data.length - 2) / 2} bytes)</summary>

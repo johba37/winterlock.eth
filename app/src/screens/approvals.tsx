@@ -12,6 +12,11 @@ import { type Call, fmtFee, parseUnits } from '../lib/safe'
 
 type Tokens = Record<string, { symbol: string; decimals: number }>
 
+/** The words #78 changed here: the member's own Safe is "your wallet" on its screens (#76). */
+export const TEXTS = {
+  it: (wallet?: boolean) => (wallet ? 'your wallet' : 'the Safe'),
+}
+
 /** A spender or operator: its address, and Permit2's name where it is Permit2. */
 function Who(props: { a: Address }) {
   return (
@@ -40,14 +45,15 @@ function TokenNote(props: { token: Address }) {
 }
 
 /** What an approval call lets its spender do, for the decoder's 'allowance' and 'approval' kinds. */
-export function ApprovalLine(props: { approval: Approval; tokens: Tokens }) {
+export function ApprovalLine(props: { approval: Approval; tokens: Tokens; wallet?: boolean }) {
   const a = props.approval
+  const it = TEXTS.it(props.wallet)
   if (a.kind === 'all')
     return (
       <p data-testid="tx-summary" data-approval="all" data-unlimited={a.approved ? 'yes' : 'no'}>
         {a.approved ? (
           <>
-            Allow <Who a={a.operator} /> to transfer every item of the collection <code>{a.collection}</code> that the Safe holds (setApprovalForAll)
+            Allow <Who a={a.operator} /> to transfer every item of the collection <code>{a.collection}</code> that {it} holds (setApprovalForAll)
           </>
         ) : (
           <>
@@ -61,16 +67,16 @@ export function ApprovalLine(props: { approval: Approval; tokens: Tokens }) {
   if (a.kind === 'permit2')
     return (
       <p data-testid="tx-summary" data-approval="permit2" data-unlimited={unlimited}>
-        Allow <Who a={a.spender} /> to take {amount} from the Safe through Permit2, {a.expiration === 0n ? 'only within the block that sets it (expiration 0)' : `until ${when(a.expiration)}`} (Permit2’s approve)
+        Allow <Who a={a.spender} /> to take {amount} from {it} through Permit2, {a.expiration === 0n ? 'only within the block that sets it (expiration 0)' : `until ${when(a.expiration)}`} (Permit2’s approve)
         <TokenNote token={a.token} />
       </p>
     )
   return (
     <p data-testid="tx-summary" data-approval={a.how} data-unlimited={a.how === 'decrease' ? 'no' : unlimited}>
-      {a.how === 'approve' && (a.amount === 0n ? <>Set the allowance of <Who a={a.spender} /> to 0: it may take none of the token</> : <>Allow <Who a={a.spender} /> to take {amount} from the Safe</>)}
+      {a.how === 'approve' && (a.amount === 0n ? <>Set the allowance of <Who a={a.spender} /> to 0: it may take none of the token</> : <>Allow <Who a={a.spender} /> to take {amount} from {it}</>)}
       {a.how === 'increase' && (
         <>
-          Allow <Who a={a.spender} /> to take {amount} more from the Safe (increaseAllowance)
+          Allow <Who a={a.spender} /> to take {amount} more from {it} (increaseAllowance)
         </>
       )}
       {a.how === 'decrease' && (
@@ -181,8 +187,9 @@ function usePermitTokens(chain: number, p: Permit): Tokens {
 }
 
 /** A site's typed data that is a permit: the approval it gives, once its signature is used. */
-export function PermitView(props: { permit: Permit; chain: number; safe: Address }) {
+export function PermitView(props: { permit: Permit; chain: number; safe: Address; wallet?: boolean }) {
   const p = props.permit
+  const it = TEXTS.it(props.wallet)
   const tokens = usePermitTokens(props.chain, p)
   const warnings = permitWarnings(p, props.safe)
   const unlimited = warnings.some((w) => w.startsWith('Unlimited')) ? 'yes' : 'no'
@@ -190,7 +197,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
     <div data-testid="permit" data-kind={p.kind} data-unlimited={unlimited}>
       {p.kind === 'eip2612' && (
         <p>
-          <strong>A permit (EIP-2612).</strong> It allows <Who a={p.spender} /> to take <strong>{amountText(p.value, p.token, tokens)}</strong> from the Safe. The signature can be used until {when(p.deadline)}; the allowance it sets stays until it is changed.
+          <strong>A permit (EIP-2612).</strong> It allows <Who a={p.spender} /> to take <strong>{amountText(p.value, p.token, tokens)}</strong> from {it}. The signature can be used until {when(p.deadline)}; the allowance it sets stays until it is changed.
           <TokenNote token={p.token} />
         </p>
       )}
@@ -199,7 +206,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
           <strong>A permit (DAI’s).</strong>{' '}
           {p.allowed ? (
             <>
-              It allows <Who a={p.spender} /> to take <strong>{amountText(2n ** 256n - 1n, p.token, tokens)}</strong> from the Safe
+              It allows <Who a={p.spender} /> to take <strong>{amountText(2n ** 256n - 1n, p.token, tokens)}</strong> from {it}
             </>
           ) : (
             <>
@@ -214,7 +221,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
       {p.kind === 'permit2' && (
         <div>
           <p>
-            <strong>A permit for Permit2.</strong> It allows <Who a={p.spender} /> to take from the Safe through Permit2:
+            <strong>A permit for Permit2.</strong> It allows <Who a={p.spender} /> to take from {it} through Permit2:
           </p>
           <ul class="small">
             {p.details.map((d, i) => (
@@ -230,7 +237,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
       {p.kind === 'permit2-transfer' && (
         <div>
           <p>
-            <strong>A transfer permit for Permit2.</strong> It allows <Who a={p.spender} /> to take from the Safe once, until {when(p.deadline)}:
+            <strong>A transfer permit for Permit2.</strong> It allows <Who a={p.spender} /> to take from {it} once, until {when(p.deadline)}:
           </p>
           <ul class="small">
             {p.permitted.map((x, i) => (

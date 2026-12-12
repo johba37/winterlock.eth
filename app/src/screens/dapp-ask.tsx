@@ -8,18 +8,37 @@ import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
 import { type AdminSafeView, type Quoted, type Sent, adminProposeTx, adminSafeView, adminSendTx, adminSignMessage, createSolo, handInDirect, quoteCall } from '../lib/admin-flows'
 import { type JoinedSafe, addSafe, joinedSafes } from '../lib/admin-join'
-import { ctxFor, safeCallFails } from '../lib/chain'
+import { ctxFor, safeCallFails, safeState } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { CODE, RpcFail } from '../lib/dapp'
 import { currentSafe } from '../lib/current'
-import { type Ask, DAPP_CHAIN, type Site, asks, asksFor, begin, connectSite, disconnect, moveSite, openFrom, reject, sites, watchAsks } from '../lib/dapp-ext'
+import {
+  type Answered,
+  type Ask,
+  DAPP_CHAIN,
+  type Site,
+  answerExit,
+  asks,
+  asksFor,
+  begin,
+  connectSite,
+  disconnect,
+  lastAnswer,
+  leaveAnswer,
+  moveSite,
+  noteAnswer,
+  openFrom,
+  reject,
+  sites,
+  watchAsks,
+} from '../lib/dapp-ext'
 import type { AdminDeviceRecord } from '../lib/db'
 import { ext } from '../lib/extension'
 import { refusePaymentToOwner } from '../lib/flows'
 import { type Call, NOT_DECODED, decode, safeTx, tokensOf } from '../lib/safe'
 import { refuseTakeover } from '../lib/takeover'
 import { isSoloSafe, soloSafe } from '../lib/solo'
-import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
+import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { ApprovalEdit, PermitView } from './approvals'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
@@ -27,10 +46,11 @@ import { noteTokens } from '../lib/held-tokens'
 import { Amount } from '../ui'
 import { LastKeyGate } from './last-key'
 import { MessageButtons, MessageNotes } from './message-guards'
-import { Readable } from './readable'
-import { type CallName, undescribed } from '../lib/readable'
+import { Readable, ReadableBlock, useReadable } from './readable'
+import { undescribed } from '../lib/readable'
 import { Describe, useChainOffer, useTokens } from './safe-shared'
-import { AddToBatch, CallsAsk } from './batch'
+import { BatchButton, BatchNote, CallsAsk, TEXTS as BATCH, TxDetails, useAddToBatch } from './batch'
+import { relayedLine } from './send'
 import { AskListGate, ListedNote } from './warning-lists'
 
 /** The requests waiting for the member, kept current. */
@@ -62,6 +82,10 @@ export const TEXTS = {
   seesWallet: (who: 'site' | 'dapp', chain: string) => `The ${who} sees your wallet’s address on ${chain}.`,
   seesSafe: (who: 'site' | 'dapp', chain: string) => `The ${who} sees this Safe’s address on ${chain}.`,
   yourWallet: 'Your wallet',
+  /** the connect screen: what connecting to each choice means (data-testid="dapp-means", data-means) */
+  meansWallet: 'You sign its transactions here, and the relayer sends them.',
+  meansAlone: 'Your owner alone signs for it: you sign its transactions here, and the relayer sends them.',
+  meansShared: (n: number, of: number) => `It needs ${n} of its ${of} owners: a site’s transactions are proposed here, and nothing moves until enough owners confirm them.`,
   /** the request's panel title ("From your wallet", "Sign as your wallet"), and the connected sites ("sees your wallet") */
   wallet: 'your wallet',
   /** a message's note (EIP-1271) */
@@ -73,6 +97,24 @@ export const TEXTS = {
   creating: 'creating your wallet and setting up your owner on it',
   /** data-testid="create-first" */
   notYet: (chain: string) => `Your wallet isn’t on ${chain} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transaction`,
+  /** the answer's screen (data-testid="dapp-answered"), by what the answer did (data-kind) */
+  answeredTitle: { sent: 'Sent', proposed: 'Proposed', signed: 'Signed', batched: 'In the batch' } as const,
+  /** the answer's line (data-testid="dapp-done"); a sent one says relayedLine's words (send.tsx) and a
+   * proposed one the batch's (batch.tsx), as the batch's screen does */
+  signedAs: (it: string) => `Signed as ${it}.`,
+  batched: (it: string, calls: string) => `Put in the batch for ${it}, which holds ${calls} now, not signed yet.`,
+  /** what the site got (data-testid="dapp-site-got") */
+  siteGot: {
+    sent: (who: string) => `The ${who} got the transaction’s hash.`,
+    proposed: (who: string) => `The ${who} got its SafeTx hash.`,
+    signed: (who: string, it: string) => `The ${who} got ${it}’s signature.`,
+    batched: (who: string) => `The ${who} gets its answer once the batch is sent.`,
+  },
+  /** the answer's buttons: back where the request came from, or to the request's wallet or Safe */
+  leaveBack: 'Back',
+  leaveWallet: 'Go to your wallet',
+  leaveSafe: 'Go to the Safe',
+  openBatch: 'Open the batch',
   /** data-testid="call-fails". The relayer doesn't send a call that fails at the latest block: it
    * doesn't quote it, refuses its hand-in at the Safe's nonce, and holds one at a later nonce until
    * the call passes (the relayer's quote.ts, handin.ts and sender.ts). */
@@ -104,6 +146,11 @@ export function DappAskScreen() {
   const list = useAsks()
   const a = list[0]
   const dev = app.adminDevice
+  // what the member's last answer did: its own screen once none waits, else above the next (#79)
+  const done = lastAnswer()
+  // the word goes once the panel shows another screen
+  useEffect(() => () => leaveAnswer(true), [])
+  if (!a && done && dev) return <AnswerScreen x={done} dev={dev} />
   if (!a || !dev)
     return (
       <Screen title="Requests from sites" back="/" testid="dapp-ask">
@@ -114,6 +161,11 @@ export function DappAskScreen() {
   const title = `${who} ${asksFor(a.want)}`
   return (
     <Screen title={title} testid="dapp-ask">
+      {done && (
+        <Panel tone="ok" testid="dapp-answered-last">
+          <AnswerLine x={done} dev={dev} />
+        </Panel>
+      )}
       <Panel>
         {a.via ? (
           <>
@@ -151,10 +203,101 @@ export function DappAskScreen() {
   )
 }
 
+/** What the member's answer did, said once the request has left the queue (lib/dapp-ext.ts,
+ * noteAnswer): a transaction sent ends as on the batch's screen, with its hash (#79). */
+function AnswerLine(props: { x: Answered; dev: AdminDeviceRecord }) {
+  const { x } = props
+  const o = x.outcome
+  const wallet = isSoloSafe(x.safe, getAddress(props.dev.owner))
+  const it = wallet ? TEXTS.wallet : 'the Safe'
+  const who = x.via ? 'dapp' : 'site'
+  return (
+    <>
+      <p class="small" data-testid="dapp-answered-origin">
+        From <strong>{x.via ?? x.origin}</strong>
+      </p>
+      {o.kind === 'sent' && (
+        <p class={o.relay.callSuccess === false ? 'error' : 'okline'} data-testid="dapp-done" data-kind="sent" data-hash={o.hash} data-tx={o.relay.txHash ?? ''} data-status={o.relay.status}>
+          {relayedLine(o.relay, wallet)} {o.relay.txHash && <Explorer base={chainById(x.chain).explorer} tx={o.relay.txHash} />}
+        </p>
+      )}
+      {o.kind === 'proposed' && (
+        <p class="okline" data-testid="dapp-done" data-kind="proposed" data-hash={o.hash}>
+          {BATCH.proposed(o.nonce, o.slot, o.note)}
+        </p>
+      )}
+      {o.kind === 'signed' && (
+        <p class="okline" data-testid="dapp-done" data-kind="signed">
+          {TEXTS.signedAs(it)}
+        </p>
+      )}
+      {o.kind === 'batched' && (
+        <p class="okline" data-testid="dapp-done" data-kind="batched" data-calls={o.calls}>
+          {TEXTS.batched(it, o.calls === 1 ? '1 call' : `${o.calls} calls`)}
+        </p>
+      )}
+      <p class="muted small" data-testid="dapp-site-got">
+        {o.kind === 'signed' ? TEXTS.siteGot.signed(who, it) : TEXTS.siteGot[o.kind](who)}
+      </p>
+    </>
+  )
+}
+
+/** Once none waits: the last answer, and where to go from it (lib/dapp-ext.ts, answerExit). */
+function AnswerScreen(props: { x: Answered; dev: AdminDeviceRecord }) {
+  const { x } = props
+  const wallet = isSoloSafe(x.safe, getAddress(props.dev.owner))
+  const toSafe = answerExit(x) === `#/safe/${x.chain}/${x.safe}`
+  const batched = x.outcome.kind === 'batched'
+  return (
+    <Screen title={TEXTS.answeredTitle[x.outcome.kind]} testid="dapp-answered">
+      <Panel>
+        <AnswerLine x={x} dev={props.dev} />
+        <div class="actions row">
+          {batched && (
+            <button
+              type="button"
+              data-testid="dapp-open-batch"
+              onClick={() => {
+                leaveAnswer(true)
+                go(`/safe/${x.chain}/${x.safe}/batch`)
+              }}
+            >
+              {TEXTS.openBatch}
+            </button>
+          )}
+          <button type="button" class={batched ? 'secondary' : ''} data-testid="dapp-leave" data-to={toSafe ? 'safe' : 'back'} onClick={() => leaveAnswer()}>
+            {!toSafe ? TEXTS.leaveBack : wallet ? TEXTS.leaveWallet : TEXTS.leaveSafe}
+          </button>
+        </div>
+      </Panel>
+    </Screen>
+  )
+}
+
+/** A Safe the site may be connected to, and what connecting to it means for its transactions:
+ * this browser sends them alone, or proposes them to the other owners (#78). */
+interface Choice {
+  safe: Address
+  means: 'wallet' | 'alone' | 'shared' | null
+  threshold?: number
+  owners?: number
+}
+
+function Means(props: { c: Choice }) {
+  const c = props.c
+  if (!c.means) return null
+  return (
+    <span class="muted small" style={{ display: 'block' }} data-testid="dapp-means" data-means={c.means}>
+      {c.means === 'wallet' ? TEXTS.meansWallet : c.means === 'alone' ? TEXTS.meansAlone : TEXTS.meansShared(c.threshold!, c.owners!)}
+    </span>
+  )
+}
+
 function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const app = useApp()
   const owner = getAddress(props.dev.owner)
-  const [list, setList] = useState<JoinedSafe[] | null>(null)
+  const [list, setList] = useState<Choice[] | null>(null)
   const [pick, setPick] = useState<Address | null>(null)
   const act = useAction()
 
@@ -164,12 +307,26 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       const own = soloSafe(owner)
       const joined = await joinedSafes(app.env.db)
       const on = joined.filter((s) => s.chain === DAPP_CHAIN)
-      const all = on.some((s) => s.solo) ? on : [{ chain: DAPP_CHAIN, safe: own, at: 0, solo: true }, ...on]
-      setList(all)
-      // the Safe the member has chosen (the switcher's), if the site's chain has it
+      const all: JoinedSafe[] = on.some((s) => s.solo) ? on : [{ chain: DAPP_CHAIN, safe: own, at: 0, solo: true }, ...on]
+      // what connecting to each means: whether this browser's owner signs for it alone
+      const ctx = await ctxFor(app.env.db, DAPP_CHAIN).catch(() => null)
+      const choices = await Promise.all(
+        all.map(async (s): Promise<Choice> => {
+          if (isSoloSafe(s.safe, owner)) return { safe: s.safe, means: 'wallet' }
+          try {
+            const st = await safeState(ctx!, s.safe)
+            return { safe: s.safe, means: st.threshold <= 1 ? 'alone' : 'shared', threshold: st.threshold, owners: st.owners.length }
+          } catch {
+            return { safe: s.safe, means: null }
+          }
+        }),
+      )
+      setList(choices)
+      // the Safe the member has chosen (the switcher's), if the site's chain has it and this browser
+      // sends its transactions alone; else the member's wallet (#78)
       const c = await currentSafe(app.env.db, joined)
-      const chosen = c && c.chain === DAPP_CHAIN ? all.find((s) => s.safe.toLowerCase() === c.safe.toLowerCase()) : undefined
-      setPick((chosen ?? all[0]).safe)
+      const chosen = c && c.chain === DAPP_CHAIN ? choices.find((s) => s.safe.toLowerCase() === c.safe.toLowerCase()) : undefined
+      setPick((chosen && chosen.means !== 'shared' ? chosen : (choices.find((s) => s.means === 'wallet') ?? chosen ?? choices[0])).safe)
     })()
   }, [])
 
@@ -189,15 +346,24 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       {list === null ? (
         <p class="muted">Reading your Safes…</p>
       ) : (
-        <div data-testid="dapp-safes">
-          {list.map((s) => (
-            <label key={s.safe} class="row-label">
-              <input type="radio" name="dapp-safe" data-testid="dapp-safe" data-value={s.safe} checked={pick === s.safe} onChange={() => setPick(s.safe)} />{' '}
-              <span>
-                {s.solo ? TEXTS.yourWallet : 'Safe'} <code>{short(s.safe)}</code>
-              </span>
-            </label>
-          ))}
+        <div data-testid="dapp-safes" data-count={list.length}>
+          {list.length === 1 ? (
+            // one choice: nothing to choose (#79)
+            <p data-testid="dapp-safe" data-value={list[0].safe} data-picked={pick === list[0].safe ? 'yes' : undefined}>
+              <strong>{list[0].means === 'wallet' ? TEXTS.yourWallet : 'Safe'}</strong> <code>{short(list[0].safe)}</code>
+              <Means c={list[0]} />
+            </p>
+          ) : (
+            list.map((s) => (
+              <label key={s.safe} class="row-label">
+                <input type="radio" name="dapp-safe" data-testid="dapp-safe" data-value={s.safe} data-picked={pick === s.safe ? 'yes' : undefined} checked={pick === s.safe} onChange={() => setPick(s.safe)} />{' '}
+                <span>
+                  {s.means === 'wallet' ? TEXTS.yourWallet : 'Safe'} <code>{short(s.safe)}</code>
+                  <Means c={s} />
+                </span>
+              </label>
+            ))
+          )}
         </div>
       )}
       <p class="muted small" data-testid="dapp-sees" data-wallet={pickedWallet ? 'yes' : 'no'}>
@@ -233,7 +399,11 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       await begin(a)
       return adminSignMessage(app.env, dev, site.chain, site.safe, w.hash, `${a.origin} ${w.method}`, step)
     })
-    if (sig) a.done(sig)
+    if (sig) {
+      // the panel says it was signed (#79)
+      noteAnswer(a, { kind: 'signed' })
+      a.done(sig)
+    }
   }
 
   return (
@@ -253,7 +423,7 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       )}
       {w.view.typed && (
         <div data-testid="dapp-message">
-          {w.view.typed.permit && <PermitView permit={w.view.typed.permit} chain={site.chain} safe={site.safe} />}
+          {w.view.typed.permit && <PermitView permit={w.view.typed.permit} chain={site.chain} safe={site.safe} wallet={wallet} />}
           <p class="small">
             Typed data (EIP-712), <strong>{w.view.typed.primaryType}</strong>
           </p>
@@ -298,8 +468,11 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const { tokens, want } = useTokens(site.chain)
   const offer = useChainOffer(site.chain)
   const decoding = decode(safeTx({ ...call, nonce: 0n }), site.safe)
-  // what the ERC-7730 block says of the raw calls: a description or a guess wins over "can't say" (#76)
-  const [names, setNames] = useState<Map<string, CallName>>(new Map())
+  // what the descriptions and selector lists say of its raw calls, each with its call: a description
+  // or a guess wins over "can't say" (#76, #78)
+  const reads = useReadable(site.chain, site.safe, safeTx({ ...call, nonce: 0n }))
+  // "Add to batch", its note above the buttons and its button among them (#79)
+  const adding = useAddToBatch(a, [call])
   // where the estimate of its balance changes stands: the button says when there is none
   const [estimated, setEstimated] = useState<EstimateState>('running')
 
@@ -353,7 +526,11 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   /** The site gets the transaction's hash once the relayer has sent it. */
   function answerSent(r: Sent) {
     setSent(r)
-    if (r.relay?.txHash && (r.relay.status === 'included' || r.relay.status === 'sent')) a.done(r.relay.txHash)
+    if (r.relay?.txHash && (r.relay.status === 'included' || r.relay.status === 'sent')) {
+      // the panel says it was sent, with its hash, as the batch's screen does (#79)
+      noteAnswer(a, { kind: 'sent', hash: r.hash, nonce: r.nonce, relay: r.relay })
+      a.done(r.relay.txHash)
+    }
   }
 
   async function signSend() {
@@ -374,7 +551,10 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       await begin(a)
       return adminProposeTx(app.env, dev, site.chain, site.safe, quoted!.tx, step)
     })
-    if (r) a.done(r.hash)
+    if (r) {
+      noteAnswer(a, { kind: 'proposed', hash: r.hash, nonce: r.nonce, slot: r.slot, note: r.note })
+      a.done(r.hash)
+    }
   }
 
   const solo = av?.state.threshold === 1
@@ -392,15 +572,16 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       <p class="small">
         <code>{site.safe}</code> on {chainById(site.chain).name}
       </p>
-      <Describe d={decoding.decoded} tokens={tokens} safe={site.safe} names={names} />
-      <Readable chain={site.chain} safe={site.safe} tx={safeTx({ ...call, nonce: 0n })} onNames={setNames} />
+      <Describe d={decoding.decoded} tokens={tokens} safe={site.safe} reads={reads} />
+      <ReadableBlock reads={reads} />
       {!sent && <ApprovalEdit call={call} original={asked} tokens={tokens} disabled={act.busy} onEdit={edit} />}
-      {undescribed(decoding, names).map((w) => (
+      {undescribed(decoding, reads?.names ?? new Map()).map((w) => (
         <p key={w} class="error small" data-testid="decode-warning" data-not-decoded={w.endsWith(NOT_DECODED) ? 'yes' : undefined}>
           {w}
         </p>
       ))}
-      {call.value > 0n && decoding.decoded.kind !== 'eth' && (
+      {/* a raw call's line says its ETH already */}
+      {call.value > 0n && decoding.decoded.kind !== 'eth' && decoding.decoded.kind !== 'raw' && (
         <p class="small" data-testid="dapp-value">
           With{' '}
           <strong>
@@ -412,10 +593,10 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       {quoted && (
         <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)} data-debt={!quoted.debt ? 'none' : wallet && created ? 'create' : 'setup'}>
           {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
-          {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? TEXTS.creating : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}. Nonce{' '}
-          <code>{String(quoted.tx.nonce)}</code>.
+          {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? TEXTS.creating : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}.
         </p>
       )}
+      {quoted && <TxDetails nonce={quoted.tx.nonce} />}
       {quoted && <BalanceChanges chain={site.chain} safe={site.safe} tx={quoted.tx} relayer wallet={wallet} onState={setEstimated} />}
       {av?.toCreate && !quoted && (
         <p data-testid="create-first">
@@ -436,6 +617,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         </p>
       )}
       <ErrorLine error={act.error} />
+      {!act.busy && !sent && <BatchNote s={adding} />}
       {problem && (
         <p class="error" data-testid="hand-in-problem">
           {problem} It is signed with your one-time key for nonce {sent!.nonce}, and this browser keeps it: hand it in again, it isn’t signed again.
@@ -475,12 +657,12 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
               Try again
             </button>
           )}
+          <BatchButton s={adding} />
           <button type="button" class="secondary" data-testid="dapp-reject" onClick={() => reject(a)}>
             Reject
           </button>
         </div>
       )}
-      {!act.busy && !sent && <AddToBatch a={a} calls={[call]} />}
     </Panel>
   )
 }

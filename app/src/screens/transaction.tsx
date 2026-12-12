@@ -21,8 +21,8 @@ import { TakeoverCheck } from './guards'
 import { OwnerChangeChecks } from './owners'
 import { KeysLine, KeysNotice, ReplaceAction, canCancel, leftAt, useNonceKeys } from './replace-cancel'
 import { cancelAt } from '../lib/replace'
-import { Readable } from './readable'
-import { type CallName, undescribed } from '../lib/readable'
+import { ReadableBlock, useReadable } from './readable'
+import { undescribed } from '../lib/readable'
 import { HoldGate } from './recipients'
 import { ListWarning, useListHits } from './warning-lists'
 import { LastKeyGate } from './last-key'
@@ -108,8 +108,6 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   // the relayer's fee account, and its view of this transaction if handed in
   const [feeAccount, setFeeAccount] = useState<Address | null>(null)
   const [relay, setRelay] = useState<RelayedView | null>(null)
-  // what the ERC-7730 block says of the raw calls: a description or a guess wins over "can't say" (#76, #78)
-  const [names, setNames] = useState<Map<string, CallName>>(new Map())
   const act = useAction()
   const { tokens, want } = useTokens(props.chain)
   const c = chainById(props.chain)
@@ -161,6 +159,10 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   }
   const t = rec && !rec.dataDropped ? fromService(rec) : null
   const decoding = t ? decode(t, props.safe) : null
+  // what the descriptions and selector lists say of its raw calls, read once: each with its call,
+  // and a description or a guess wins over "can't say" (#76, #78)
+  const reads = useReadable(props.chain, props.safe, hashOk === true && t ? t : undefined)
+  const names = reads?.names ?? new Map()
   // this browser's one-time keys left at the nonce (lib/replace.ts)
   const keys = useNonceKeys(props.chain, props.safe, t && !rec?.isExecuted ? Number(t.nonce) : null, k)
   const listed = useListHits(null, decoding ? targetsOf(decoding.decoded) : [])
@@ -210,8 +212,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               </>
             )}
             {hashOk === true && <FieldsDiffer other={rec.otherFields} />}
-            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} names={names} />}
-            {hashOk === true && <Readable chain={props.chain} safe={props.safe} tx={t} onNames={setNames} />}
+            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} reads={reads} />}
+            {hashOk === true && <ReadableBlock reads={reads} />}
             {hashOk === true && decoding.decoded.kind === 'owners' && !rec.isExecuted && <OwnerChangeChecks chain={props.chain} safe={props.safe} change={decoding.decoded.change} />}
             {hashOk === true && undescribed(decoding, names).length > 0 && (
               <ul class="warnings small">
