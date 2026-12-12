@@ -13,12 +13,12 @@ import { stripUrls } from './chain'
  * as asked, or something else. */
 export type ChainErrorReason = 'reverted' | 'funds' | 'endpoint' | 'other'
 
-/** Each reason, in a sentence ("…would fail (the contract refused it)."). */
+/** Each reason, in a sentence ("…would fail (the contract refuses it)."). */
 export const TEXTS: Record<ChainErrorReason, string> = {
-  reverted: 'the contract refused it',
+  reverted: 'the contract refuses it',
   funds: 'the balance isn’t enough',
   endpoint: 'your RPC endpoint didn’t answer as asked',
-  other: 'the chain refused it',
+  other: 'the reason couldn’t be read',
 }
 
 /** The words in an error and its causes (viem keeps the endpoint's in `details`), or the text itself. */

@@ -29,6 +29,9 @@
 //     ERC-20 token (decimals() and balanceOf(the Safe)): the member may have put the token's address
 //     where the recipient's goes. If the Safe holds some of it, or the app knows the token (the
 //     relayer's USDC), the screens say so and suggest choosing the token under "What" (tokenAt).
+//     A token's symbol is its contract's own word, and anyone can send the Safe a token: only a
+//     token the app knows by its address is named as "the {symbol} token"; any other is "a token
+//     that calls itself {symbol}".
 //
 // What this can't know:
 //   - A recognised account can still be one that nobody controls: a Safe whose owners' keys are
@@ -43,26 +46,35 @@
 
 import { type Address, getAddress, isAddress, parseAbi, zeroAddress } from 'viem'
 import type { Ctx } from './chain'
-import { chainErrorReason, TEXTS as CHAIN_TEXTS } from './chain-errors'
+import { chainErrorReason } from './chain-errors'
 import { Refused } from './keylog'
 import { ERC20_ABI, SAFE_ABI } from './safe'
 
-/** A token's contract as a recipient: how the screens name it, and what to do instead. */
-const tokenName = (t: TokenAt) => (t.symbol ? `the ${t.symbol} token` : 'a token')
+/** A token's contract as a recipient, as the screens name it: by its symbol only if the app knows
+ * its address (a symbol is the contract's own word). */
+const tokenName = (t: TokenAt) => (t.appKnows && t.symbol ? `the ${t.symbol} token` : t.symbol ? `a token that calls itself ${t.symbol}` : 'a token')
+
+/** Whether the screens suggest sending the token instead: the app knows it, or the Safe holds some. */
+export const suggestToken = (t: TokenAt) => t.appKnows || t.held > 0n
 
 export const TEXTS = {
-  /** a token's contract, in the review: not a wallet (`known`: the Safe holds it, or the app knows it) */
+  /** a token's contract, in the review: not a wallet */
   tokenContract: (t: TokenAt) => `This address is the contract of ${tokenName(t)}, not a wallet.`,
-  /** what to do instead, for a token the Safe holds or the app knows */
+  /** what to do instead (suggestToken): a token the app knows, or one the Safe holds */
   chooseToken: (t: TokenAt) =>
-    `To send ${t.symbol ?? 'that token'}, choose it under “What” (if it isn’t there, choose “An ERC-20 token” and give this address), and put the recipient’s address under “To”.`,
+    t.appKnows
+      ? `To send ${t.symbol ?? 'that token'}, choose it under “What” (if it isn’t there, choose “An ERC-20 token” and give this address), and put the recipient’s address under “To”.`
+      : 'To send that token, choose “An ERC-20 token” under “What” and give this address, and put the recipient’s address under “To”.',
   /** ETH refused by a token's contract, before the review */
   ethToToken: (t: TokenAt) => `That address is the contract of ${tokenName(t)}, not a wallet, and it doesn’t take ETH.`,
   /** ETH refused by another contract, before the review */
   ethNotTaken: (contract: boolean) =>
     `${contract ? 'The recipient is a contract that' : 'The recipient’s delegated code'} doesn’t take this ETH: sent now, the transfer would fail.`,
   /** the test run failed for a reason that isn't the recipient's (chain-errors.ts) */
-  ethRunFailed: (reason: string) => `The recipient has code, and a test run of this transfer failed (${reason}).`,
+  ethRunFailed: {
+    endpoint: 'A test run of this transfer didn’t finish: your RPC endpoint didn’t answer as asked. Try again, or set another endpoint in Settings → Networks.',
+    funds: 'A test run of this transfer failed: the balance isn’t enough for it.',
+  },
   checkAddress: 'Check the address you meant to send to.',
 }
 
@@ -111,21 +123,21 @@ export async function recogniseWallet(ctx: Ctx, to: Address, code: string): Prom
   return safe ? 'safe' : erc4337 ? 'erc4337' : null
 }
 
-/** A recipient contract that answers as an ERC-20 token: its symbol as shown (if it gives a
- * plain one), its decimals, the Safe's balance in it, and whether the member knows it (the Safe
- * holds some, or the app knows the token). */
+/** A recipient contract that answers as an ERC-20 token: its symbol as it gives it (if a plain
+ * one), its decimals, the Safe's balance in it, and whether the app knows its address. */
 export interface TokenAt {
   symbol?: string
   decimals: number
   held: bigint
-  known: boolean
+  /** the app knows the address (the relayer's USDC): only then is it named by its symbol */
+  appKnows: boolean
 }
 
 /** A symbol the screens show as it is: letters, digits and a few signs, at most 16. */
 const PLAIN_SYMBOL = /^[\p{L}\p{N}._$-]{1,16}$/u
 
 /** Whether the contract at `to` answers as an ERC-20 token, decimals() and balanceOf(`safe`); null
- * if it doesn't. `known`: tokens the app knows (the relayer's USDC on the chain). */
+ * if it doesn't. `known`: the addresses of tokens the app knows (the relayer's USDC on the chain). */
 export async function tokenAt(ctx: Ctx, to: Address, safe: Address, known: readonly string[] = []): Promise<TokenAt | null> {
   try {
     const [decimals, held, symbol] = await Promise.all([
@@ -138,7 +150,7 @@ export async function tokenAt(ctx: Ctx, to: Address, safe: Address, known: reado
       ...(typeof symbol === 'string' && PLAIN_SYMBOL.test(symbol) ? { symbol } : {}),
       decimals: Number(decimals),
       held,
-      known: held > 0n || known.some((k) => k.toLowerCase() === to.toLowerCase()),
+      appKnows: known.some((k) => k.toLowerCase() === to.toLowerCase()),
     }
   } catch {
     return null
@@ -161,7 +173,7 @@ export async function refuseEthNotTaken(ctx: Ctx, safe: Address, amount: bigint,
   if (held === null || held < amount) return
   // the recipient's refusal, or another reason (the endpoint, the balance): said as it is
   const reason = chainErrorReason(fails)
-  if (reason === 'endpoint' || reason === 'funds') throw new Refused(`${TEXTS.ethRunFailed(CHAIN_TEXTS[reason])} ${TEXTS.checkAddress}`)
-  if (r.token) throw new Refused(`${TEXTS.ethToToken(r.token)} ${r.token.known ? TEXTS.chooseToken(r.token) : TEXTS.checkAddress}`)
+  if (reason === 'endpoint' || reason === 'funds') throw new Refused(TEXTS.ethRunFailed[reason])
+  if (r.token) throw new Refused(`${TEXTS.ethToToken(r.token)} ${suggestToken(r.token) ? TEXTS.chooseToken(r.token) : TEXTS.checkAddress}`)
   throw new Refused(`${TEXTS.ethNotTaken(r.contract)} ${TEXTS.checkAddress}`)
 }

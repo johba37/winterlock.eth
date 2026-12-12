@@ -15,8 +15,9 @@
 // checked in any other way.
 //
 // The screens show an address in groups of 4 hex digits, the first 8 and the last 8 in bold
-// (addressGroups): the parts to compare first. The look-alike warning says how many of those bold
-// characters a look-alike shares (howAlike); the check itself fires from 3 at each end.
+// (addressGroups): the parts to compare first. The look-alike warning says how many characters a
+// look-alike shares at each end, or that all the bold ones are the same (howAlike), above both
+// addresses with the characters that differ marked; the check itself fires from 3 at each end.
 //
 // Storage, in the settings store (each profile has its own database):
 //   addressbook:<address>   an entry of the address book: { address, name, at }
@@ -98,21 +99,19 @@ export const TEXTS = {
   /** the look-alike warning, before adding to the address book */
   bookLookAlike: (label: string, how: string) =>
     `This address only looks like ${label}: ${how} It may be a typing error, or an address someone made so that you copy it by mistake. Compare every character before you add it: once it is in your address book, Winterlock no longer warns that it looks like another address.`,
-  /** the same ends: all the bold characters, or some of them */
-  sameBold: 'all the bold characters at both ends are the same, but it is another address.',
-  sameEnds: (start: number, end: number) => `of the bold characters, the first ${start} at the start and the last ${end} at the end are the same, but it is another address.`,
+  /** the same ends: all the bold characters, or some (both stand above the comparison, where the
+   * characters that differ are marked) */
+  sameBold: 'all the bold characters at both ends are the same, but it is another address: the marked characters differ.',
+  sameEnds: (start: number, end: number) => `it starts with the same ${start} characters after 0x and ends with the same ${end}, but it is another address: the marked characters differ.`,
   /** a few characters different */
   fewDiffer: (n: number) => `only ${n} of their 40 characters after 0x ${n === 1 ? 'differs' : 'differ'}.`,
 }
 
-/** How a look-alike matches, in the terms the screens show an address in (addressGroups): the bold
- * characters at its ends, or a few characters. */
+/** How a look-alike matches: all the bold characters at its ends (addressGroups), the characters it
+ * shares at each end, or a few characters. The screens show it above the comparison of the two
+ * addresses, the characters that differ marked. */
 export function howAlike(k: LookAlike): string {
-  if (k.lead >= LOOK_ALIKE_ENDS && k.trail >= LOOK_ALIKE_ENDS) {
-    const start = Math.min(k.lead, ADDRESS_BOLD)
-    const end = Math.min(k.trail, ADDRESS_BOLD)
-    return start === ADDRESS_BOLD && end === ADDRESS_BOLD ? TEXTS.sameBold : TEXTS.sameEnds(start, end)
-  }
+  if (k.lead >= LOOK_ALIKE_ENDS && k.trail >= LOOK_ALIKE_ENDS) return k.lead >= ADDRESS_BOLD && k.trail >= ADDRESS_BOLD ? TEXTS.sameBold : TEXTS.sameEnds(k.lead, k.trail)
   return TEXTS.fewDiffer(k.differ)
 }
 

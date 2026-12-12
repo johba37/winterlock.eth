@@ -212,7 +212,7 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'look-alike')).toHaveAttribute('data-lead', '4')
     await expect(tid(page, 'look-alike')).toHaveAttribute('data-trail', '4')
     // exact words: the warning before sending to a look-alike, in the bold characters' terms
-    await expect(tid(page, 'look-alike')).toContainText('only looks like “Bob” in your address book: of the bold characters, the first 4 at the start and the last 4 at the end are the same')
+    await expect(tid(page, 'look-alike')).toContainText('only looks like “Bob” in your address book: it starts with the same 4 characters after 0x and ends with the same 4, but it is another address: the marked characters differ.')
     // the same groups as under the field, the differences marked
     await expect(tid(page, 'look-alike').getByTestId('look-alike-compare').locator('.group')).toHaveCount(20)
     // the red warning says enough: no first-transfer notice, no offer to add it
@@ -241,24 +241,29 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'recipient-contract')).toHaveAttribute('data-case', 'eth-taken')
     // exact words: the warning before sending ETH to a contract that may keep it for good
     await expect(tid(page, 'recipient-contract').locator('p').first()).toHaveText(
-      'The recipient is a contract, and Winterlock couldn’t tell that it is a wallet. It took the ETH in a test run, but if it can’t send ETH on, the ETH stays there for good.',
+      'The recipient is a contract that Winterlock doesn’t recognise as a wallet. It took the ETH in a test run, but if it can’t send ETH on, the ETH stays there forever.',
     )
     await expect(tid(page, 'recipient-contract-kinds').locator('p')).toBeHidden()
     await tid(page, 'recipient-contract-kinds').locator('summary').click()
     await expect(tid(page, 'recipient-contract-kinds').locator('p')).toContainText('ERC-4337')
     await expect(tid(page, 'recipient-token')).toHaveCount(0)
     await expect(tid(page, 'first-time')).toHaveCount(0)
+    // a contract that isn't a token's may still be saved in the address book
+    await expect(tid(page, 'book-offer')).toBeVisible()
     await expect(tid(page, 'sign-send')).toHaveCount(0)
     await expect(tid(page, 'hold-send')).toHaveText('Hold to sign and send anyway')
 
     // ETH to a contract that doesn't take it (a test token without a payable function), whose token
-    // the wallet holds: refused before the review, naming the token and where to choose it, without
-    // the node's words
+    // the wallet holds: refused before the review, naming it as a token that calls itself TST (the
+    // app doesn't know its address) and where to choose it, without the node's words
     const token = getAddress((await fund({ data: TEST_TOKEN_CODE })).contractAddress!)
     await fund({ to: token, data: encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [safe, 10_000_000n] }) })
     await review(page, safe, token, '0.001')
     // exact words: the refusal of ETH to a token's contract
-    await expect(tid(page, 'error')).toContainText('That address is the contract of the TST token, not a wallet, and it doesn’t take ETH. To send TST, choose it under “What”', { timeout: 60_000 })
+    await expect(tid(page, 'error')).toContainText(
+      'That address is the contract of a token that calls itself TST, not a wallet, and it doesn’t take ETH. To send that token, choose “An ERC-20 token” under “What” and give this address',
+      { timeout: 60_000 },
+    )
     await expect(tid(page, 'error')).not.toContainText('reverted')
     await expect(tid(page, 'review-summary')).toHaveCount(0)
 
@@ -281,11 +286,12 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'recipient-contract')).toHaveAttribute('data-case', 'tokens')
     await expect(tid(page, 'sign-send')).toHaveCount(0)
     await expect(tid(page, 'hold-send')).toHaveText('Hold to sign and send anyway')
-    // tokens to another token's contract (USDC's, which the wallet doesn't hold): the warning, and
-    // the contract named as a token's
+    // tokens to another token's contract (USDC's, which the wallet doesn't hold but the app knows):
+    // the warning, the contract named as a token's, and no offer to add it to the address book
     await review(page, safe, USDC, '1', token)
     await expect(tid(page, 'recipient-token')).toHaveAttribute('data-symbol', 'USDC', { timeout: 60_000 })
     await expect(tid(page, 'recipient-contract')).toHaveAttribute('data-case', 'tokens')
+    await expect(tid(page, 'book-offer')).toHaveCount(0)
     await expect(tid(page, 'hold-send')).toBeVisible()
 
     // a token to its own contract: refused before the review

@@ -11,7 +11,7 @@ import type { Ctx } from '../src/lib/chain'
 import { chainById } from '../src/lib/chains'
 import { Refused } from '../src/lib/keylog'
 import { TEXTS as CHAIN_TEXTS, chainErrorReason } from '../src/lib/chain-errors'
-import { TEXTS, answersAsErc4337, answersAsSafe, recogniseWallet, refuseEthNotTaken, tokenAt } from '../src/lib/recipient-wallets'
+import { TEXTS, answersAsErc4337, answersAsSafe, recogniseWallet, refuseEthNotTaken, suggestToken, tokenAt } from '../src/lib/recipient-wallets'
 import { checkRecipient } from '../src/lib/recipients'
 import { directCore, freshDb, randAddress } from './helpers'
 
@@ -198,7 +198,7 @@ describe('the recipient checks with a recipient that has code', () => {
     expect((await checking).token).toBeUndefined()
   })
 
-  it('a token’s contract as the recipient: named as one; the member is pointed to “What” for a token the wallet holds or the app knows', async () => {
+  it('a token’s contract as the recipient: named as one, by its symbol only if the app knows its address; the member is pointed to “What” for a token the wallet holds or the app knows', async () => {
     const [held, other, usdc, safe] = [randAddress(), randAddress(), randAddress(), randAddress()]
     const erc20 = (balance: bigint, symbol: unknown = 'TST') => ({
       code: CONTRACT,
@@ -210,21 +210,31 @@ describe('the recipient checks with a recipient that has code', () => {
       [lower(usdc)]: erc20(0n, 'USDC'),
       [lower(safe)]: { code: CONTRACT, answers: { getThreshold: 1n, getOwners: [randAddress()], decimals: 6, balanceOf: 1n } },
     })
-    // held: a token the wallet holds
+    // a token the wallet holds but the app doesn't know: its symbol is its own word, not vouched for
     const c = await check(ctx, held, 'eth')
-    expect(c).toMatchObject({ unrecognised: true, token: { symbol: 'TST', decimals: 6, held: 100_000_000n, known: true } })
+    expect(c).toMatchObject({ unrecognised: true, token: { symbol: 'TST', decimals: 6, held: 100_000_000n, appKnows: false } })
+    expect(suggestToken(c.token!)).toBe(true)
     expect(`${TEXTS.tokenContract(c.token!)} ${TEXTS.chooseToken(c.token!)}`).toBe(
-      'This address is the contract of the TST token, not a wallet. To send TST, choose it under “What” (if it isn’t there, choose “An ERC-20 token” and give this address), and put the recipient’s address under “To”.',
+      'This address is the contract of a token that calls itself TST, not a wallet. To send that token, choose “An ERC-20 token” under “What” and give this address, and put the recipient’s address under “To”.',
     )
     // tokens to it: the same
-    expect(await check(ctx, held, 'token')).toMatchObject({ unrecognised: true, token: { known: true } })
+    expect(await check(ctx, held, 'token')).toMatchObject({ unrecognised: true, token: { held: 100_000_000n, appKnows: false } })
     // a token neither held nor known: named, its symbol shown only if it is plain, nothing suggested
     const o = await check(ctx, other, 'eth')
-    expect(o.token).toEqual({ decimals: 6, held: 0n, known: false })
+    expect(o.token).toEqual({ decimals: 6, held: 0n, appKnows: false })
+    expect(suggestToken(o.token!)).toBe(false)
     expect(TEXTS.tokenContract(o.token!)).toBe('This address is the contract of a token, not a wallet.')
-    // the relayer's USDC: known without a balance
-    expect(await check(ctx, usdc, 'eth', undefined, [usdc])).toMatchObject({ token: { symbol: 'USDC', known: true } })
-    expect(await check(ctx, usdc, 'eth')).toMatchObject({ token: { known: false } })
+    // the relayer's USDC, by its address: named by its symbol, suggested without a balance
+    const u = await check(ctx, usdc, 'eth', undefined, [usdc])
+    expect(u).toMatchObject({ token: { symbol: 'USDC', appKnows: true } })
+    expect(suggestToken(u.token!)).toBe(true)
+    expect(`${TEXTS.tokenContract(u.token!)} ${TEXTS.chooseToken(u.token!)}`).toBe(
+      'This address is the contract of the USDC token, not a wallet. To send USDC, choose it under “What” (if it isn’t there, choose “An ERC-20 token” and give this address), and put the recipient’s address under “To”.',
+    )
+    // another token that calls itself USDC: not vouched for
+    const fake = await check(ctx, usdc, 'eth')
+    expect(fake).toMatchObject({ token: { symbol: 'USDC', appKnows: false } })
+    expect(TEXTS.tokenContract(fake.token!)).toBe('This address is the contract of a token that calls itself USDC, not a wallet.')
     // a wallet is a wallet, whatever else it answers
     expect((await check(ctx, safe, 'eth')).token).toBeUndefined()
     expect(await tokenAt(ctx, randAddress(), from)).toBeNull()
@@ -248,22 +258,30 @@ describe('ETH that the recipient doesn’t take', () => {
     await expect(refuseEthNotTaken(ctx, safe, amount, reverted, Promise.resolve({ code: true, contract: false }))).rejects.toThrow(/^The recipient’s delegated code doesn’t take this ETH/)
   })
 
-  it('a token’s contract: said so, and for a token the wallet holds, where to choose it; never the node’s words', async () => {
+  it('a token’s contract: said so, and for a token the wallet holds or the app knows, where to choose it; never the node’s words', async () => {
     const { ctx } = chain({}, { [lower(safe)]: amount })
-    const tst = { symbol: 'TST', decimals: 6, held: 100n, known: true }
+    const tst = { symbol: 'TST', decimals: 6, held: 100n, appKnows: false }
     const e = await refuseEthNotTaken(ctx, safe, amount, reverted, Promise.resolve({ ...contract, token: tst })).catch((x) => x)
     expect(e).toBeInstanceOf(Refused)
     expect(e.message).toBe(`${TEXTS.ethToToken(tst)} ${TEXTS.chooseToken(tst)}`)
-    expect(e.message).toMatch(/^That address is the contract of the TST token, not a wallet, and it doesn’t take ETH\. To send TST, choose it under “What”/)
+    expect(e.message).toBe(
+      'That address is the contract of a token that calls itself TST, not a wallet, and it doesn’t take ETH. To send that token, choose “An ERC-20 token” under “What” and give this address, and put the recipient’s address under “To”.',
+    )
     expect(e.message).not.toMatch(/reverted|\.\)/)
-    // a token the wallet doesn't hold: no suggestion
-    const unknown = { decimals: 18, held: 0n, known: false }
+    // the app's own USDC, by its address
+    const usdc = { symbol: 'USDC', decimals: 6, held: 0n, appKnows: true }
+    await expect(refuseEthNotTaken(ctx, safe, amount, reverted, Promise.resolve({ ...contract, token: usdc }))).rejects.toThrow(
+      /^That address is the contract of the USDC token, not a wallet, and it doesn’t take ETH\. To send USDC, choose it under “What”/,
+    )
+    // a token the wallet doesn't hold and the app doesn't know: no suggestion
+    const unknown = { decimals: 18, held: 0n, appKnows: false }
     await expect(refuseEthNotTaken(ctx, safe, amount, reverted, Promise.resolve({ ...contract, token: unknown }))).rejects.toThrow(
       'That address is the contract of a token, not a wallet, and it doesn’t take ETH. Check the address you meant to send to.',
     )
-    // the endpoint, not the recipient: still refused, said as it is
-    await expect(refuseEthNotTaken(ctx, safe, amount, 'HTTP request failed. Status: 429', Promise.resolve({ ...contract, token: tst }))).rejects.toThrow(
-      `${TEXTS.ethRunFailed(CHAIN_TEXTS.endpoint)} ${TEXTS.checkAddress}`,
+    // the endpoint or the balance, not the recipient: still refused, said as it is
+    await expect(refuseEthNotTaken(ctx, safe, amount, 'HTTP request failed. Status: 429', Promise.resolve({ ...contract, token: tst }))).rejects.toThrow(TEXTS.ethRunFailed.endpoint)
+    await expect(refuseEthNotTaken(ctx, safe, amount, 'insufficient funds for gas * price + value', Promise.resolve(contract))).rejects.toThrow(
+      'A test run of this transfer failed: the balance isn’t enough for it.',
     )
   })
 

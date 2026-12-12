@@ -91,20 +91,21 @@ describe('an address as the screens show it, and the look-alike warning in the s
     expect(ADDRESS_BOLD).toBe(8)
   })
 
-  it('the warning counts the bold characters a look-alike shares, which the check fires on from 3 at each end', () => {
+  it('the warning counts the characters a look-alike shares at each end (the check fires from 3), or says all the bold ones are the same', () => {
     const k = lookAlike(fake, bob)!
     expect(k).toMatchObject({ lead: 4, trail: 4 })
     expect(howAlike(k)).toBe(TEXTS.sameEnds(4, 4))
-    expect(howAlike(k)).toBe('of the bold characters, the first 4 at the start and the last 4 at the end are the same, but it is another address.')
+    expect(howAlike(k)).toBe('it starts with the same 4 characters after 0x and ends with the same 4, but it is another address: the marked characters differ.')
     // the fewest the check fires on
     expect(howAlike({ lead: LOOK_ALIKE_ENDS, trail: LOOK_ALIKE_ENDS, differ: 34 })).toBe(TEXTS.sameEnds(3, 3))
-    // more than the bold characters: counted up to them
-    expect(howAlike({ lead: 12, trail: 5, differ: 20 })).toBe(TEXTS.sameEnds(8, 5))
+    // as many as they are; all the bold ones at both ends
+    expect(howAlike({ lead: 12, trail: 5, differ: 20 })).toBe(TEXTS.sameEnds(12, 5))
     expect(howAlike({ lead: 9, trail: 10, differ: 20 })).toBe(TEXTS.sameBold)
+    expect(TEXTS.sameBold).toBe('all the bold characters at both ends are the same, but it is another address: the marked characters differ.')
     // a few characters different, wherever they are
     expect(howAlike({ lead: 0, trail: 0, differ: 1 })).toBe('only 1 of their 40 characters after 0x differs.')
     expect(howAlike({ lead: 1, trail: 2, differ: 4 })).toBe(TEXTS.fewDiffer(4))
-    expect(TEXTS.lookAlike('“Bob” in your address book', howAlike(k))).toContain('only looks like “Bob” in your address book: of the bold characters')
+    expect(TEXTS.lookAlike('“Bob” in your address book', howAlike(k))).toContain('only looks like “Bob” in your address book: it starts with the same 4 characters')
     expect(TEXTS.bookLookAlike('“Bob” in your address book', howAlike(k))).toContain('once it is in your address book, Winterlock no longer warns that it looks like another address.')
   })
 })

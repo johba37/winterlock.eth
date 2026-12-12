@@ -7,7 +7,7 @@ import { getAddress } from 'viem'
 import { useApp } from '../app'
 import { short } from '../lib/chain'
 import { parseAddress } from '../lib/flows'
-import { TEXTS as WALLET_TEXTS } from '../lib/recipient-wallets'
+import { TEXTS as WALLET_TEXTS, suggestToken } from '../lib/recipient-wallets'
 import { type BookEntry, NAME_MAX, type RecipientCheck, TEXTS as CHECK_TEXTS, addressBook, addressGroups, bookLookAlikes, howAlike, putBookEntry, removeBookEntry } from '../lib/recipients'
 import { ErrorLine, HoldButton, Panel } from '../ui'
 
@@ -15,10 +15,10 @@ export const TEXTS = {
   /** a first transfer, when no red warning is shown */
   firstTime: 'A first transfer to this address, as far as Winterlock knows.',
   /** a contract that isn't recognised as a wallet: the warning, and the kinds it knows in a fold */
-  contract: 'The recipient is a contract, and Winterlock couldn’t tell that it is a wallet.',
-  contractEthTaken: 'It took the ETH in a test run, but if it can’t send ETH on, the ETH stays there for good.',
-  contractEth: 'If it takes the ETH but can’t send it on, the ETH stays there for good.',
-  contractTokens: 'A contract can’t refuse tokens: if it can’t send them on, they stay there for good.',
+  contract: 'The recipient is a contract that Winterlock doesn’t recognise as a wallet.',
+  contractEthTaken: 'It took the ETH in a test run, but if it can’t send ETH on, the ETH stays there forever.',
+  contractEth: 'If it takes the ETH but can’t send it on, the ETH stays there forever.',
+  contractTokens: 'A contract can’t refuse tokens: if it can’t send them on, they stay there forever.',
   kindsSummary: 'Which wallets Winterlock recognises',
   kinds: 'A Safe, an ERC-4337 account and an EIP-7702 account (an ordinary account with delegated code). This contract answers as none of them. It may still be a wallet of another kind, or a contract made to pass funds on: Winterlock can’t tell.',
 }
@@ -102,9 +102,10 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
   }
 
   // a red warning (a look-alike, a listing, a contract) says enough: no first-time note; a
-  // look-alike or a listed address isn't offered for the address book while its warning stands
+  // look-alike or a listed address isn't offered for the address book while its warning stands,
+  // nor is a token's contract
   const red = c.lookAlikes.length > 0 || !!props.listed || c.unrecognised
-  const offerBook = c.lookAlikes.length === 0 && !props.listed
+  const offerBook = c.lookAlikes.length === 0 && !props.listed && !c.token
   const contractCase = props.what === 'tokens' ? 'tokens' : props.ethTaken ? 'eth-taken' : 'eth'
 
   return (
@@ -127,9 +128,9 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
           </p>
           {/* a token's contract (lib/recipient-wallets.ts, tokenAt): the member may have meant to send the token */}
           {c.token && (
-            <p class="small" data-testid="recipient-token" data-symbol={c.token.symbol ?? ''} data-known={String(c.token.known)}>
+            <p class="small" data-testid="recipient-token" data-symbol={c.token.symbol ?? ''} data-app-knows={String(c.token.appKnows)} data-held={String(c.token.held > 0n)}>
               {WALLET_TEXTS.tokenContract(c.token)}
-              {c.token.known && ` ${WALLET_TEXTS.chooseToken(c.token)}`}
+              {suggestToken(c.token) && ` ${WALLET_TEXTS.chooseToken(c.token)}`}
             </p>
           )}
           <details class="small" data-testid="recipient-contract-kinds">

@@ -1,16 +1,22 @@
-// Settings, "This browser": whether the browser has promised to keep Winterlock's data (the
-// Storage API's persisted()), what would be lost if it deleted it, and a button that asks it to keep
-// it (persist()), with its answer. Browsers decide that answer themselves: Chrome by how much a site
-// is used, bookmarked or installed, Firefox by asking you. An extension with unlimitedStorage, as
-// Winterlock's is, may be kept without the browser saying so (Chrome's docs: "exempts extensions
-// from both quota restrictions and eviction").
+// Settings, "This browser": what the browser keeps of Winterlock's data, and what would be lost if
+// it deleted it.
+//   - the extension: one text, no button. The manifest's unlimitedStorage permission "exempts
+//     extensions from both quota restrictions and eviction" (Chrome's "Storage and cookies"), and in
+//     Firefox it makes the IndexedDB database persistent; persisted() may still answer false in
+//     Chrome. Removing the extension deletes the data.
+//   - the web app: whether the browser has promised to keep it (the Storage API's persisted()), and
+//     a button that asks it to (persist()), with its answer. Browsers decide that answer
+//     themselves: Chrome by how much a site is used, bookmarked or installed, Firefox by asking you.
 
 import { useEffect, useState } from 'preact/hooks'
+import { inExtension } from '../lib/extension'
 import { persist, persisted } from '../lib/platform'
 import { Panel } from '../ui'
 
 export const TEXTS = {
-  kept: 'The browser has promised to keep Winterlock’s data: it deletes it only if you do, for example by removing Winterlock from the browser.',
+  extension:
+    'The browser doesn’t delete Winterlock’s data to free up space, because Winterlock is an extension. Removing Winterlock from the browser deletes it: this browser’s keys, your address book and your connected sites.',
+  kept: 'The browser has promised to keep Winterlock’s data: it is deleted only when you delete it yourself, for example by clearing this site’s data.',
   notKept: 'The browser hasn’t promised to keep Winterlock’s data. If it deletes it, for example to free up space, this browser’s keys, your address book and your connected sites are gone.',
   unknown: 'This browser doesn’t say whether it keeps Winterlock’s data. If it deletes it, this browser’s keys, your address book and your connected sites are gone.',
   ask: 'Ask the browser to keep it',
@@ -38,6 +44,14 @@ export function BrowserStorage(props: { stored: boolean | undefined }) {
       setAsking(false)
     }
   }
+  if (inExtension())
+    return (
+      <Panel title="This browser" testid="browser-storage">
+        <p class="small" data-testid="storage-state" data-state="extension">
+          {TEXTS.extension}
+        </p>
+      </Panel>
+    )
   return (
     <Panel title="This browser" testid="browser-storage">
       <p class="small" data-testid="storage-state" data-state={stored === true ? 'kept' : stored === false ? 'not-kept' : 'unknown'}>
