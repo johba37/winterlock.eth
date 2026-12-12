@@ -3,7 +3,7 @@
 import { type ComponentChildren, createContext } from 'preact'
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import qrcode from 'qrcode-generator'
-import { type Rounding, amountAttrs, exactUnits, outUnits, roundUnits } from './lib/amounts'
+import { type Rounding, amountAttrs, exactUnits, feeUnits, outUnits, roundUnits } from './lib/amounts'
 import { short } from './lib/chain'
 
 export function go(path: string) {
@@ -256,16 +256,23 @@ export function HoldButton(props: { label: string; onDone: () => void; disabled?
 }
 
 /** An amount rounded for reading (lib/amounts.ts), exact in its title, shown on hover, and in
- * data-value, in the smallest unit. `round`: 'up' for what leaves (a transfer out, a fee, an "at
- * most"; "less than 0.000001" below that), 'down' for what comes in or is held, 'exact' for an
+ * data-value, in the smallest unit. `round`: 'up' for what leaves (a transfer out; "less than
+ * 0.000001" below that), 'fee' for a fee and the most a transaction pays for its sending (three
+ * significant digits, up), 'down' for what comes in or is held, 'exact' for an
  * amount the member typed. `unit`: "ETH", a token's symbol; `title`: the title in place of the
  * exact amount alone. */
-export function Amount(props: { value: bigint; decimals: number; unit: string; round?: Rounding | 'exact'; testid?: string; title?: string }) {
+export function Amount(props: { value: bigint; decimals: number; unit: string; round?: Rounding | 'exact' | 'fee'; testid?: string; title?: string }) {
   const a = amountAttrs(props.value, props.decimals, props.unit)
   const r = props.round ?? 'near'
   return (
     <span data-testid={props.testid} {...a} title={props.title ?? a.title}>
-      {r === 'exact' ? exactUnits(props.value, props.decimals) : r === 'up' ? outUnits(props.value, props.decimals) : roundUnits(props.value, props.decimals, r)}
+      {r === 'exact'
+        ? exactUnits(props.value, props.decimals)
+        : r === 'fee'
+          ? feeUnits(props.value, props.decimals)
+          : r === 'up'
+            ? outUnits(props.value, props.decimals)
+            : roundUnits(props.value, props.decimals, r)}
       {props.unit ? ` ${props.unit}` : ''}
     </span>
   )

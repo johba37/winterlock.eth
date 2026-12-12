@@ -406,7 +406,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
           {!result && <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} ethTaken={!fails} wallet={wallet} listed={listed.length > 0} pending={pendingTo} />}
           {quoted && (
             <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)} data-debt={!quoted.debt ? 'none' : wallet && created ? 'create' : 'setup'}>
-              {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
+              {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong {...quoted.mostAttrs}>{quoted.most}</strong> for sending it
               {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? TEXTS.creating : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}.
               {!plain && (
                 <>

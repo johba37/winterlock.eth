@@ -1,7 +1,9 @@
 // Amounts as the screens show them: at most about SIGNIFICANT significant digits, and never fewer
 // than the whole part has, rounded the way the amount means to the member: what leaves up (a
-// transfer out, a fee, an "at most"; below 0.000001, "less than 0.000001": outUnits), what comes in
-// and what is held down, to the nearest where it can be either. An amount the member typed is
+// transfer out, an allowance, a fee; below 0.000001, "less than 0.000001": outUnits), what comes in
+// and what is held down, to the nearest where it can be either. A fee, and the most a transaction
+// pays for its sending, shows FEE_SIGNIFICANT digits only (feeUnits): its figure changes from one
+// quote to the next, and more digits invite comparing them (#83). An amount the member typed is
 // shown exactly (exactUnits). The exact amount goes in the element's title and data-value
 // (amountAttrs, and ui.tsx's Amount). Pure: lib/safe.ts names the variants the screens call.
 
@@ -49,6 +51,15 @@ export function outUnits(v: bigint, decimals: number, digits = SIGNIFICANT): str
   const a = v < 0n ? -v : v
   if (a > 0n && decimals > 6 && a < 10n ** BigInt(decimals - 6)) return `less than ${LEAST_SHOWN}`
   return roundUnits(v, decimals, 'up', digits)
+}
+
+/** How many significant digits a fee shows, unless its whole part has more. */
+export const FEE_SIGNIFICANT = 3
+
+/** A fee, or the most a transaction pays for its sending, for reading: what leaves (outUnits), to
+ * FEE_SIGNIFICANT significant digits. */
+export function feeUnits(v: bigint, decimals: number): string {
+  return outUnits(v, decimals, FEE_SIGNIFICANT)
 }
 
 /** The attributes that carry an amount exactly beside its rounded text: the exact amount and

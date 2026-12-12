@@ -610,7 +610,7 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
       <Panel>
         {quoted && (
           <p data-testid="batch-cost" data-nonce={String(quoted.q.tx.nonce)}>
-            {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.q.most}</strong> for sending it
+            {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong {...quoted.q.mostAttrs}>{quoted.q.most}</strong> for sending it
             {quoted.q.debt
               ? `, including ${quoted.q.debt} for ${wallet && created ? TEXTS.creating : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}`
               : ''}

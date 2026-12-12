@@ -36,6 +36,7 @@ import {
 } from './flows'
 import { Refused, recordStatelessThen, recordThenSign } from './keylog'
 import { type Quote, type RelayedView, type RelayerTerms, type SafeTxJson, askQuote, chainOffer, handIn, relayedStatus, relayerTerms, relayerUrl } from './relayer'
+import { amountAttrs } from './amounts'
 import { ERC20_ABI, SAFE_ABI, type SafeTx, batchCalls, contractSignature, encodeForCore, fmtFee, fromService, mostPaid, pack, parseSignature, signatureDevice } from './safe'
 import { postConfirmation, postProposal, type Queues, queuesFor, roomAt, transaction, withData } from './queues'
 import { chainById } from './chains'
@@ -213,8 +214,10 @@ export const paysRelayer = (t: SafeTx, feeAccount: Address): boolean => t.gasPri
 export interface Quoted {
   tx: SafeTx
   quote: Quote
-  /** the most the Safe pays the relayer, as text: "0.62 USDC" */
+  /** the most the Safe pays the relayer, as text: "0.62 USDC", three significant digits, rounded up */
   most: string
+  /** the same, exactly, for the element that shows `most`: its title and data-value (lib/amounts.ts) */
+  mostAttrs: { title: string; 'data-value': string }
   /** the part of it that pays back this Safe's setups, as text, if any */
   debt?: string
 }
@@ -241,7 +244,7 @@ export async function adminQuote(env: Env, chainId: number, safe: Address, call:
   // at most: rounded up (lib/amounts.ts)
   const most = `${fmtFee(mostPaid(tx), quote.decimals)} ${quote.currency}`
   const debt = BigInt(quote.debt) > 0n ? `${fmtFee(BigInt(quote.debt), 18)} ETH of gas` : undefined
-  return { tx, quote, most, debt }
+  return { tx, quote, most, mostAttrs: amountAttrs(mostPaid(tx), quote.decimals, quote.currency), debt }
 }
 
 /** A transfer's call. */

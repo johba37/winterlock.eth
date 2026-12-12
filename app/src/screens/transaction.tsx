@@ -14,9 +14,9 @@ import type { Hex } from '../lib/db'
 import { type Collected, collect, listingHash, type Rejected, safeTxHash } from '../lib/flows'
 import { type Away, queuesFor, transaction } from '../lib/queues'
 import { type Reason, type SignatureView, type Who, invalidListed, notRelayableCase, signatureView } from '../lib/queue-view'
-import { NOT_DECODED, decode, fmtFee, fromService, parseSignature, signatureDevice, tokensOf } from '../lib/safe'
+import { NOT_DECODED, decode, fromService, parseSignature, signatureDevice, tokensOf } from '../lib/safe'
 import type { ServiceTx } from '../lib/service'
-import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
+import { Amount, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { BalanceChanges } from './balance-changes'
 import { TakeoverCheck } from './guards'
 import { OwnerChangeChecks } from './owners'
@@ -351,11 +351,14 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
             {hashOk === true && t.gasPrice > 0n && (
               <p class="small" data-testid="tx-refund">
                 {relayable ? `${wallet ? 'Your wallet' : 'The Safe'} pays the relayer` : <>{wallet ? 'Your wallet' : 'The Safe'} repays <code>{t.refundReceiver}</code></>} at most{' '}
-                {!BigInt(t.gasToken)
-                  ? `${fmtFee(mostPaid(t), 18)} ETH`
-                  : tokens[t.gasToken.toLowerCase()]
-                    ? `${fmtFee(mostPaid(t), tokens[t.gasToken.toLowerCase()].decimals)} ${tokens[t.gasToken.toLowerCase()].symbol}`
-                    : `${mostPaid(t)} units of the token ${t.gasToken}`}{' '}
+                {/* at most: three digits, rounded up, exact in its title and data-value (lib/amounts.ts) */}
+                {!BigInt(t.gasToken) ? (
+                  <Amount value={mostPaid(t)} decimals={18} unit="ETH" round="fee" />
+                ) : tokens[t.gasToken.toLowerCase()] ? (
+                  <Amount value={mostPaid(t)} decimals={tokens[t.gasToken.toLowerCase()].decimals} unit={tokens[t.gasToken.toLowerCase()].symbol} round="fee" />
+                ) : (
+                  `${mostPaid(t)} units of the token ${t.gasToken}`
+                )}{' '}
                 for executing it.
               </p>
             )}
@@ -560,7 +563,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               )}
               {resigning && resignQ && !act.busy && (
                 <div data-testid="resign-panel" data-nonce={String(resignQ.tx.nonce)}>
-                  <p class="small" data-testid="resign-cost">
+                  <p class="small" data-testid="resign-cost" {...resignQ.mostAttrs}>
                     {TEXTS.resignCost(wallet, resignQ.most)}
                   </p>
                   <p class="small" data-testid="resign-keys" data-left={resignQ.left}>

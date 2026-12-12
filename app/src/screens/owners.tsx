@@ -318,7 +318,7 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
           )}
           {quoted && (
             <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
-              The Safe pays the relayer at most <strong>{quoted.most}</strong> for sending it{quoted.debt ? `, including ${quoted.debt} for setups it paid for` : ''}.
+              The Safe pays the relayer at most <strong {...quoted.mostAttrs}>{quoted.most}</strong> for sending it{quoted.debt ? `, including ${quoted.debt} for setups it paid for` : ''}.
             </p>
           )}
           {/* the nonce in Details, as on a site's request (#79) */}
