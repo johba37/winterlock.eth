@@ -5,6 +5,7 @@
 import { useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { type Earlier, wipe } from '../lib/db'
+import { networksLine } from '../lib/l2'
 import { isIOS, mayHoldKeys } from '../lib/platform'
 import { PRIVACY_PAGE } from '../lib/services'
 import { Addr, Panel, Screen, go } from '../ui'
@@ -19,7 +20,9 @@ export function Welcome() {
         <p data-testid="welcome-what">
           <strong>Sign with keys designed to resist quantum computers.</strong> Set up this browser, then make your Winterlock Wallet or join a team’s Safe.
         </p>
-        <p class="muted small">Research prototype on the Sepolia test network. The contracts are not audited: use test funds only.</p>
+        <p class="muted small" data-testid="welcome-networks">
+          {networksLine()}
+        </p>
       </Panel>
       {!mayHoldKeys() && <InstallFirst />}
       <div class="actions">

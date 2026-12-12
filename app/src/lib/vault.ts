@@ -25,6 +25,12 @@
 // there, which touch() keeps at most every 30 s, so up to 30 s after the deadline, never before it.
 // A page that opens checks the deadline too.
 //
+// Why it locked, for the locked screen: "now" (the member's "Lock now", or "Lock" in the switcher's
+// menu), "idle" (the auto-lock, here or in background.js) or, when none is kept, "restart" (the
+// browser session ended: a restart or an update of the extension; a reload in the web app). Kept in
+// page memory and in storage.session next to the key's entries: a plain enum and a time, nothing about
+// the keys. Each unlock drops it.
+//
 // Not protected: anything that runs in this browser while it is unlocked (malware, a page of this
 // extension that is compromised) can use the keys. The password protects a copy of the profile's
 // files, and the keys of a browser someone uses while it is locked.
@@ -119,10 +125,19 @@ async function unwrap(rec: VaultRecord, password: string): Promise<Uint8Array<Ar
 
 const importMain = (main: Uint8Array<ArrayBuffer>) => crypto.subtle.importKey('raw', main, 'AES-GCM', false, ['encrypt', 'decrypt'])
 
+/** What stops a new password: too short, or the two typed differ; null if nothing does. */
+export type PasswordProblem = 'short' | 'differ'
+export function newPasswordProblem(password: string, again?: string): PasswordProblem | null {
+  if ([...password].length < MIN_LENGTH) return 'short'
+  if (again !== undefined && password !== again) return 'differ'
+  return null
+}
+
 /** Refuses a password too short to set. */
 export function checkNewPassword(password: string, again?: string) {
-  if ([...password].length < MIN_LENGTH) throw new Error(`Use at least ${MIN_LENGTH} characters: a copy of this browser’s files can be tried against your password without limit.`)
-  if (again !== undefined && password !== again) throw new Error('The two passwords differ.')
+  const p = newPasswordProblem(password, again)
+  if (p === 'short') throw new Error(`Use at least ${MIN_LENGTH} characters: a copy of this browser’s files can be tried against your password without limit.`)
+  if (p === 'differ') throw new Error('The two passwords differ.')
 }
 
 export async function vaultRecord(db: IDBDatabase): Promise<VaultRecord | undefined> {
@@ -141,12 +156,16 @@ interface Kept {
 const sessionArea = (): any => ext()?.storage?.session
 const keptName = (db: IDBDatabase) => `winterlock-vault:${db.name}`
 const activeName = (db: IDBDatabase) => `winterlock-vault-active:${db.name}`
+/** Why it locked (background.js writes it too) */
+const reasonName = (db: IDBDatabase) => `winterlock-vault-locked:${db.name}`
 
 async function keep(db: IDBDatabase, main: Uint8Array<ArrayBuffer>, rec: VaultRecord) {
   const s = sessionArea()
   if (!s) return
   const now = Date.now()
   await s.set({ [keptName(db)]: { key: bytesToHex(main), salt: rec.salt } satisfies Kept, [activeName(db)]: now })
+  // unlocked: why it locked last no longer holds
+  s.remove(reasonName(db)).catch(() => {})
   scheduleLock(db, now)
 }
 
@@ -203,6 +222,35 @@ export function watchVault(f: () => void): () => void {
   return () => watchers.delete(f)
 }
 
+// --- why it locked ---
+
+/** now: the member locked it; idle: the auto-lock; restart: the browser session ended (none kept). */
+export type LockReason = 'now' | 'idle' | 'restart'
+export interface LockedBy {
+  reason: LockReason
+  /** when it locked (now and idle) */
+  at?: number
+}
+
+const reasons = new WeakMap<IDBDatabase, LockedBy>()
+
+/** Why `db`'s keys are locked: what the last lock in this browser session kept, else a restart. */
+export const lockedBy = (db: IDBDatabase): LockedBy => reasons.get(db) ?? { reason: 'restart' }
+
+function asLockedBy(x: unknown): LockedBy | undefined {
+  const r = x as LockedBy | undefined
+  return (r?.reason === 'now' || r?.reason === 'idle') && Number.isFinite(r.at) ? { reason: r.reason, at: r.at } : undefined
+}
+
+/** Keeps why it locked, here and for the other pages: asked for before the key's entries go, so
+ * that they read it with the lock, and not waited for. */
+function noteLocked(db: IDBDatabase, by: LockedBy) {
+  reasons.set(db, by)
+  sessionArea()
+    ?.set({ [reasonName(db)]: by })
+    .catch(() => {})
+}
+
 async function refresh(db: IDBDatabase): Promise<VaultView> {
   const rec = await vaultRecord(db)
   const status: VaultStatus = !rec ? 'none' : keyOf(db) ? 'unlocked' : 'locked'
@@ -215,6 +263,7 @@ async function refresh(db: IDBDatabase): Promise<VaultView> {
 
 async function useMain(db: IDBDatabase, main: Uint8Array<ArrayBuffer>, rec: VaultRecord) {
   setKey(db, await importMain(main))
+  reasons.delete(db)
   lastActive.set(db, Date.now())
   lastKept.set(db, Date.now())
   await keep(db, main, rec)
@@ -229,18 +278,26 @@ export async function resumeVault(db: IDBDatabase): Promise<VaultView> {
   await loadAutoLock(db)
   if (rec && !keyOf(db)) {
     const s = sessionArea()
-    const got = s ? await s.get([keptName(db), activeName(db)]).catch(() => ({})) : {}
+    const got = s ? await s.get([keptName(db), activeName(db), reasonName(db)]).catch(() => ({})) : {}
     const kept = got?.[keptName(db)] as Kept | undefined
     const active = Number(got?.[activeName(db)] ?? 0)
     if (kept?.salt === rec.salt && !overdue(db, active, Date.now())) {
       const main = fromHex(kept.key)
       setKey(db, await importMain(main))
       main.fill(0)
+      reasons.delete(db)
       lastActive.set(db, active)
       lastKept.set(db, active)
       scheduleLock(db, active)
     } else {
       dropKey(db)
+      // the auto-lock's time passed while no page was open; else why the last lock said, if any
+      if (kept?.salt === rec.salt) noteLocked(db, { reason: 'idle', at: Date.now() })
+      else {
+        const by = asLockedBy(got?.[reasonName(db)])
+        if (by) reasons.set(db, by)
+        else reasons.delete(db)
+      }
       if (kept) await unkeep(db)
     }
   }
@@ -254,9 +311,17 @@ function watchSession(db: IDBDatabase) {
   const c = ext()
   if (!c?.storage?.onChanged || watching.has(db)) return
   watching.add(db)
-  c.storage.onChanged.addListener((changes: Record<string, { oldValue?: unknown; newValue?: Kept }>, area: string) => {
-    if (area !== 'session' || !(keptName(db) in changes)) return
-    const now = changes[keptName(db)].newValue
+  c.storage.onChanged.addListener((changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => {
+    if (area !== 'session') return
+    // why another page or background.js locked: the locked screen says so
+    if (reasonName(db) in changes) {
+      const by = asLockedBy(changes[reasonName(db)].newValue)
+      if (by) reasons.set(db, by)
+      else reasons.delete(db)
+      for (const f of watchers) f()
+    }
+    if (!(keptName(db) in changes)) return
+    const now = changes[keptName(db)].newValue as Kept | undefined
     if (!now && keyOf(db)) {
       dropKey(db)
       refresh(db)
@@ -307,11 +372,13 @@ export async function unlock(db: IDBDatabase, password: string): Promise<void> {
   }
 }
 
-/** Locks: the main key is dropped here and from the browser session. */
-export async function lock(db: IDBDatabase): Promise<void> {
+/** Locks: the main key is dropped here and from the browser session. `reason`: the member's lock
+ * ("Lock now", the switcher's "Lock"), or the auto-lock's. */
+export async function lock(db: IDBDatabase, reason: 'now' | 'idle' = 'now'): Promise<void> {
   if (!(await vaultRecord(db))) return
   dropKey(db)
   lastActive.delete(db)
+  noteLocked(db, { reason, at: Date.now() })
   await unkeep(db)
   await refresh(db)
 }
@@ -357,7 +424,11 @@ export async function deleteEverything(db: IDBDatabase): Promise<void> {
   await wipe(db)
   clearKey(db)
   lastActive.delete(db)
+  reasons.delete(db)
   await unkeep(db)
+  await sessionArea()
+    ?.remove(reasonName(db))
+    .catch(() => {})
   await refresh(db)
 }
 

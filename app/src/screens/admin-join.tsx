@@ -2,10 +2,10 @@
 // add the member's owner; then this browser makes a key tree for the Safe, and the relayer sets the
 // owner up on the chain and enrols the tree, paid back by the Safe's next transaction through it.
 // #/join/{safe}/{chain} names the chain (Find your Safes does); #/join/{safe} is on the first
-// enabled chain. Once the Safe is read, setting up this browser is the main action and "Check" a
-// secondary one; once joined, opening the Safe is, and the Safe is the chosen one (lib/current.ts),
-// so the switcher names it at once. The chain's errors are shown as known reasons
-// (lib/rpc-errors.ts), never in the endpoint's own words.
+// enabled chain, or on the one the member picks where more than one is on. Once the Safe is read,
+// setting up this browser is the main action and "Check" a secondary one; once joined, opening the
+// Safe is, and the Safe is the chosen one (lib/current.ts), so the switcher names it at once. The
+// chain's errors are shown as known reasons (lib/rpc-errors.ts), never in the endpoint's own words.
 
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, getAddress, isAddress } from 'viem'
@@ -22,6 +22,7 @@ import { fmtBalance } from '../lib/safe'
 import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { useAdminDevice } from './admin'
 import { SafeSettingsCheck } from './guards'
+import { ChainPicker, NoSafeApp } from './l2'
 import { OwnerAddress } from './setup'
 
 const POLL_MS = { listed: 15_000, setup: 5_000 }
@@ -45,7 +46,8 @@ const TEXTS = {
 }
 
 export function AdminJoin(props: { safe?: string; chain?: string }) {
-  const chain = props.chain === undefined ? enabledChains()[0] : enabledChains().find((c) => String(c.id) === props.chain)
+  const [picked, setPicked] = useState<number | null>(null)
+  const chain = props.chain === undefined ? (enabledChains().find((c) => c.id === picked) ?? enabledChains()[0]) : enabledChains().find((c) => String(c.id) === props.chain)
   if (!chain)
     return (
       <Screen title="Join a Safe" back="/" testid="admin-join">
@@ -54,10 +56,11 @@ export function AdminJoin(props: { safe?: string; chain?: string }) {
         </p>
       </Screen>
     )
-  return <JoinOn safe={props.safe} chain={chain} />
+  return <JoinOn key={chain.id} safe={props.safe} chain={chain} pick={props.chain === undefined ? setPicked : undefined} />
 }
 
-function JoinOn(props: { safe?: string; chain: ChainConfig }) {
+/** `pick`: the member may pick the chain here (no chain in the path). */
+function JoinOn(props: { safe?: string; chain: ChainConfig; pick?: (id: number) => void }) {
   const { env } = useApp()
   const dev = useAdminDevice()
   const { chain } = props
@@ -139,6 +142,7 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
 
   return (
     <Screen title={wallet ? 'Keys for your wallet' : 'Join a Safe'} back="/" testid="admin-join">
+      {props.pick && <ChainPicker chains={enabledChains()} value={chain.id} onChange={props.pick} whose={wallet ? 'wallet' : 'safe'} />}
       <form class="actions" onSubmit={check}>
         <label class="small" for="join-safe">
           {wallet ? 'Your wallet’s' : 'The Safe’s'} address on {chain.name}
@@ -148,6 +152,7 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
           Check
         </button>
       </form>
+      {!wallet && <NoSafeApp chain={chain} />}
       <ErrorLine error={readError} />
       {safe && !state && !readError && <p class="muted">Reading {it}…</p>}
       {safe && state && (
@@ -156,7 +161,7 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
             <Panel title="Your Safe’s owners add your owner first">
               <OwnerAddress address={dev.owner} />
               <p>
-                In their wallet, one of the Safe’s owners adds this address as an owner (in Safe{'{'}Wallet{'}'}: Settings, then Setup, then Add new signer), and as many owners as the Safe needs sign that. <strong>Compare the first and last 8 characters</strong> with the ones you wrote down.
+                In their wallet, one of the Safe’s owners adds this address as an owner{chain.safeApp ? <> (in Safe{'{'}Wallet{'}'}: Settings, then Setup, then Add new signer)</> : null}, and as many owners as the Safe needs sign that. <strong>Compare the first and last 8 characters</strong> with the ones you wrote down.
               </p>
               <p class="muted small">This page looks again every 15 seconds.</p>
               <button type="button" class="secondary" onClick={() => read(safe)}>

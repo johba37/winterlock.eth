@@ -6,7 +6,8 @@
 //   /setup        where the admin key is
 //   /setup/key    the admin key read: the admin device's setup code, or in this browser 12 words
 //                 made and checked, or entered; and the owner, whose first and last 8 characters
-//                 the member notes
+//                 the member notes. /setup/words: the same, in this browser, at the 12 words entered
+//                 (after a forgotten password's delete, screens/lock.tsx)
 //   /setup/pair   this browser's device key, the request that a slot holds it, and the admin
 //                 device's answer read and checked (in this browser: signed here after its own
 //                 screen, and read as the board's answer is); then this browser is set up. On the
@@ -24,7 +25,7 @@ import { type MemberSession, memberSession } from '../core/client'
 import { choosePort, serialSupported } from '../board/serial'
 import { link, useLink } from '../board/link'
 import { type AnswerCall, addressParts, readAdminKey, requestText } from '../lib/admin'
-import { type Outcome, type PairingPlan, type SlotView, SlotsFull, outcomeOn, ownerSlots, planPairing, readOwner, unchangedText, walkTo, withRelayerOps } from '../lib/admin-chain'
+import { type Outcome, type PairingPlan, type SlotView, SlotsFull, outcomeOn, ownerSlots, planPairing, readOwner, shortKey, slotMarks, unchangedText, walkTo, withRelayerOps } from '../lib/admin-chain'
 import { Stopped, UsedUp, applyEverywhere, firstAdminOf, handInUnsent, keepEarlier, ownerNow, whoseNumber } from '../lib/admin-apply'
 import { ctxFor, short } from '../lib/chain'
 import { persist } from '../lib/platform'
@@ -35,6 +36,7 @@ import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { CodeReader } from './reader'
 import { SignOperation, StopsSigning } from './admin-sign'
 import { MovedHere } from './relearn'
+import { SlotTwice } from './slots'
 
 const PENDING = 'adminSetup'
 
@@ -122,7 +124,7 @@ export function ChooseAdminDevice() {
 
 // --- 2: the admin key and the owner ---
 
-export function ReadAdminKey() {
+export function ReadAdminKey(props: { words?: boolean } = {}) {
   const { env } = useApp()
   /** `deviceKey`: the board's or the phone's own key, which signs; `recovered`: a board recovered
    * from its words that adopted no owner */
@@ -165,9 +167,9 @@ export function ReadAdminKey() {
     return true
   }
 
-  const [device, setDevice] = useState<AdminDevice | null>(null)
+  const [device, setDevice] = useState<AdminDevice | null>(props.words ? 'browser' : null)
   useEffect(() => {
-    pending(env.db).then((p) => setDevice(p?.adminDevice ?? 'phone'))
+    if (!props.words) pending(env.db).then((p) => setDevice(p?.adminDevice ?? 'phone'))
   }, [])
 
   async function next() {
@@ -228,7 +230,7 @@ export function ReadAdminKey() {
           <ErrorLine error={error} />
         </>
       )}
-      {!read && device === 'browser' && <BrowserKey onRead={setRead} />}
+      {!read && device === 'browser' && <BrowserKey onRead={setRead} enter={props.words} />}
       {!read && device === 'phone' ? (
         <>
           <Panel>
@@ -305,8 +307,8 @@ function randomPositions12(): number[] {
  * screen does. The words belong in one place (one browser profile, one phone or one board): the
  * same words in two places can sign two operations under one number, so moving them here asks the
  * member to say they are nowhere else; the extension can't check that. */
-function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSeed: Hex; wordsMovedIn?: boolean }): void }) {
-  const [stage, setStage] = useState<'choose' | 'show' | 'check' | 'enter'>('choose')
+function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSeed: Hex; wordsMovedIn?: boolean }): void; enter?: boolean }) {
+  const [stage, setStage] = useState<'choose' | 'show' | 'check' | 'enter'>(props.enter ? 'enter' : 'choose')
   const [words, setWords] = useState<string[]>([])
   const [positions, setPositions] = useState<number[]>([])
   const [answers, setAnswers] = useState<string[]>(['', '', ''])
@@ -842,10 +844,13 @@ export function PairDevice() {
           <StopsSigning />
           <div class="actions">
             {full.map((s) => (
-              <button type="button" class="secondary" key={s.slot} data-testid={`replace-slot-${s.slot}`} onClick={() => start(s)}>
-                Replace the key in slot {s.slot}
-                {s.setting ? ` (operation ${s.setting})` : ''}
-              </button>
+              <div class="actions" key={s.slot}>
+                <button type="button" class="secondary" data-testid={`replace-slot-${s.slot}`} data-key={s.key?.key} onClick={() => start(s)}>
+                  Replace the key in slot {s.slot}
+                  {s.key || s.setting ? ` (${[s.key ? shortKey(s.key) : '', s.setting ? `operation ${s.setting}` : ''].filter(Boolean).join(', ')})` : ''}
+                </button>
+                <SlotTwice slot={s.slot} marks={slotMarks(full)} />
+              </div>
             ))}
           </div>
         </Panel>

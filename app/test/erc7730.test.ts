@@ -24,13 +24,15 @@ const read = (r: ReturnType<typeof readCall>): Reading => {
 const line = (r: Reading, label: string) => r.lines.find((l) => l.label === label)?.shown
 
 describe('the bundled registry', () => {
-  it('names its source, commit and license, and covers exactly the enabled chains', async () => {
+  it('names its source, commit and license, and covers every enabled chain (and the L2 test networks while they are off)', async () => {
     const reg = await registry()
     expect(reg.source).toBe('https://github.com/ethereum/clear-signing-erc7730-registry')
     expect(reg.commit).toMatch(/^[0-9a-f]{40}$/)
     expect(reg.license).toBe('CC0-1.0')
-    // a chain switched on in chains.ts needs scripts/erc7730-extract.mjs run again
-    expect(reg.chains).toEqual(enabledChains().map((c) => c.id))
+    // a chain switched on in chains.ts needs scripts/erc7730-extract.mjs run again, unless it is one
+    // of these: Sepolia, Arbitrum Sepolia and OP Sepolia (the script's default chains)
+    expect(reg.chains).toEqual([SEPOLIA, 421614, 11155420])
+    for (const c of enabledChains()) expect(reg.chains).toContain(c.id)
     for (const k of [...Object.keys(reg.calldata), ...Object.keys(reg.eip712)]) expect(reg.chains).toContain(Number(k.split(':')[0]))
     for (const i of [...Object.values(reg.calldata), ...Object.values(reg.eip712).flat()]) expect(reg.descriptors[i]).toBeDefined()
     const sel = JSON.parse(readFileSync(new URL('../src/data/selectors.json', import.meta.url), 'utf8'))
@@ -54,11 +56,12 @@ describe('the bundled registry', () => {
     let read = 0
     let total = 0
     for (const [key, i] of Object.entries(reg.calldata)) {
+      const chain = Number(key.split(':')[0])
       const to = getAddress(key.split(':')[1])
       for (const sig of Object.keys(reg.descriptors[i].display.formats)) {
         const fn = parseAbiItem(`function ${tidy(sig)}`) as AbiFunction
         const data = encodeFunctionData({ abi: [fn], functionName: fn.name, args: fn.inputs.map(fill) } as never)
-        const r = readCall(reg, SEPOLIA, { from: SAFE, to, value: 1n, data })
+        const r = readCall(reg, chain, { from: SAFE, to, value: 1n, data })
         total++
         if ('reading' in r) read++
         // made-up arguments may not fit (an empty slice, arrays of other lengths); a path never fails

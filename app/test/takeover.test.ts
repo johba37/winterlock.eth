@@ -202,7 +202,7 @@ describe('confirming a transaction from the queue', () => {
     const relayer = new RelayerStandIn({ chain, feeAccount: FEE })
     const hash = `0x${'ab'.repeat(32)}` as Hex
     relayer.queue.put(listing(SAFE, t, hash))
-    stubNetwork(chain, relayer, new QueueStandIn({ kind: 'service', base: CHAINS[0].service, chain }))
+    stubNetwork(chain, relayer, new QueueStandIn({ kind: 'service', base: CHAINS[0].service!, chain }))
     await putSetting(db, 'relayer', relayer.url)
     await putSetting(db, `rpc:${chain.id}`, chain.rpcUrl)
     const env = { db, core: directCore() } as Env

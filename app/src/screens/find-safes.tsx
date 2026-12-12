@@ -17,7 +17,7 @@ import { addSafe } from '../lib/admin-join'
 import { rpcUrlFor } from '../lib/chain'
 import { fmtBalance } from '../lib/safe'
 import { type ChainConfig, enabledChains, safeUrl } from '../lib/chains'
-import { type ChainResult, type Found, type How, type Searched, addChoice, findByRelayer, findByService, findOnChain, joinPath } from '../lib/find-safes'
+import { type ChainResult, type Found, type How, type Searched, addChoice, findByRelayer, findByService, findOnChain, joinPath, serviceChains } from '../lib/find-safes'
 import { type BookEntry, addressBook } from '../lib/recipients'
 import { relayerUrl } from '../lib/relayer'
 import { type RpcReason, plainErrors } from '../lib/rpc-errors'
@@ -155,6 +155,9 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
   const { env, adminDevice } = useApp()
   const chains = enabledChains()
   const names = chains.map((c) => c.name).join(', ')
+  // Safe's service only where it runs (not on the L2 test networks)
+  const served = serviceChains()
+  const serviceNames = served.map((c) => c.name).join(', ')
   const [service, setService] = useState<boolean | null>(null)
   const [rpcHosts, setRpcHosts] = useState<string[]>([])
   const [relayerHost, setRelayerHost] = useState('')
@@ -257,7 +260,7 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
         </button>
         {pressed === 'relayer' && results}
       </div>
-      {service === false ? (
+      {!served.length ? null : service === false ? (
         <p class="small muted" data-testid="find-service-off">
           Safe’s Transaction Service is{' '}
           <a href={`#/settings/${SAFE_SERVICE_ID}`} data-testid="find-service-switch">
@@ -267,7 +270,7 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
         </p>
       ) : (
         <div class="actions">
-          <WayLine testid="find-service" says={TEXTS.serviceGets(names)} more={TEXTS.serviceMore} />
+          <WayLine testid="find-service" says={TEXTS.serviceGets(serviceNames)} more={TEXTS.serviceMore} />
           <button type="button" class="secondary" data-testid="find-service" disabled={act.busy || service === null} onClick={() => run('service')}>
             Ask Safe’s service
           </button>

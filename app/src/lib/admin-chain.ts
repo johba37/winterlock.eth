@@ -296,6 +296,32 @@ export function ownerSlots(list: OpRecord[], chains: OwnerState[]): SlotView[] {
   return slots
 }
 
+/** The slots other than `except` that hold `key`, in order (#67). Keys are compared by their 32
+ * bytes, whatever verifier a slot names: whoever holds a key signs through every slot that holds
+ * it, and emptying one of them leaves it in the others. */
+export function slotsWith(slots: SlotView[], key: Hex, except?: number): number[] {
+  return slots.filter((s) => s.slot !== except && !!s.key && s.key.key.toLowerCase() === key.toLowerCase()).map((s) => s.slot)
+}
+
+/** How a list of the slots names one (#67). `holds`: 'this' for the slot this browser's pairing
+ * filled (its key, put there by the operation its device record names), 'same' for this browser's
+ * key put into a slot by another operation, 'other' for another key, 'empty'. `also`: the other
+ * slots that hold the same key (`slotsWith`). */
+export interface SlotMark {
+  holds: 'this' | 'same' | 'other' | 'empty'
+  also: number[]
+}
+
+/** Each slot's mark (index 0 is slot 1); `me`: this browser's key and the operation that paired it,
+ * if it is paired. */
+export function slotMarks(slots: SlotView[], me?: { publicKey: Hex; setting: number }): SlotMark[] {
+  return slots.map((s) => {
+    if (!s.key) return { holds: 'empty', also: [] }
+    const mine = !!me && s.key.key.toLowerCase() === me.publicKey.toLowerCase()
+    return { holds: mine ? (s.setting === me.setting ? 'this' : 'same') : 'other', also: slotsWith(slots, s.key.key, s.slot) }
+  })
+}
+
 /** Pairing refused: every slot holds a key. The member may replace one (`planPairing`'s `replace`). */
 export class SlotsFull extends Error {
   constructor() {

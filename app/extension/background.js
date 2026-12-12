@@ -10,12 +10,19 @@ const api = firefox ? browser : chrome
 // The auto-lock while no page of the extension is open (src/lib/vault.ts): the app asks for an alarm
 // named after its database for when the lock is due, and asks again at each input it keeps, which
 // replaces the alarm. When it fires, the unlocked key and the input time leave storage.session; an
-// open page sees that and locks too.
+// open page sees that and locks too. If the key was there, why it locked follows, for the locked
+// screen: "idle" and the time (the get is asked for first, so it reads the key before it goes).
 const LOCK_ALARM = 'winterlock-lock:'
 api.alarms.onAlarm.addListener((alarm) => {
   if (!alarm.name.startsWith(LOCK_ALARM)) return
   const db = alarm.name.slice(LOCK_ALARM.length)
-  return api.storage.session.remove([`winterlock-vault:${db}`, `winterlock-vault-active:${db}`])
+  const s = api.storage.session
+  const key = `winterlock-vault:${db}`
+  const was = s.get([key])
+  return s
+    .remove([key, `winterlock-vault-active:${db}`])
+    .then(() => was)
+    .then((got) => (got?.[key] ? s.set({ [`winterlock-vault-locked:${db}`]: { reason: 'idle', at: Date.now() } }) : undefined))
 })
 
 if (firefox) {

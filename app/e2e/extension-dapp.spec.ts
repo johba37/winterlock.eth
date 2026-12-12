@@ -5,7 +5,8 @@
 //
 //   the admin key in an extension tab (12 new words), the fork's RPC and the relayer in Settings;
 //   the page, with no side panel open: Sepolia, no accounts; asking to connect opens the panel,
-//   where the member connects the site to the Winterlock Wallet (not on the chain yet);
+//   where the member connects the site to the Winterlock Wallet (not on the chain yet, which the
+//   screen says);
 //   the wallet funded; the page's eth_sendTransaction: the panel has the relayer create the wallet,
 //   quotes the call, signs it and hands it to the relayer; the page gets the transaction's hash;
 //   the page's personal_sign and eth_signTypedData_v4: the page checks each signature with the
@@ -155,11 +156,19 @@ test('a site connects, sends a transaction and has messages signed, through the 
     await p.until(`${testid('dapp-connect')} && ${testid('dapp-origin')}.textContent === ${JSON.stringify(site)}`, 'the site asking to connect', 60_000)
     expect(await p.eval(`${testid('dapp-safe')}.dataset.value`)).toBe(wallet)
     expect(await p.eval(`${testid('dapp-safe')}.checked`)).toBe(true)
+    // the wallet isn't made on the chain yet: the screen says so, and what the site can do until then
+    await p.until(`${testid('dapp-not-made')}?.dataset.chain === '11155111'`, 'the note that the wallet isn’t made yet', 30_000)
     await p.screenshot(join(OUT, '1-connect.png'))
     await p.click('dapp-connect')
     expect(await connecting).toEqual({ result: [wallet] })
     expect(await req('eth_accounts')).toEqual({ result: [wallet] })
     expect(await req('wallet_switchEthereumChain', [{ chainId: '0x1' }])).toMatchObject({ error: { code: 4902 } })
+    // an L2 this app knows (Arbitrum Sepolia, off in this build): refused with why, and the side
+    // panel says so until the member clicks OK (#64, lib/site-chains.ts)
+    expect(await req('wallet_switchEthereumChain', [{ chainId: '0x66eee' }])).toMatchObject({ error: { code: 4902, message: 'Winterlock connects sites on Sepolia only: it doesn’t serve Arbitrum Sepolia yet.' } })
+    await p.until(`${testid('site-chain-refused')}?.textContent.includes('asked to use Arbitrum Sepolia, and was refused')`, 'the panel’s word on the refused L2', 20_000)
+    await p.click('site-chain-ok')
+    await p.until(`!${testid('site-chain-refused')}`, 'the word gone once read', 20_000)
 
     // a transaction from the wallet, which isn't on the chain yet: the relayer creates it first
     await chain.setBalance(wallet, parseEther('0.05'))

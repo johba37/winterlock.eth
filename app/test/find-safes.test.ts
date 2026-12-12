@@ -19,6 +19,8 @@ import { soloSafe } from '../src/lib/solo'
 import { deviceWithTree, directCore, freshDb, hexBytes, randAddress } from './helpers'
 
 const CHAIN = CHAINS[0]
+/** Sepolia's: Safe's service serves it */
+const SERVICE = CHAIN.service!
 const RPC = 'http://rpc.test'
 const OWNER = randAddress()
 const TEAM = randAddress()
@@ -182,7 +184,7 @@ describe('the relayer: owners → Safes, under its queue’s base', () => {
     expect(by[TEAM]).toMatchObject({ listed: true, how: ['relayer'], have: false })
     expect(by[LEFT]).toMatchObject({ listed: false, problem: 'It doesn’t list your owner now.' })
     expect(by[NOT_SAFE].listed).toBe(false)
-    expect(chain.fetched.some((u) => u.startsWith(CHAIN.service))).toBe(false)
+    expect(chain.fetched.some((u) => u.startsWith(SERVICE))).toBe(false)
   })
 
   it('the same parser for both lists: each base’s own pages, a next link on the other base not followed', async () => {
@@ -457,7 +459,7 @@ describe('the Safes that list the owner a device’s words make, before the advi
       () => list([]),
     )
     expect(await ownerSafes(env, OWNER)).toEqual({ kind: 'listed', safes: [{ chain: CHAIN, safe: TEAM }] })
-    expect(asked(chain, CHAIN.service)).toEqual([])
+    expect(asked(chain, SERVICE)).toEqual([])
   })
 
   it('the relayer knows none, Safe’s service names one that lists it: listed', async () => {
@@ -494,7 +496,7 @@ describe('the Safes that list the owner a device’s words make, before the advi
     await setServiceOn(env.db, SAFE_SERVICE_ID, false)
     const r = await ownerSafes(env, OWNER)
     expect(r).toMatchObject({ kind: 'failed', why: [expect.stringMatching(/switched off in Settings/)] })
-    expect(asked(chain, CHAIN.service)).toEqual([])
+    expect(asked(chain, SERVICE)).toEqual([])
   })
 
   it('failed: a Safe a list names can’t be read on the chain', async () => {

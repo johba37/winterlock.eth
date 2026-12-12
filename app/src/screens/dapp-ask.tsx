@@ -18,7 +18,7 @@ import { ext } from '../lib/extension'
 import { refusePaymentToOwner } from '../lib/flows'
 import { type Call, NOT_DECODED, decode, safeTx, tokensOf } from '../lib/safe'
 import { refuseTakeover } from '../lib/takeover'
-import { isSoloSafe, soloSafe } from '../lib/solo'
+import { isMade, isSoloSafe, soloSafe } from '../lib/solo'
 import { ErrorLine, Panel, Progress, Screen, ShortAddr, useAction } from '../ui'
 import { ApprovalEdit, ApprovalWarnings, notApproval } from './approvals'
 import { BalanceChanges, signLabel } from './balance-changes'
@@ -62,6 +62,12 @@ export const TEXTS = {
   /** the connect screen's note on what the site sees (data-testid="dapp-sees") */
   seesWallet: (who: 'site' | 'dapp', chain: string) => `The ${who} sees your wallet’s address on ${chain}.`,
   seesSafe: (who: 'site' | 'dapp', chain: string) => `The ${who} sees this Safe’s address on ${chain}.`,
+  /** the connect screen, for the member's Winterlock Wallet before it is made on the site's chain
+   * (data-testid="dapp-not-made"), in place of the note above: what the site gets now; a transaction
+   * it asks for has the relayer create the wallet first (TxAsk's "Create it, then quote"); a message
+   * signature is refused until then (adminSignMessage) */
+  notMade: (who: 'site' | 'dapp', chain: string) =>
+    `Your wallet isn’t on ${chain} yet. The ${who} sees its address already. When the ${who} asks for a transaction, the relayer creates the wallet first, and then you sign. The ${who} can’t get a message signed until then. ${who === 'dapp' ? 'Its requests wait here while Winterlock is open in this browser. ' : ''}You can disconnect the ${who} on the home screen.`,
   yourWallet: 'Your wallet',
   /** the request's panel title ("From your wallet", "Sign as your wallet"), and the connected sites ("sees your wallet") */
   wallet: 'your wallet',
@@ -157,12 +163,17 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const owner = getAddress(props.dev.owner)
   const [list, setList] = useState<JoinedSafe[] | null>(null)
   const [pick, setPick] = useState<Address | null>(null)
+  // whether the member's Winterlock Wallet is made on the site's chain (null: not known)
+  const [ownMade, setOwnMade] = useState<boolean | null>(null)
   const act = useAction()
 
   useEffect(() => {
     ;(async () => {
       // the member's Safes on the chain, the Winterlock Wallet among them even before it is made
       const own = soloSafe(owner)
+      ctxFor(app.env.db, DAPP_CHAIN)
+        .then((ctx) => isMade(ctx, own))
+        .then(setOwnMade, () => setOwnMade(null))
       const joined = await joinedSafes(app.env.db)
       const on = joined.filter((s) => s.chain === DAPP_CHAIN)
       const all = on.some((s) => s.solo) ? on : [{ chain: DAPP_CHAIN, safe: own, at: 0, solo: true }, ...on]
@@ -201,12 +212,18 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           ))}
         </div>
       )}
-      <p class="muted small" data-testid="dapp-sees" data-wallet={pickedWallet ? 'yes' : 'no'}>
-        {(pickedWallet ? TEXTS.seesWallet : TEXTS.seesSafe)(props.a.via ? 'dapp' : 'site', chainById(DAPP_CHAIN).name)}
-        {props.a.via
-          ? ' It can ask for transactions and signatures; each one waits here for you, while Winterlock is open in this browser. Disconnect it on the home screen.'
-          : ' It can ask for transactions and signatures; each one waits here for you. Disconnect it on the home screen.'}
-      </p>
+      {pickedWallet && ownMade === false ? (
+        <p class="small" data-testid="dapp-not-made" data-chain={DAPP_CHAIN}>
+          {TEXTS.notMade(props.a.via ? 'dapp' : 'site', chainById(DAPP_CHAIN).name)}
+        </p>
+      ) : (
+        <p class="muted small" data-testid="dapp-sees" data-wallet={pickedWallet ? 'yes' : 'no'}>
+          {(pickedWallet ? TEXTS.seesWallet : TEXTS.seesSafe)(props.a.via ? 'dapp' : 'site', chainById(DAPP_CHAIN).name)}
+          {props.a.via
+            ? ' It can ask for transactions and signatures; each one waits here for you, while Winterlock is open in this browser. Disconnect it on the home screen.'
+            : ' It can ask for transactions and signatures; each one waits here for you. Disconnect it on the home screen.'}
+        </p>
+      )}
       <ErrorLine error={act.error} />
       <div class="actions row">
         <button type="button" data-testid="dapp-connect" disabled={!pick || act.busy} onClick={connect}>

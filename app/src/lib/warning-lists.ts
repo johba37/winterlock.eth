@@ -251,6 +251,45 @@ export async function activeLists(db: IDBDatabase): Promise<ListMeta[]> {
   return [...BUNDLED.map(metaOf), ...indexLists(await updatedLists(db)).lists]
 }
 
+// --- what the lists check, as Settings says it ---
+
+export const TEXTS = {
+  /** what a warning list is */
+  purpose: 'Warning lists name sites and addresses that people have reported for phishing, scams or stolen funds.',
+  none: 'This version carries no warning list yet and downloads none, so nothing is checked against one.',
+  sitesAll: 'A site that connects or asks you for something is checked against the lists below.',
+  sitesSome: (names: string) => `A site that connects or asks you for something is checked against the lists below that name sites: ${names}.`,
+  sitesNone: 'None of the lists below names a site, so sites aren’t checked against them.',
+  addressesToo: 'So are the address you send to and the addresses a site’s request or a queued transaction calls.',
+  addressesAll: 'The address you send to and the addresses a site’s request or a queued transaction calls are checked against the lists below.',
+  addressesSome: (names: string) => `The address you send to and the addresses a site’s request or a queued transaction calls are checked against the lists below that name addresses: ${names}.`,
+  addressesNone: (one: boolean) =>
+    one
+      ? 'The list below names no addresses, so the address you send to isn’t checked against it.'
+      : 'None of the lists below names an address, so the address you send to isn’t checked against them.',
+  /** what a recipient is checked against in any case (lib/recipients.ts) */
+  recipients: 'A recipient is compared with your address book and the addresses you sent to before: one that only looks like one of them gets a warning.',
+  local: 'The check runs in this browser: nothing is sent anywhere for it. A warning names its list; Winterlock hasn’t checked the listings itself. No warning doesn’t mean a site or address is safe.',
+}
+
+/** The lists' names, as a sentence lists them. */
+const names = (ls: Pick<ListMeta, 'name'>[]) => (ls.length < 2 ? (ls[0]?.name ?? '') : `${ls.slice(0, -1).map((l) => l.name).join(', ')} and ${ls[ls.length - 1].name}`)
+
+/** What the lists in use check, from their contents, as Settings says it: sites only if a list names
+ * a site, addresses only if a list names an address; and what a recipient is compared with in any
+ * case. A list that ships with addresses changes the sentences by itself. */
+export function coverage(lists: Pick<ListMeta, 'name' | 'domainCount' | 'addressCount'>[]): string[] {
+  if (!lists.length) return [TEXTS.purpose, TEXTS.none, TEXTS.recipients]
+  const sites = lists.filter((l) => l.domainCount > 0)
+  const addresses = lists.filter((l) => l.addressCount > 0)
+  const out = [TEXTS.purpose]
+  out.push(sites.length === lists.length ? TEXTS.sitesAll : sites.length ? TEXTS.sitesSome(names(sites)) : TEXTS.sitesNone)
+  if (addresses.length === lists.length) out.push(sites.length === lists.length ? TEXTS.addressesToo : TEXTS.addressesAll)
+  else out.push(addresses.length ? TEXTS.addressesSome(names(addresses)) : TEXTS.addressesNone(lists.length === 1))
+  out.push(TEXTS.recipients, TEXTS.local)
+  return out
+}
+
 // --- the allowlist ---
 
 export interface Allowed {
