@@ -299,7 +299,7 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     await expect(warning).toHaveAttribute('data-percent', String(((4_000_000n + fee) * 100n + 9_999_999n) / 10_000_000n))
     // how it was estimated: one click away
     await expect(tid(page, 'balance-changes-how')).toHaveCount(1)
-    await expect(tid(page, 'balance-changes-how').locator('p')).toBeHidden()
+    await expect(tid(page, 'balance-changes-how').getByTestId('balance-changes-listed')).toBeHidden()
     await snap(page, 'free-4-quoted')
     await tid(page, 'sign-send').click()
     await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })

@@ -733,6 +733,29 @@ label.check input[type='checkbox'] {
   padding-top: 0.6rem;
   border-top: 1px solid var(--frost);
 }
+/* Settings, Networks: the endpoint with Change beside it, the test's result under them (#96) */
+.rpc-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.rpc-line > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.rpc-line button.link {
+  flex: none;
+  padding: 0;
+}
+.rpc-result {
+  margin-top: 0.2rem;
+}
+/* the links under a chain's result (test it, test the public default, use it): left, like text */
+.rpc-more button.link {
+  display: inline;
+  padding: 0;
+  text-align: left;
+}
 .service h3 {
   font-size: 0.9375rem;
   font-weight: 650;

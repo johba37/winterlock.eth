@@ -2,8 +2,8 @@
 // signed or confirmed: a dapp's request, a new transfer, a transaction waiting for signatures. The
 // transaction runs once per quote (per set of its fields) at the chain's configured RPC, and nothing
 // else is asked (lib/balance-changes.ts). It only warns: nothing here stops the member from signing.
-// The changes and warnings come first, the relayer's fee among the changes; how they were
-// estimated is one click away. Where the RPC can't run it, the box says so and links to Settings'
+// The changes and warnings come first, the relayer's fee among the changes; what is listed is one
+// click away, and how it was estimated two. Where the RPC can't run it, the box says so and links to Settings'
 // Networks, which says whether an endpoint can, and the screen's signing button says it signs
 // without an estimate (onState).
 
@@ -38,10 +38,14 @@ export const TEXTS = {
   feeToRefund: 'at most, as the gas refund to',
   token: 'token',
   how: 'How this was estimated',
-  howChain: 'An estimate on the chain’s current state: the chain can change before the transaction executes.',
-  howBehind: ' The transactions queued before it are not run first.',
+  /** the fold's first lines, what is listed and what isn't (data-testid="balance-changes-listed", #96) */
   howListed:
-    ' Listed: ETH and token transfers, the allowances the transaction’s own calls set, and the most the transaction pays for its sending. The allowances are read from the calls, not from the run, so one that a contract sets further in isn’t listed. Not listed: owner changes, and tokens that change balances without a Transfer event (wrapping and unwrapping WETH are listed).',
+    'Listed: ETH and token transfers, the allowances the transaction’s own calls set, and the most the transaction pays for its sending. Not listed: owner changes, and tokens that change balances without a Transfer event (wrapping and unwrapping WETH are listed).',
+  howBehind: ' The transactions queued before it are not run first.',
+  /** the rest, in a fold of its own (data-testid="balance-changes-run", #96) */
+  howMore: 'More on the estimate',
+  howChain: 'An estimate on the chain’s current state: the chain can change before the transaction executes.',
+  howAllowances: ' The allowances are read from the calls, not from the run, so one that a contract sets further in isn’t listed.',
   /** an allowance the transaction's calls set (data-testid="balance-change-allowance", #80): each
    * pair is the words before and after the spender's short address, then the amount, e.g.
    * "Allows 0x1FD721…A056A2 to take: unlimited USDC" */
@@ -341,13 +345,20 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
       {s?.kind === 'ran' && (
         <details data-testid="balance-changes-how">
           <summary class="small muted">{TEXTS.how}</summary>
-          <p class="muted small">
-            {TEXTS.howChain}
-            {s.behind ? TEXTS.howBehind : ''}
+          {/* what is listed and what isn't; the rest one more click away (#96) */}
+          <p class="muted small" data-testid="balance-changes-listed">
             {TEXTS.howListed}
-            {TEXTS.howNames}
-            {TEXTS.howRun(it, s.method, est!.host)}
+            {s.behind ? TEXTS.howBehind : ''}
           </p>
+          <details data-testid="balance-changes-run">
+            <summary class="small muted">{TEXTS.howMore}</summary>
+            <p class="muted small">
+              {TEXTS.howChain}
+              {TEXTS.howAllowances}
+              {TEXTS.howNames}
+              {TEXTS.howRun(it, s.method, est!.host)}
+            </p>
+          </details>
         </details>
       )}
     </div>
