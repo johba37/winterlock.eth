@@ -3,6 +3,7 @@
 import { type ComponentChildren, createContext } from 'preact'
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import qrcode from 'qrcode-generator'
+import { type Rounding, amountAttrs, roundUnits } from './lib/amounts'
 import { short } from './lib/chain'
 
 export function go(path: string) {
@@ -234,5 +235,27 @@ export function HoldButton(props: { label: string; onDone: () => void; disabled?
       <span class="hold-fill" style={{ width: `${p * 100}%` }} />
       <span class="hold-label">{props.label}</span>
     </button>
+  )
+}
+
+/** An amount rounded for reading (lib/amounts.ts), exact in its title, shown on hover, and in
+ * data-value, in the smallest unit. `round`: 'up' for a fee or an "at most", 'down' for a balance.
+ * `unit`: "ETH", a token's symbol; `title`: the title in place of the exact amount alone. */
+export function Amount(props: { value: bigint; decimals: number; unit: string; round?: Rounding; testid?: string; title?: string }) {
+  const a = amountAttrs(props.value, props.decimals, props.unit)
+  return (
+    <span data-testid={props.testid} {...a} title={props.title ?? a.title}>
+      {roundUnits(props.value, props.decimals, props.round ?? 'near')}
+      {props.unit ? ` ${props.unit}` : ''}
+    </span>
+  )
+}
+
+/** An address cut short, whole in its title: "0x47550C…308cEb". */
+export function ShortAddr(props: { value: string }) {
+  return (
+    <code title={props.value} data-address={props.value}>
+      {props.value.slice(0, 8)}…{props.value.slice(-6)}
+    </code>
   )
 }

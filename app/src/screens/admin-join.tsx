@@ -5,13 +5,14 @@
 // enabled chain.
 
 import { useEffect, useState } from 'preact/hooks'
-import { type Address, formatUnits, getAddress, isAddress } from 'viem'
+import { type Address, getAddress, isAddress } from 'viem'
 import { useApp } from '../app'
 import { type JoinState, askToJoin, joinState } from '../lib/admin-join'
 import { ctxFor, short } from '../lib/chain'
 import { type ChainConfig, chainById, enabledChains } from '../lib/chains'
 import { type ChainOffer, chainOffer, relayerUrl } from '../lib/relayer'
 import { isSoloSafe } from '../lib/solo'
+import { formatUnits } from '../lib/safe'
 import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { useAdminDevice } from './admin'
 import { SafeSettingsCheck } from './guards'

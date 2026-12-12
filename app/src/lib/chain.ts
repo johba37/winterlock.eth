@@ -7,6 +7,7 @@ import { type ChainConfig, chainById, safeUrl } from './chains'
 import { type Hex, setting } from './db'
 import type { Core } from './keylog'
 import { SAFE_ABI } from './safe'
+import { roundUnits } from './amounts'
 
 /** EIP-1271, as every Winterlock owner answers it. */
 const EIP1271_ABI = parseAbi(['function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)'])
@@ -185,8 +186,7 @@ export async function safeState(ctx: Ctx, safe: Address, blockNumber?: bigint): 
   return { nonce: Number(nonce), threshold: Number(threshold), owners: owners.map((o) => getAddress(o)), version }
 }
 
+/** A balance in wei as ETH for reading (lib/amounts.ts): about six significant digits, rounded down. */
 export function fmtEth(wei: bigint): string {
-  const whole = wei / 10n ** 18n
-  const frac = (wei % 10n ** 18n).toString().padStart(18, '0').replace(/0+$/, '')
-  return `${whole}${frac ? '.' + frac : ''}`
+  return roundUnits(wei, 18, 'down')
 }

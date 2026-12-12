@@ -14,7 +14,7 @@
 //   - a 1-of-1 Safe's message (a dapp's, lib/dapp-ext.ts) is signed by the slot's key and checked
 //     with the Safe itself (EIP-1271) before it is given out (adminSignMessage).
 
-import { type Address, encodeFunctionData, formatUnits, getAddress, hexToBytes, isAddressEqual, parseAbi, zeroAddress } from 'viem'
+import { type Address, encodeFunctionData, getAddress, hexToBytes, isAddressEqual, parseAbi, zeroAddress } from 'viem'
 import { readAdminTree, readOwner } from './admin-chain'
 import { type Ctx, type SafeState, ctxFor, isValidSignature, safeState } from './chain'
 import { type AdminDeviceRecord, type Hex, type TreeRecord, ops, putSetting, setting, treesFor, txDeviceOf } from './db'
@@ -36,7 +36,7 @@ import {
 } from './flows'
 import { Refused, recordStatelessThen, recordThenSign } from './keylog'
 import { type Quote, type RelayedView, type RelayerTerms, type SafeTxJson, askQuote, chainOffer, handIn, relayedStatus, relayerTerms, relayerUrl } from './relayer'
-import { ERC20_ABI, SAFE_ABI, type SafeTx, batchCalls, contractSignature, encodeForCore, fromService, mostPaid, pack, parseSignature, signatureDevice } from './safe'
+import { ERC20_ABI, SAFE_ABI, type SafeTx, batchCalls, contractSignature, encodeForCore, fmtFee, fromService, mostPaid, pack, parseSignature, signatureDevice } from './safe'
 import { postConfirmation, postProposal, type Queues, queuesFor, roomAt, transaction, withData } from './queues'
 import { chainById } from './chains'
 import { askToJoin, setupUnderWay, untilJoined } from './admin-join'
@@ -227,8 +227,9 @@ export async function adminQuote(env: Env, chainId: number, safe: Address, call:
   if (!token || !isAddressEqual(tx.gasToken, token)) throw new Refused(`The relayer’s quote pays in another token than ${quote.currency}: refusing it.`)
   const hash = await safeTxHash(env.core, chainId, safe, tx)
   if (hash.toLowerCase() !== quote.safeTxHash.toLowerCase()) throw new Refused('The relayer’s SafeTx hash isn’t the one its fields give: refusing it.')
-  const most = `${formatUnits(mostPaid(tx), quote.decimals)} ${quote.currency}`
-  const debt = BigInt(quote.debt) > 0n ? `${formatUnits(BigInt(quote.debt), 18)} ETH of gas` : undefined
+  // at most: rounded up (lib/amounts.ts)
+  const most = `${fmtFee(mostPaid(tx), quote.decimals)} ${quote.currency}`
+  const debt = BigInt(quote.debt) > 0n ? `${fmtFee(BigInt(quote.debt), 18)} ETH of gas` : undefined
   return { tx, quote, most, debt }
 }
 
