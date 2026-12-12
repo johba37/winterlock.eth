@@ -14,8 +14,9 @@ import type { Ctx } from './chain'
 import { printable } from './dapp'
 
 /** ENS's Universal Resolver on the chains where ENS is deployed (the same address on mainnet and
- * Sepolia). Arbitrum One has none: its names resolve through mainnet, which the app doesn't read. */
+ * Sepolia). L2 lookups do not cross networks to read Ethereum mainnet. */
 export const ENS_RESOLVER: Record<number, Address> = {
+  1: '0xeEeeEEeE14D718C2B47D9923Deab1335E144EeEe',
   11155111: '0xeEeeEEeE14D718C2B47D9923Deab1335E144EeEe',
 }
 

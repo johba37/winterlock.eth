@@ -1015,3 +1015,15 @@ code.grouped .dim {
   opacity: 0.5;
   cursor: default;
 }
+
+.companion-dialog {
+  width: min(94vw, 26rem);
+  max-height: 92dvh;
+  overflow: auto;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--frost);
+  border-radius: 12px;
+}
+.companion-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.companion-dialog .qr { display: block; max-width: 100%; height: auto; margin: auto; }

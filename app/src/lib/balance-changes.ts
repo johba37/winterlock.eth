@@ -58,9 +58,10 @@ const EXECUTION_FAILURE = toEventSelector('ExecutionFailure(bytes32,uint256)')
 const DEPOSIT = toEventSelector('Deposit(address,uint256)')
 const WITHDRAWAL = toEventSelector('Withdrawal(address,uint256)')
 
-/** Each chain's WETH (WETH9 or its like), checked with symbol() at each chain's public RPC on
- * 2026-12-12: its Deposit and Withdrawal move WETH in and out without a Transfer event. */
+/** WETH9 and equivalents can deposit and withdraw without a Transfer event. */
 export const WETH: Record<number, Address> = {
+  1: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
+  10: '0x4200000000000000000000000000000000000006',
   11155111: '0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14',
   42161: '0x82aF49447D8a07e3bd95BD0d56f35241523fBab1',
   421614: '0x980B62Da83eFf3D4576C647993b0c1D7faf17c73',

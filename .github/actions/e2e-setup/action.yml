@@ -6,6 +6,10 @@
 # (contracts/setup.sh), which only LocalChain.start (local_chain.py) uses, and no spec calls it.
 name: Browser specs' setup
 description: The app with its WebAssembly, anvil, Chromium and the phone's stand-in, for app/e2e/ci.ts
+inputs:
+  packages:
+    description: Include full Chromium, Firefox and Xvfb for packaged extension tests
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -56,16 +60,23 @@ runs:
         npm ci --no-audit --no-fund
         npm run wasm
         echo "playwright=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-    - name: Cache Playwright's Chromium
+    - name: Cache Playwright browsers
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/ms-playwright
-        key: playwright-${{ runner.os }}-${{ steps.app.outputs.playwright }}-chromium-shell
-    # the headless shell is what the specs' headless Chromium runs; its system libraries come from apt each time
-    - name: Playwright's Chromium and its system libraries
+        key: playwright-${{ runner.os }}-${{ steps.app.outputs.playwright }}-${{ inputs.packages == 'true' && 'chromium-firefox' || 'chromium-shell' }}
+    - name: Playwright browsers and system libraries
       shell: bash
       working-directory: app
-      run: npx --no-install playwright install --with-deps --only-shell chromium
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        if [[ "$PACKAGES" == true ]]; then
+          npx --no-install playwright install --with-deps chromium firefox
+          sudo apt-get install -y --no-install-recommends xvfb xauth ffmpeg
+        else
+          npx --no-install playwright install --with-deps --only-shell chromium
+        fi
     # android/testtool's `phone` example, a native build: kept as a binary, under a key of what it's built from
     - name: Cache the phone's stand-in
       id: phone
@@ -76,4 +87,5 @@ runs:
     - name: The phone's stand-in
       if: steps.phone.outputs.cache-hit != 'true'
       shell: bash
-      run: cargo build --release -p winterlock-admin-tool --example phone
+      run: |
+        cargo build --locked --release -p winterlock-admin-tool --example phone

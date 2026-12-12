@@ -45,7 +45,8 @@ describe('the tokens the app knows without having seen them', () => {
     expect(new Set(sepolia).size).toBe(sepolia.length)
     expect(sepolia.length).toBeLessThan(10)
     // a chain without a WETH entry or registry tokens: none
-    expect(await knownTokens(1)).toEqual([])
+    expect(await knownTokens(999999)).toEqual([])
+    expect((await knownTokens(1))[0]).toBe('0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2')
   })
 
   it(`reads at most ${REGISTRY_TOKENS_MAX} of a registry's tokens on a chain, after its WETH`, () => {

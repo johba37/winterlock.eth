@@ -25,6 +25,8 @@ An owner's transaction signature is about 1.8 KB, and checking it costs about 71
 
 Their addresses depend only on their code, through CREATE2 and the deterministic deployment proxy, so they are the same on every chain. A person's proxy is deployed the same way, so its address follows from the first admin key (`contracts/script/DeployAdminOwner.s.sol`).
 
+The [production release checklist](docs/production.md) covers deployment and verification on Ethereum, OP Mainnet and Arbitrum One. All three are disabled.
+
 ### The earlier owners
 
 Before AdminOwner came owner v2 (`WinterlockOwner`) and the combined owner (`CombinedOwner`), each with its factory. They stay deployed on Sepolia, but nothing here signs for them any more, and the exposure check reads them as contracts it doesn't recognise. Their sources and tests, the command-line signer for them, and what went before them (the Kernel validator, the protocol key owner, the EIP-8141 frame accounts and the benchmarks) are at the tag [`pre-cleanup-2026-12`](https://github.com/winterlock-eth/winterlock/tree/pre-cleanup-2026-12).

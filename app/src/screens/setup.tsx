@@ -30,7 +30,7 @@ import { SLOT_EXPECT_LEVEL } from '../board/client'
 import { type MemberSession, memberSession } from '../core/client'
 import { choosePort, serialSupported } from '../board/serial'
 import { link, useLink } from '../board/link'
-import { type AnswerCall, addressParts, readAdminKey, requestText } from '../lib/admin'
+import { type AnswerCall, addressParts, adminWasm, readAdminKey, requestText } from '../lib/admin'
 import { type Outcome, type PairingPlan, type SlotView, SlotsFull, outcomeOn, ownerSlots, planPairing, readOwner, shortKey, slotMarks, unchangedText, walkTo, withRelayerOps } from '../lib/admin-chain'
 import { Stopped, UsedUp, applyEverywhere, firstAdminOf, handInUnsent, keepEarlier, ownerNow, whoseNumber } from '../lib/admin-apply'
 import { ctxFor, short } from '../lib/chain'
@@ -74,7 +74,8 @@ interface PendingSetup {
   adminSeed?: Hex
   /** the 12 words were moved here, not made here: this browser's list starts empty for them */
   wordsMovedIn?: boolean
-  device?: { seed: Hex; publicKey: Hex; keptLeaves: Hex }
+  companion?: boolean
+  device?: { seed?: Hex; publicKey: Hex; keptLeaves?: Hex }
   /** the pairing operation, once planned: its number and slot, and the admin key that must sign it */
   number?: number
   slot?: number
@@ -91,7 +92,9 @@ async function pending(db: IDBDatabase): Promise<PendingSetup | undefined> {
  * pairing again is then the same operation under the same number, which the admin device may
  * already have signed (#27). */
 async function restartPending(db: IDBDatabase, fresh: PendingSetup): Promise<void> {
-  const device = (await pending(db))?.device
+  const prior = await pending(db)
+  // Never reuse browser keys in an offline slot, or silently turn a companion into a hot wallet.
+  const device = !prior?.companion && !fresh.companion ? prior?.device : undefined
   await putSetting(db, PENDING, { ...fresh, ...(device ? { device } : {}) } satisfies PendingSetup)
 }
 
@@ -113,8 +116,8 @@ export function OwnerAddress(props: { address: string; testid?: string }) {
 /** `again`: after a forgotten password's delete, the deleted record's slot and owner, carried on. */
 export function ChooseAdminDevice(props: { again?: Again } = {}) {
   const { env } = useApp()
-  async function choose(adminDevice: AdminDevice) {
-    await restartPending(env.db, { adminDevice })
+  async function choose(adminDevice: AdminDevice, companion = false) {
+    await restartPending(env.db, { adminDevice, companion })
     go(props.again ? `/setup/key/again${againPath(props.again)}` : '/setup/key')
   }
   return (
@@ -135,6 +138,11 @@ export function ChooseAdminDevice(props: { again?: Again } = {}) {
         <button type="button" class="secondary" data-testid="admin-board" onClick={() => choose('board')}>
           The Winterlock board, over USB
         </button>
+        {__COMPANION_PHONE__ && (
+          <button type="button" class="secondary" data-testid="companion-phone" onClick={() => choose('phone', true)}>
+            Companion only · Both keys on the offline phone (test)
+          </button>
+        )}
       </div>
       <p class="small" data-testid="admin-move-later">
         You can start in this browser and move your admin key to a phone or the board later: the device makes new words for it.
@@ -164,7 +172,7 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
   const known = again?.owner ? again : noted
   /** `deviceKey`: the board's or the phone's own key, which signs; `recovered`: a board recovered
    * from its words that adopted no owner */
-  const [read, setRead] = useState<{ firstAdmin: KeyRef; owner: Hex; adminSeed?: Hex; wordsMovedIn?: boolean; moved?: number; deviceKey?: KeyRef; recovered?: boolean } | null>(null)
+  const [read, setRead] = useState<{ firstAdmin: KeyRef; owner: Hex; adminSeed?: Hex; wordsMovedIn?: boolean; moved?: number; deviceKey?: KeyRef; recovered?: boolean; phoneKey?: Hex } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   /** the member says the admin key moved to these words (screens/relearn.tsx, MovedHere) */
@@ -187,16 +195,26 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
     }
   }
 
+  const [companion, setCompanion] = useState(false)
+  async function readSetup(text: string) {
+    if (!companion) return { ...await readAdminKey(text), phoneKey: undefined }
+    const raw = (await adminWasm()).companionSetup(text)
+    const admin = await readAdminKey(raw.slice(32))
+    const phoneKey = bytesToHex(raw.slice(0, 32))
+    if (phoneKey === admin.key || /^0x0+$/.test(phoneKey)) throw new Error('Use an independent phone transaction key.')
+    return { ...admin, phoneKey }
+  }
+
   function onText(text: string): boolean {
-    if (!/^ur:winterlock-admin-key\//i.test(text.trim())) throw new Error('That isn’t the admin app’s setup code.')
+    if (companion ? !/^ur:winterlock-companion-key\//i.test(text.trim()) : !/^ur:winterlock-admin-key\//i.test(text.trim())) throw new Error('That isn’t the admin app’s setup code.')
     if (busy) return true
     setBusy(true)
-    readAdminKey(text)
+    readSetup(text)
       .then((r) => {
         if (!r.ownerMatches) throw new Error('The owner in this setup code doesn’t follow from its admin key: don’t use it.')
         const key = { verifier: r.verifier, key: r.key }
         setMovedHere(false)
-        setRead({ firstAdmin: key, owner: getAddress(r.owner), deviceKey: key })
+        setRead({ firstAdmin: key, owner: getAddress(r.owner), deviceKey: key, phoneKey: r.phoneKey })
       })
       .catch((e) => setError(short(e)))
       .finally(() => setBusy(false))
@@ -205,7 +223,10 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
 
   const [device, setDevice] = useState<AdminDevice | null>(props.words ? 'browser' : null)
   useEffect(() => {
-    if (!props.words) pending(env.db).then((p) => setDevice(p?.adminDevice ?? 'phone'))
+    if (!props.words) pending(env.db).then((p) => {
+      setCompanion(!!p?.companion)
+      setDevice(p?.adminDevice ?? 'phone')
+    })
   }, [])
 
   // set up again after the delete: the owner the admin key gives, against the deleted record's
@@ -214,6 +235,7 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
   async function next() {
     await restartPending(env.db, {
       adminDevice: device ?? 'phone',
+      ...(read!.phoneKey ? { companion: true, device: { publicKey: read!.phoneKey } } : {}),
       firstAdmin: read!.firstAdmin,
       owner: read!.owner,
       adminSeed: read!.adminSeed,
@@ -224,7 +246,7 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
   }
 
   // a board or a phone that adopted no owner: its words may have become another owner's admin key
-  const mayHaveMoved = !!read && read.moved === undefined && !!read.deviceKey && (device === 'board' || device === 'phone')
+  const mayHaveMoved = !companion && !!read && read.moved === undefined && !!read.deviceKey && (device === 'board' || device === 'phone')
   const deviceName = device === 'board' ? 'board' : 'phone'
   const moved =
     mayHaveMoved &&
@@ -274,7 +296,9 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
       {!read && device === 'phone' ? (
         <>
           <Panel>
-            <p>On the phone, open the Winterlock admin app. Make your 12 words there and write them down, or enter the ones you have. Then it shows a setup code.</p>
+            {companion ? (
+              <p>Scan the companion setup code from the test phone. Both keys stay offline. The released Android admin app cannot sign transactions yet.</p>
+            ) : <p>On the phone, open the Winterlock admin app. Make your 12 words there and write them down, or enter the ones you have. Then it shows a setup code.</p>}
           </Panel>
           <CodeReader what="its setup code" onText={onText} testid="key-reader" />
           <ErrorLine error={error} />
@@ -733,6 +757,8 @@ export function PairDevice(props: { again?: number } = {}) {
         return
       }
       if (replace) cur = { ...cur, replaces: { slot: replace.slot, setting: replace.setting } }
+      if (cur.companion && (!__COMPANION_PHONE__ || cur.adminDevice !== 'phone' || !cur.device || cur.device.seed || cur.adminSeed))
+        throw new Error('Restart companion setup with the offline phone.')
       if (!cur.device) {
         const seed = crypto.getRandomValues(new Uint8Array(32))
         const k = await env.core.call<{ publicKey: Uint8Array; keptLeaves: Uint8Array }>('newDeviceKey', { seed }, (done, total) => step('Making this browser’s key', { done, total }))
@@ -875,11 +901,10 @@ export function PairDevice(props: { again?: number } = {}) {
       owner: p.owner!,
       firstAdmin: p.firstAdmin!,
       adminDevice: p.adminDevice,
-      txDevice: 'browser',
+      txDevice: p.companion ? 'phone' : 'browser',
       ...(p.adminDevice === 'browser' ? { adminSeed: p.adminSeed, ...(p.wordsMovedIn ? { wordsMovedIn: true } : {}) } : {}),
-      seed: p.device!.seed,
+      ...(p.companion ? {} : { seed: p.device!.seed, keptLeaves: p.device!.keptLeaves }),
       publicKey: p.device!.publicKey,
-      keptLeaves: p.device!.keptLeaves,
       slot: p.slot!,
       setting: number,
       createdAt: Date.now(),
@@ -941,7 +966,7 @@ export function PairDevice(props: { again?: number } = {}) {
           firstAdmin={p.firstAdmin!}
           adminDevice={p.adminDevice}
           adminSeed={p.adminSeed}
-          title={auto ? '' : `Operation ${op.number}: slot ${p.slot} holds this browser’s key`}
+          title={p.companion ? `Operation ${op.number}: pair the phone’s key in slot ${p.slot}` : auto ? '' : `Operation ${op.number}: slot ${p.slot} holds this browser’s key`}
           what={
             auto ? (
               <p data-testid="pair-auto" data-number={op.number} data-slot={p.slot}>
@@ -957,7 +982,7 @@ export function PairDevice(props: { again?: number } = {}) {
           }
           auto={auto}
           code={code}
-          codeFor="this browser’s key"
+          codeFor={p.companion ? "the phone’s transaction key" : "this browser’s key"}
           boardCheck={`Check on the board: operation ${op.number}, slot ${p.slot}, and the check code below. Then hold both buttons`}
           onSigned={finish}
           onEarlier={async (rec, step, how) => {

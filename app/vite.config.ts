@@ -1,3 +1,4 @@
+import { buildNetworks } from './scripts/build-networks'
 import { fileURLToPath } from 'node:url'
 import preact from '@preact/preset-vite'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
@@ -23,10 +24,13 @@ const CSP = [
   "object-src 'none'",
 ].join('; ')
 
-function csp(): Plugin {
+function csp(networks: Awaited<ReturnType<typeof buildNetworks>>): Plugin {
   return {
     name: 'winterlock-csp',
     apply: 'build',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'networks.json', source: JSON.stringify(networks) })
+    },
     transformIndexHtml(html) {
       return html.replace('<meta charset="utf-8">', `<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${CSP}">`)
     },
@@ -41,17 +45,8 @@ function relayerOrigin(url: string | undefined): string {
   return u.origin
 }
 
-/** CHAINS_ON: chain ids separated by commas, which the build or test run switches on besides the
- * chains on by default (src/lib/chains.ts). */
-function chainsOn(v: string | undefined): number[] {
-  if (!v?.trim()) return []
-  return v.split(',').map((x) => {
-    if (!/^\s*\d+\s*$/.test(x)) throw new Error(`CHAINS_ON takes chain ids separated by commas: ${v}`)
-    return Number(x)
-  })
-}
-
-export default defineConfig(({ command, mode }) => {
+export default defineConfig(async ({ command, mode }) => {
+  const networks = await buildNetworks(process.env, command, mode)
   // Development only: SAFE_API_KEY from the environment, added by the dev server's proxy for
   // writes to Safe's service when VITE_SERVICE_PROXY=/safe-service is set. Never bundled: the
   // key stays in this Node process and only the dev server's proxy sees it.
@@ -61,21 +56,24 @@ export default defineConfig(({ command, mode }) => {
     base: './',
     // the optimize cache beside this file, not in node_modules: worktrees sharing node_modules shared one, and one dev server's rebuild gave another "504 Outdated Optimize Dep"
     cacheDir: fileURLToPath(new URL('.vite-cache', import.meta.url)),
-    plugins: [preact(), csp()],
+    plugins: [preact(), csp(networks)],
     // the virtual board: the dev server and the tests only, unless VIRTUAL_BOARD=1 (src/board/dev.d.ts).
     // The relayer a build uses until the member names another in Settings: RELAYER_URL at build
     // time (src/lib/relayer.ts), so that no address is written into the repo
     define: {
+      __COMPANION_PHONE__: JSON.stringify(!process.env.MAINNETS_ON && (command === 'serve' || mode === 'test' || process.env.COMPANION_PHONE === '1')),
       __VIRTUAL_BOARD__: JSON.stringify(command === 'serve' || mode === 'test' || process.env.VIRTUAL_BOARD === '1'),
       __DEFAULT_RELAYER__: JSON.stringify(relayerOrigin(process.env.RELAYER_URL)),
       // more chains on for a local build or a test run: CHAINS_ON=421614,11155420 (src/lib/chains.ts)
-      __CHAINS_ON__: JSON.stringify(chainsOn(process.env.CHAINS_ON)),
+      __CHAINS_ON__: JSON.stringify(networks.testnets),
+      __MAINNETS_ON__: JSON.stringify(networks.mainnets),
+      __PRODUCTION_NETWORKS__: JSON.stringify(networks.mainnets.length > 0),
     },
     resolve: {
       // WalletKit's payments client (api.pay.walletconnect.com, with its own WebAssembly) stays out
       alias: { '@walletconnect/pay': fileURLToPath(new URL('src/lib/wc-pay-stub.ts', import.meta.url)) },
     },
-    worker: { format: 'es' },
+    worker: { format: 'es' as const },
     build: { target: 'es2022', sourcemap: true, assetsInlineLimit: 0 },
     server: {
       fs: { allow: ['..'] },
@@ -84,7 +82,7 @@ export default defineConfig(({ command, mode }) => {
             '/safe-service': {
               target: 'https://api.safe.global',
               changeOrigin: true,
-              rewrite: (p) => p.replace(/^\/safe-service/, ''),
+              rewrite: (p: string) => p.replace(/^\/safe-service/, ''),
               headers: { Authorization: `Bearer ${key}` },
             },
           }

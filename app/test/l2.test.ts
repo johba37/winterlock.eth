@@ -220,6 +220,7 @@ describe('Find your Safes: the chain search per chain', () => {
     [OP, 10_000n, false, 'any search'],
     [ARB, 30_000n, true, 'a search without an address'],
   ])('on chain %i: no refused request on an endpoint that takes %i blocks for %s', async (chain, max, addressFree, _what) => {
+    switchOn(chain)
     const head = 50_000_000n
     const { db } = await freshDb()
     await putSetting(db, `rpc:${chain}`, 'http://rpc.test')

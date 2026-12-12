@@ -1,15 +1,13 @@
-// A site that asks for an L2 (lib/site-chains.ts, #64): sites connect on Sepolia only this round, so
-// wallet_switchEthereumChain, wallet_addEthereumChain and EIP-5792's wallet_sendCalls for an L2 are
-// refused with why, and the side panel is told once per site and chain. Any other chain is refused as
-// before. No network.
+// Sites switch to enabled L2s with explicit approval. Refusals appear in the panel. No network.
 
 import { type Address, toHex } from 'viem'
 import { afterEach, describe, expect, it } from 'vitest'
+import { addSafe, joinedSafes } from '../src/lib/admin-join'
 import { sendCallsWant } from '../src/lib/batch'
 import { CHAINS, chainById } from '../src/lib/chains'
 import { CODE, type RpcFail } from '../src/lib/dapp'
-import { answer } from '../src/lib/dapp-ext'
-import type { AdminDeviceRecord } from '../src/lib/db'
+import { answer, asks, connectSite, connectionChain, reject } from '../src/lib/dapp-ext'
+import { type AdminDeviceRecord, putSetting } from '../src/lib/db'
 import type { Env } from '../src/lib/flows'
 import { chainRefusals, dismissChainRefusal, siteL2Refusal, siteL2Why } from '../src/lib/site-chains'
 import { freshDb, randAddress } from './helpers'
@@ -63,11 +61,50 @@ describe('a site that asks for an L2', () => {
     expect(chainRefusals()).toHaveLength(1)
   })
 
-  it('says why by whether the L2 is on: not built for sites yet, or not served yet', () => {
+  it('distinguishes an enabled L2 from one this build does not serve', () => {
     expect(why(ARB)).toBe('Winterlock connects sites on Sepolia only: it doesn’t serve Arbitrum Sepolia yet.')
     switchOn(ARB)
-    expect(why(ARB)).toBe('Winterlock connects sites on Sepolia only: connecting them on Arbitrum Sepolia isn’t built yet. Your wallet and Safes there work from Winterlock’s own screens.')
-    expect(why(42161)).toBe('Winterlock connects sites on Sepolia only: it doesn’t serve Arbitrum One yet.')
+    expect(why(ARB)).toBe('This connection is on another network. Connect a Safe on Arbitrum Sepolia first.')
+    expect(why(42161)).toBe('Winterlock connects sites on Sepolia, Arbitrum Sepolia only: it doesn’t serve Arbitrum One yet.')
+  })
+
+  it('hides saved Safes on disabled networks without erasing them', async () => {
+    const { db } = await env()
+    const old = randAddress()
+    await putSetting(db, 'adminSafes', [{ chain: OP, safe: old, at: 1 }])
+    expect(await joinedSafes(db)).toEqual([])
+    await expect(addSafe(db, OP, randAddress())).rejects.toThrow('doesn’t use chain')
+    await addSafe(db, SEP, randAddress())
+    expect((await joinedSafes(db)).map((s) => s.chain)).toEqual([SEP])
+    switchOn(OP)
+    expect(await joinedSafes(db)).toContainEqual({ chain: OP, safe: old, at: 1 })
+  })
+
+  it('requires approval for a site to switch networks, and ignores it once that network is disabled', async () => {
+    const e = await env()
+    switchOn(OP)
+    const old = randAddress()
+    const next = randAddress()
+    await putSetting(e.db, 'dappSites', [{ origin: SITE, chain: SEP, safe: old, at: 1 }])
+    const request = () => answer(e, DEV, SITE, 1, 'wallet_switchEthereumChain', [{ chainId: toHex(OP) }])
+    const wait = async () => {
+      for (let i = 0; i < 100 && !asks().length; i++) await new Promise((r) => setTimeout(r, 5))
+      expect(connectionChain(asks()[0])).toBe(OP)
+    }
+    const refused = failure(request())
+    await wait()
+    reject(asks()[0])
+    expect((await refused).code).toBe(4001)
+    expect(await answer(e, DEV, SITE, 1, 'eth_accounts', [])).toEqual([old])
+    const approved = request()
+    await wait()
+    await connectSite(e.db, asks()[0], next)
+    expect(await approved).toBeNull()
+    expect(await answer(e, DEV, SITE, 1, 'eth_chainId', [])).toBe(toHex(OP))
+    expect(await answer(e, DEV, SITE, 1, 'eth_accounts', [])).toEqual([next])
+    chainById(OP).enabled = false
+    expect(await answer(e, DEV, SITE, 1, 'eth_accounts', [])).toEqual([])
+    expect(await answer(e, DEV, SITE, 1, 'eth_chainId', [])).toBe(toHex(SEP))
   })
 
   it('EIP-5792’s wallet_sendCalls for an L2: 5710 with why, the panel told; another chain as before', async () => {

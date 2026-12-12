@@ -1,0 +1,23 @@
+{
+  "erc8499Sha256": "0x0000000000000000000000000000000000000000000000000000000000000000",
+  "leanSphincsSha256": "0x0000000000000000000000000000000000000000000000000000000000000000",
+  "chains": {
+    "1": { "name": "Ethereum", "deploy": false, "verified": false },
+    "10": { "name": "OP Mainnet", "deploy": false, "verified": false },
+    "42161": { "name": "Arbitrum One", "deploy": false, "verified": false }
+  },
+  "contracts": {
+    "AdminOwner": {
+      "address": "0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8",
+      "runtimeKeccak256": "0x11df38f0d2dbe52c9263df7bf4978921dc2ef0e03ff1b7c7dd991dfd416bb458"
+    },
+    "WotsVerifierD6": {
+      "address": "0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2",
+      "runtimeKeccak256": "0xf3cdc181f1eec8eec7a5ae70f95d5a7ffa5cc950fa1b4958ebdc3d665f3a06c1"
+    },
+    "LeanSphincsFVerifier": {
+      "address": "0x065259C4799A415065184B1e4d622517859A2adf",
+      "runtimeKeccak256": "0x60a94c675161265d45f3343d1dc0f9eae885633695bbbb2d7c27efc2a26a8579"
+    }
+  }
+}

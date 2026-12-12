@@ -37,7 +37,7 @@ use wasm_bindgen::prelude::*;
 use winterlock_core::derive::{self, erc8499};
 use winterlock_core::keylog::{self, KeyLogStore, KeyUse, TreeRef, onetime};
 use winterlock_core::leansphincs::Node;
-use winterlock_core::safe::{Operation, SafeTx};
+use winterlock_core::safe::SafeTx;
 use winterlock_core::stateless::{self, KeyType, Signer, budget};
 use winterlock_core::admin::KeyRef;
 use winterlock_core::{U256, admin, admin_owner, keccak, leansphincs_f, phrase, safe, wots};
@@ -298,27 +298,8 @@ pub fn tree_root(cache: &[u8]) -> Result<Vec<u8>, JsError> {
 
 // --- Safe transactions ---
 
-/// A SafeTx from the app's encoding: to (20) ‖ value (32) ‖ operation (1) ‖ safeTxGas (32) ‖
-/// baseGas (32) ‖ gasPrice (32) ‖ gasToken (20) ‖ refundReceiver (20) ‖ nonce (32) ‖ data.
 fn decode_tx(b: &[u8]) -> Result<SafeTx, JsError> {
-    const HEAD: usize = 20 + 32 + 1 + 32 * 3 + 20 + 20 + 32;
-    if b.len() < HEAD {
-        return Err(JsError::new("a SafeTx encoding is at least 221 bytes"));
-    }
-    let u = |o: usize| U256::from_be_bytes(b[o..o + 32].try_into().unwrap());
-    let operation = Operation::from_u8(b[52]).ok_or_else(|| JsError::new("operation must be 0 or 1"))?;
-    Ok(SafeTx {
-        to: b[0..20].try_into().unwrap(),
-        value: u(20),
-        operation,
-        safe_tx_gas: u(53),
-        base_gas: u(85),
-        gas_price: u(117),
-        gas_token: b[149..169].try_into().unwrap(),
-        refund_receiver: b[169..189].try_into().unwrap(),
-        nonce: u(189),
-        data: b[HEAD..].to_vec(),
-    })
+    safe::decode_tx(b).map_err(js)
 }
 
 /// The SafeTx hash that owners sign, from the fields.

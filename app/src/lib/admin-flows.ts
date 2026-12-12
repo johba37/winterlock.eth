@@ -34,6 +34,7 @@ import {
   refusePaymentToOwner,
   safeTxHash,
 } from './flows'
+import { phoneSign, requireCompanion } from './companion'
 import { Refused, recordStatelessThen, recordThenSign } from './keylog'
 import { type Quote, type RelayedView, type RelayerTerms, type SafeTxJson, askQuote, chainOffer, handIn, relayedStatus, relayerTerms, relayerUrl } from './relayer'
 import { amountAttrs } from './amounts'
@@ -140,7 +141,7 @@ interface Prepared {
  * the chain in place of a device's, then the stale-log check. */
 async function adminPrepare(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address, tx: SafeTx, step: Step, expect?: Hex): Promise<Prepared> {
   const where = txDeviceOf(dev)
-  if (where !== 'browser') throw new Refused(`This owner’s transaction key is on its ${where}: this version of the extension signs only with a key in the browser.`)
+  if (where !== 'browser') requireCompanion(dev)
   const ctx = await ctxFor(env.db, chainId)
   step('Checking the Safe and this browser’s key')
   const block = await ctx.client.getBlockNumber({ cacheTime: 0 })
@@ -178,8 +179,11 @@ async function adminPrepare(env: Env, dev: AdminDeviceRecord, chainId: number, s
 
 /** Signs a prepared transaction with a one-time key of the tree, recorded first. */
 async function adminSign(env: Env, dev: AdminDeviceRecord, p: Prepared, tx: SafeTx, step: Step): Promise<{ data: Uint8Array; slot: number; signature: Hex }> {
-  step('Recording the one-time key’s use, then signing')
-  const s = await recordThenSign(env.db, env.core, dev, p.tree, encodeForCore(tx), Number(tx.nonce), p.hash)
+  const phone = txDeviceOf(dev) !== 'browser'
+  step(phone ? 'Waiting for the offline phone’s signature' : 'Recording the one-time key’s use, then signing')
+  const s = phone
+    ? await phoneSign(env, dev, p.tree, encodeForCore(tx), Number(tx.nonce), p.hash)
+    : await recordThenSign(env.db, env.core, dev, p.tree, encodeForCore(tx), Number(tx.nonce), p.hash)
   step('Your owner contract checks the signature')
   if (!(await isValidSignature(p.ctx, getAddress(dev.owner), p.hash, s.data))) throw new Error('Your owner contract refuses the signature (isValidSignature): not sending it.')
   return { ...s, signature: contractSignature(getAddress(dev.owner), s.data) }
@@ -479,6 +483,9 @@ export async function safeAccepts(ctx: Ctx, safe: Address, hash: Hex, signature:
  * was for, in the record); the Safe itself must accept it before it is given out.
  */
 export async function adminSignMessage(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address, hash: Hex, what: string, step: Step): Promise<Hex> {
+  const { seed, keptLeaves } = dev
+  if (txDeviceOf(dev) !== 'browser') throw new Refused('The offline companion does not sign site messages.')
+  if (!seed || !keptLeaves) throw new Refused('This browser has no signing key.')
   const ctx = await ctxFor(env.db, chainId)
   const name = chainById(chainId).name
   step('Checking the Safe and this browser’s key')
@@ -509,7 +516,7 @@ export async function adminSignMessage(env: Env, dev: AdminDeviceRecord, chainId
     dev,
     digest,
     { kind: 'message', chain: chainId, detail: `${getAddress(safe)} slot ${dev.slot} setting ${dev.setting} ${what} ${hash}` },
-    (records) => env.core.call<Uint8Array>('adminSignMessage', { seed: hexToBytes(dev.seed), keptLeaves: hexToBytes(dev.keptLeaves), publicKey: hexToBytes(dev.publicKey), ...at, records }),
+    (records) => env.core.call<Uint8Array>('adminSignMessage', { seed: hexToBytes(seed), keptLeaves: hexToBytes(keptLeaves), publicKey: hexToBytes(dev.publicKey), ...at, records }),
   )
   const signature = pack([{ owner: getAddress(dev.owner), data, contract: true }])
   const it = isSoloSafe(safe, getAddress(dev.owner)) ? 'Your wallet' : 'This Safe'

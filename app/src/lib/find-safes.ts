@@ -68,6 +68,9 @@ const SEARCH_DEFAULT: SearchLimits = { span: 50_000n, requests: 40 }
 export const SEARCH: Record<number, SearchLimits> = {
   // 12-second blocks: 40 × 50,000 blocks are about 280 days, where the endpoint keeps them
   11155111: SEARCH_DEFAULT,
+  // Initial mainnet ranges. The search halves these on an RPC range refusal.
+  1: SEARCH_DEFAULT,
+  10: { span: 10_000n, requests: 40 },
   // about 0.31 seconds a block (measured over a million blocks): 50,000 blocks are about 4.3 hours.
   // The official endpoint takes any range with an address and 30,000 blocks without one (AddedOwner's
   // search), so it starts there: 80 × 30,000 blocks are about 8.6 days

@@ -236,7 +236,9 @@ const write = (name, data) => {
   return { name, bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex') }
 }
 if (!existsSync(OUT)) throw new Error(`${OUT} is missing`)
-const a = write('erc7730.json', { ...source, chains, calldata, eip712, descriptors })
+const mainnets = chains.some((id) => [1, 10, 42161].includes(id))
+if (mainnets && !chains.every((id) => [1, 10, 42161].includes(id))) throw new Error('Extract testnets and production networks separately.')
+const a = write(mainnets ? 'erc7730-mainnets.json' : 'erc7730.json', { ...source, chains, calldata, eip712, descriptors })
 const b = write('selectors.json', { ...source, selectors: sorted })
 console.log(
   JSON.stringify(

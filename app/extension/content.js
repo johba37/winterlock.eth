@@ -12,9 +12,8 @@
   const OPEN = 'winterlock:open-panel'
   const TO_CONTENT = 'winterlock:to-content'
   const TO_PAGE = 'winterlock:to-page'
-  const SEPOLIA = '0xaa36a7'
   const CLOSED = { code: 4900, message: 'Winterlock isn’t open: open it with Winterlock’s button in the toolbar, then try again.' }
-  let chainId = SEPOLIA
+  let chainId = '__WINTERLOCK_CHAIN__'
   let wake = []
 
   const post = (m) => window.postMessage({ target: TO_PAGE, ...m }, location.origin)
@@ -72,7 +71,8 @@
     ;(async () => {
       const [a, c] = await Promise.all([ask('eth_accounts'), ask('eth_chainId')])
       if (a === null || c === null) return
-      post({ event: 'state', accounts: a.result ?? [], chainId: c.result ?? chainId })
+      chainId = c.result ?? chainId
+      post({ event: 'state', accounts: a.result ?? [], chainId })
     })()
   })
 })()

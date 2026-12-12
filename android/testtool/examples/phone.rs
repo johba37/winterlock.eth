@@ -25,6 +25,9 @@
 //!   ADMIN_SEED=<new words' seed> PHONE_LOG=… phone finish   the new words of the pending move typed:
 //!                                                  the log's key from here on
 //!   ADMIN_SEED=… PHONE_LOG=… phone abandon            the pending move given up
+#[path = "phone/companion.rs"]
+mod companion;
+
 use std::io::{Read, Write};
 
 use winterlock_admin::{LogKind, Logged, Verdict, log_new, log_text, logged_answer, logged_request, read_log_file, read_request};
@@ -118,6 +121,12 @@ fn main() {
         .expect("ADMIN_SEED: 32 hex characters");
     let key = admin::admin_key(&seed).expect("the admin key");
     match std::env::args().nth(1).as_deref() {
+        Some(cmd @ ("cold-setup" | "cold-sign")) => {
+            if let Err(e) = companion::run(cmd, admin::admin_key_info(&key).unwrap()) {
+                eprintln!("refused: {e}");
+                std::process::exit(3);
+            }
+        }
         Some("setup") => {
             let info = admin::admin_key_info(&key).unwrap();
             println!("{}", ur::ur::encode(&info.to_cbor(), &ur::Type::Custom(KEY_TYPE)).to_uppercase());

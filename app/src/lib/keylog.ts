@@ -16,7 +16,7 @@
 // core signs only if the budget machine, over the records read back, says sign it.
 
 import { bytesToHex, hexToBytes } from 'viem'
-import { type AdminDeviceRecord, type Hex, type StatelessRecord, type TreeRecord, type UseRecord, signaturesOf, usesOf, writeStrict } from './db'
+import { type AdminDeviceRecord, type Hex, type StatelessRecord, type TreeRecord, type UseRecord, signaturesOf, txDeviceOf, usesOf, writeStrict } from './db'
 import { assertUnlocked } from './sealed'
 
 export interface Core {
@@ -68,6 +68,7 @@ export async function recordThenSign(
   return locks.request(lockName(device), { mode: 'exclusive' }, async () => {
     // locked (lib/vault.ts): nothing is recorded or signed
     assertUnlocked(db)
+    if (txDeviceOf(device) !== 'browser' || !device.seed || !tree.salt || !tree.cache) throw new Refused('A browser key and its tree are required to sign locally.')
     // 1. pick
     const before = await usesOf(db, tree.chain, tree.safe, tree.root)
     let pick: { slot: number; already: boolean; keyIndex: number }
@@ -136,6 +137,7 @@ export async function recordStatelessThen<T>(
 ): Promise<T> {
   return locks.request(budgetLockName(device), { mode: 'exclusive' }, async () => {
     assertUnlocked(db)
+    if (txDeviceOf(device) !== 'browser') throw new Refused('Offline keys cannot sign in this browser.')
     const before = encodeDigests(await signaturesOf(db, device.publicKey))
     let step: number
     try {

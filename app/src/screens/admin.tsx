@@ -165,17 +165,17 @@ export function AdminHome(props: { back?: string }) {
       <Panel title="Your owner">
         <OwnerAddress address={dev.owner} />
         <p class="small" data-testid="owner-device" data-slot={dev.slot} data-setting={dev.setting} data-admin={dev.adminDevice} data-kept={answered}>
-          {TEXTS.thisBrowser} {TEXTS.adminKey[dev.adminDevice]}
+          {dev.txDevice === 'phone' ? 'Companion only. Your offline phone holds both keys and signs each transaction. This browser holds no signing key.' : <>{TEXTS.thisBrowser} {TEXTS.adminKey[dev.adminDevice]}</>}
         </p>
         <details data-testid="owner-device-details">
           <summary class="small muted">{TEXTS.details}</summary>
           <div class="fold">
             <p class="muted small">
-              {TEXTS.slot(dev.slot, dev.setting)} {TEXTS.kept(answered)}
+              {dev.txDevice === 'phone' ? `The phone’s transaction key is in slot ${dev.slot}.` : TEXTS.slot(dev.slot, dev.setting)} {TEXTS.kept(answered)}
             </p>
           </div>
         </details>
-        {dev.adminDevice !== 'browser' && (
+        {dev.adminDevice !== 'browser' && dev.txDevice !== 'phone' && (
           <p class="small">
             <a href="#/admin-key/move" data-testid="go-move-admin">
               Move your admin key to new words

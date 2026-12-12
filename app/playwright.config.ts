@@ -16,14 +16,13 @@ process.env.E2E_FORK_URL ||= 'state'
 export default defineConfig({
   testDir: 'e2e',
   timeout: 15 * 60_000,
-  // Spec files run side by side, each in one worker: its tests share its chain and relayer. Each
-  // spec starts its own anvil and relayer on free ports and keeps its files apart; --workers=1 runs
-  // them one at a time.
+  // Most spec files share a chain and relayer within one worker. During regression runs,
+  // admin-move and admin-ops split into independent groups with their own chain and relayer.
   workers: 4,
   fullyParallel: false,
   projects: [
     // the extension's test runs its own browser: playwright.extension.config.ts
-    { name: 'local', testIgnore: [/extension(-dapp|-walletconnect|-firefox)?\.spec\.ts$/, /-live\.spec\.ts$/] },
+    { name: 'local', testIgnore: [/(?:^|[\\/])extension(?:-[\w-]+)?\.spec\.ts$/, /-live\.spec\.ts$/] },
     // the live runs on Sepolia, one at a time: they pay from one funding key and share E2E_DIR
     { name: 'live', testMatch: /-live\.spec\.ts$/, workers: 1 },
   ],
@@ -44,7 +43,7 @@ export default defineConfig({
     // only the relayer it names in Settings, never one running on this machine; RELAYER_URL names one
     env: { RELAYER_URL: process.env.RELAYER_URL ?? 'http://127.0.0.1:9' },
     url: `http://localhost:${port}`,
-    reuseExistingServer: true,
+    reuseExistingServer: !process.env.CI && !process.env.WINTERLOCK_REGRESSION,
     timeout: 180_000,
   },
 })

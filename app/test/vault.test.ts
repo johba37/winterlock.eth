@@ -35,7 +35,7 @@ import { deviceWithTree, directCore, freshDb, hexBytes, rand, randAddress, wasm 
 const PW = 'a test password'
 const hex = (n: number) => toHex(rand(n))
 
-function device(over: Partial<AdminDeviceRecord> = {}): AdminDeviceRecord {
+function device(over: Partial<AdminDeviceRecord> = {}): AdminDeviceRecord & { seed: ReturnType<typeof hex> } {
   return {
     id: 'this',
     kind: 'admin',

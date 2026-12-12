@@ -39,6 +39,9 @@ const snap = async (p: Page, name: string) => {
 }
 
 test.describe('AdminOwner: the admin key moved to the board', () => {
+  // Each test creates its own wallets. Playwright starts a separate chain and relayer per worker.
+  if (process.env.WINTERLOCK_REGRESSION) test.describe.configure({ mode: 'parallel' })
+
   const chain = new LocalChain()
   const relayer = new TestRelayer()
 

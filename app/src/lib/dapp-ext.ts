@@ -4,11 +4,11 @@
 // side panel answers them here: it holds this browser's keys, and the member approves there what a
 // site asks for (screens/dapp-ask.tsx).
 //
-//   eth_chainId, net_version      Sepolia: the only chain while the owner contract is unaudited
+//   eth_chainId, net_version      the site’s chain, or this build’s default
 //   eth_accounts                  the site's Safe once it is connected, none before
 //   eth_requestAccounts           the site's Safe; a site not connected yet asks the member once,
 //                                 who picks one of their Safes on the chain
-//   wallet_switchEthereumChain    Sepolia only (4902 for any other chain; for an L2 the app knows,
+//   wallet_switchEthereumChain    asks to connect a Safe on the new chain (4902 if unavailable,
 //                                 with why, which the side panel shows too: lib/site-chains.ts)
 //   eth_sendTransaction           a SafeTx the member reviews in the panel. A 1-of-1 Safe's is
 //                                 signed and handed to the relayer, and the answer is the relayer's
@@ -61,7 +61,7 @@ import type { Env } from './flows'
 import { Refused } from './keylog'
 import { type MessageCheck, messageCheck } from './message-guards'
 import { rpcUrlFor } from './chain'
-import { safeUrl } from './chains'
+import { chainEnabled, enabledChains, safeUrl } from './chains'
 import type { TypedData } from './erc7730'
 import type { Call } from './safe'
 import type { RelayedView } from './relayer'
@@ -73,8 +73,8 @@ import { siteL2Refusal } from './site-chains'
 export const DAPP = 'winterlock:dapp'
 /** The panel's word to the content scripts: the sites, accounts or chain changed, or the panel opened. */
 export const CHANGED = 'winterlock:dapp-changed'
-/** The one chain dapps get while the owner contract is unaudited. */
-export const DAPP_CHAIN = 11155111
+/** The initial chain for a site, also packaged into extension/content.js. */
+export const DAPP_CHAIN = enabledChains()[0].id
 
 const NOT_SET_UP = 'Winterlock isn’t set up in this browser yet: set it up in its side panel.'
 const READS = new Set([...READ_METHODS.filter((m) => !['eth_accounts', 'eth_requestAccounts', 'eth_chainId', 'net_version'].includes(m)), 'eth_feeHistory', 'eth_maxPriorityFeePerGas'])
@@ -91,12 +91,13 @@ export interface Site {
 }
 
 export async function sites(db: IDBDatabase): Promise<Site[]> {
-  return (await setting<Site[] | null>(db, 'dappSites')) ?? []
+  return ((await setting<Site[] | null>(db, 'dappSites')) ?? []).filter((s) => chainEnabled(s.chain))
 }
 
 /** Connects a site to another of the member's Safes: its pages are told, and see that Safe's
  * address from now on (accountsChanged). */
 export async function moveSite(db: IDBDatabase, origin: string, chain: number, safe: Address): Promise<void> {
+  if (!chainEnabled(chain)) throw new Error('This network is disabled.')
   const list = await sites(db)
   if (!list.some((s) => s.origin === origin)) throw new Error(`${origin} isn’t connected.`)
   await putSetting(
@@ -209,7 +210,7 @@ export function typedMessage(ps: unknown[], safe: Address, chain: number): { has
 // --- what the member approves ---
 
 export type Want =
-  | { kind: 'connect' }
+  | { kind: 'connect'; chain?: number }
   | { kind: 'tx'; call: Call }
   /** wallet_sendCalls: calls asked for together, which go in the Safe's batch (lib/batch.ts) */
   | { kind: 'calls'; calls: Call[]; id?: string }
@@ -481,18 +482,27 @@ export async function begin(a: Ask): Promise<void> {
   await a.via?.begin?.()
 }
 
-/** The member connects the site to `safe`: every request of that site to connect gets it. A dapp
+export function connectionChain(a: Ask): number {
+  if (a.want.kind !== 'connect') throw new Error('That isn’t a request to connect.')
+  const chain = a.want.chain ?? DAPP_CHAIN
+  if (!chainEnabled(chain)) throw new Error('This network is disabled.')
+  return chain
+}
+
+/** The member connects the site to `safe` on the requested network only. A dapp
  * through WalletConnect gets its session. */
 export async function connectSite(db: IDBDatabase, a: Ask, safe: Address): Promise<void> {
+  const chain = connectionChain(a)
   if (a.via) {
     if (!a.via.approve) throw new Error('That isn’t a request to connect.')
     await a.via.approve(getAddress(safe))
     a.done([getAddress(safe)])
     return
   }
-  const site: Site = { origin: a.origin, chain: DAPP_CHAIN, safe: getAddress(safe), at: Date.now() }
+  const site: Site = { origin: a.origin, chain, safe: getAddress(safe), at: Date.now() }
   await putSetting(db, 'dappSites', [...(await sites(db)).filter((s) => s.origin !== a.origin), site])
-  for (const x of queue.filter((x) => x.origin === a.origin && !x.via && x.want.kind === 'connect')) x.done([site.safe])
+  for (const x of queue.filter((x) => x.origin === a.origin && !x.via && x.want.kind === 'connect' && connectionChain(x) === chain)) x.done([site.safe])
+  dropAsks((x) => x.origin === a.origin && !x.via && x.site !== null && x.site.chain !== chain, 'The site changed networks.')
   broadcast()
 }
 
@@ -546,7 +556,7 @@ const asList = (params: unknown): unknown[] => (Array.isArray(params) ? params :
 
 /** wallet_switchEthereumChain and wallet_addEthereumChain of `origin`: to `chain`, or 4902; to an L2
  * the app knows, 4902 with why, noted for the side panel. */
-function switchChain(origin: string, ps: unknown[], chain: number): null {
+function switchChain(origin: string, ps: unknown[], chain: number, canSwitch = false): number | null {
   const p = ps[0] as { chainId?: unknown } | undefined
   let want: bigint | null = null
   try {
@@ -555,9 +565,12 @@ function switchChain(origin: string, ps: unknown[], chain: number): null {
     /* below */
   }
   if (want === BigInt(chain)) return null
+  if (canSwitch && want !== null && chainEnabled(Number(want))) return Number(want)
   const l2 = want === null ? null : siteL2Refusal(origin, want)
   if (l2) throw l2
-  throw new RpcFail(CODE.unknownChain, `Winterlock serves Sepolia (${DAPP_CHAIN}) only while its owner contract is unaudited`)
+  const networks = enabledChains()
+  const reason = networks.length === 1 && DAPP_CHAIN === 11155111 ? 'Winterlock serves Sepolia (11155111) only while its owner contract is unaudited' : `This connection is on chain ${chain}. Available networks include ${networks.map((c) => c.name).join(', ')}.`
+  throw new RpcFail(CODE.unknownChain, reason)
 }
 
 /** The answer to one request of `origin`'s page in tab `tabId`, or RpcFail. */
@@ -573,7 +586,11 @@ export async function answer(env: Env, dev: AdminDeviceRecord | null, origin: st
     if (site) return [site.safe]
     return enqueue({ origin, tabId }, null, { kind: 'connect' })
   }
-  if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') return switchChain(origin, ps, chain)
+  if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') {
+    const target = switchChain(origin, ps, chain, !!site && method === 'wallet_switchEthereumChain')
+    if (target !== null) await enqueue({ origin, tabId }, null, { kind: 'connect', chain: target })
+    return null
+  }
   if (READS.has(method)) return rpc(env.db, chain, method, ps)
   if (!dev) throw new RpcFail(4100, NOT_SET_UP)
   if (!site) throw new RpcFail(4100, `${origin} isn’t connected: ask for accounts first (eth_requestAccounts)`)
@@ -584,6 +601,7 @@ export async function answer(env: Env, dev: AdminDeviceRecord | null, origin: st
  * session's dapp. What needs the member waits in the queue. */
 export async function answerSite(env: Env, from: From, site: Site, method: string, params: unknown): Promise<unknown> {
   const ps = asList(params)
+  if (!chainEnabled(site.chain)) throw new RpcFail(CODE.unknownChain, 'This network is disabled.')
   if (method === 'eth_chainId') return toHex(site.chain)
   if (method === 'net_version') return String(site.chain)
   if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [site.safe]

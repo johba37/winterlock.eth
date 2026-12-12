@@ -37,6 +37,9 @@ const FORK = process.env.E2E_FORK_URL
 const SEPOLIA = 11155111
 
 test.describe('AdminOwner: two browsers, one admin key', () => {
+  // Each test creates its own wallets. Playwright starts a separate chain and relayer per worker.
+  if (process.env.WINTERLOCK_REGRESSION) test.describe.configure({ mode: 'parallel' })
+
   const chain = new LocalChain()
   const relayer = new TestRelayer()
 

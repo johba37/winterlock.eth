@@ -1,9 +1,7 @@
 # Runs the test suites on a push to any branch, on pull requests, and by hand from the Actions tab: that every file
 # and name docs/claims.md cites exists (docs/check-claims.py), the contracts, the Rust core and the board's logic, the
-# app, the exposure check, and the Python reference; and the app's browser specs, the smoke tier (app/e2e/ci.ts; on
-# main, e2e.yml runs them instead). Tests that need a network or keys skip themselves. The relayer is in its own
-# repository (private for now), with its own workflow; this workflow has no access to it, so the browser specs that
-# need its build skip here, and the job's summary names them.
+# app, the exposure check, the Python reference and the browser tests that need no private relayer.
+# This last check is partial. On pushes to main, e2e.yml runs trusted browser checks instead.
 # Not here: the Android app (Gradle and the NDK; android/README.md) and the core's no_std build for the ESP32
 # (Espressif's toolchain; core/check.sh). The proofs have their own workflow, check-proofs.yml; the browser specs'
 # full tier and their runs with the relayer, e2e.yml.
@@ -215,6 +213,10 @@ jobs:
         run: |
           python -m venv signer/.venv
           signer/.venv/bin/pip install -r signer/requirements.txt
+      - name: Build and test the offline phone before the app tests
+        run: |
+          cargo build --locked --release -p winterlock-admin-tool --example phone
+          cargo test --locked --release -p winterlock-admin-tool --lib --example phone companion
       - name: The app
         working-directory: app
         run: |
@@ -223,9 +225,9 @@ jobs:
           npm run typecheck
           npm test
 
-  # The browser specs' smoke tier (issue #59), without the relayer: see app/e2e/ci.ts for the list. On a push to main
-  # e2e.yml runs them, with the relayer's build when it has the key for it.
+  # Public code has no access to the private relayer or its build.
   e2e-smoke:
+    name: Browser checks (partial, no relayer)
     needs: changes
     if: needs.changes.outputs.app == 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
@@ -235,15 +237,15 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/e2e-setup
-      - name: The smoke tier
+      - name: Public subset of browser smoke tests
         working-directory: app
-        run: node e2e/ci.ts smoke
+        run: node e2e/ci.ts public
       - name: Keep the HTML report of a failed run
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report-smoke
-          path: app/playwright-report/
+          name: playwright-report-public
+          path: app/playwright-report/public/
           retention-days: 7
 
   exposure:

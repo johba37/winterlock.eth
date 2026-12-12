@@ -6,6 +6,8 @@
 //! The functions work on plain Rust types (and are tested natively); the `#[wasm_bindgen]`
 //! wrappers only turn their errors into JavaScript ones.
 
+pub mod companion;
+
 use std::fmt::Write as _;
 
 use wasm_bindgen::prelude::*;
@@ -123,9 +125,13 @@ pub struct Collector {
 impl Collector {
     /// Takes one code's text; JSON progress: {"have": parts resolved, "of": parts, "done"}.
     pub fn take(&mut self, text: &str) -> R<String> {
+        self.take_as(text, SIGNATURE_TYPE)
+    }
+
+    fn take_as(&mut self, text: &str, kind: &str) -> R<String> {
         let t = text.trim().to_ascii_lowercase();
-        if !t.starts_with(&format!("ur:{SIGNATURE_TYPE}/")) {
-            return Err(format!("not a {SIGNATURE_TYPE}"));
+        if !t.starts_with(&format!("ur:{kind}/")) {
+            return Err(format!("not a {kind}"));
         }
         if self.whole.is_none() {
             match ur::ur::decode(&t).map_err(|e| format!("damaged: {e}"))? {

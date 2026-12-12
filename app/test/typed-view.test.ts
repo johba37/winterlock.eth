@@ -27,7 +27,8 @@ describe('the typed data’s fields, named', () => {
       value: { kind: 'address', address: PERMIT2, name: 'Permit2' },
     })
     // a chain the app doesn't know stays a number
-    expect(domainRows({ chainId: 1 }, SAFE)).toEqual([{ label: 'chainId', depth: 1, value: { kind: 'number', raw: '1' } }])
+    expect(domainRows({ chainId: 1 }, SAFE)).toEqual([{ label: 'chainId', depth: 1, value: { kind: 'chain', name: 'Ethereum', raw: '1' } }])
+    expect(domainRows({ chainId: 999999 }, SAFE)).toEqual([{ label: 'chainId', depth: 1, value: { kind: 'number', raw: '999999' } }])
   })
 
   it('an EIP-2612 permit: your wallet, unlimited, and the deadline as a date', () => {

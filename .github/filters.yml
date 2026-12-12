@@ -39,10 +39,13 @@ app:
   - 'android/testtool/**'
   - 'signer/**'
   - 'contracts/setup.sh'
+  - 'contracts/production.json'
   - 'contracts/lib/**'
   - '.gitmodules'
   - 'exposure/test/vectors/**'
   - 'formal/owner-evm/AdminOwner.runtime.hex'
+  - 'formal/lsf/LeanSphincsFVerifier.runtime.hex'
+  - 'formal/wots/test/WotsVerifierD6.runtime.hex'
 exposure:
   - *ci
   - 'exposure/**'

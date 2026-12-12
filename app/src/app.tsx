@@ -10,6 +10,7 @@ import { type AdminDeviceRecord, type Earlier, getAdminDevice, getEarlier, openD
 import { activeProfile } from './lib/profiles'
 import type { Env } from './lib/flows'
 import { BoardDock } from './screens/board'
+import { Companion } from './screens/companion'
 import { EarlierSetup, Install, Welcome } from './screens/onboarding'
 import { Settings } from './screens/settings'
 import { AskBar, ConnectedSites, DappAskScreen } from './screens/dapp-ask'
@@ -195,6 +196,7 @@ export function App() {
       >
         <div class={dock ? 'with-dock' : ''}>
           <VaultGate path={path}>
+            {__COMPANION_PHONE__ && adminDevice?.txDevice === "phone" && <Companion key={path} db={env.db} />}
             {adminDevice && <BatchBar />}
             {earlierOwner && (path === '/' || path === '/owner') && <EarlierOwnerNotice />}
             {/* a site's request over the screen the member left for it (keptUnder), first in the page */}
@@ -233,7 +235,10 @@ function page(path: string, adminDevice: AdminDeviceRecord | null, earlierOwner 
     if (p[0] === 'dapp') return <DappAskScreen />
     if (p[0] === 'safe' && p[1] && p[2]) return safePage(p)
     if (p[0] === 'slot' && p[1]) return <EmptySlot key={p[1]} slot={Number(p[1])} chosen={p[2] as `0x${string}` | undefined} />
-    if (p[0] === 'admin-key' && p[1] === 'move') return <MoveAdminKey />
+    if (p[0] === 'admin-key' && p[1] === 'move') {
+      if (adminDevice.txDevice === 'phone') return <Screen title="Companion only" back="/owner"><p>Moving the admin key is unavailable with this test phone.</p></Screen>
+      return <MoveAdminKey />
+    }
     if (p[0] === 'owner') return <AdminHome back="/" />
     // paired again after a forgotten password's delete, with the same owner: the old key's slot
     if (p[0] === 'again-done' && Number(p[1]) > 0) return <AgainDone slot={Number(p[1])} />

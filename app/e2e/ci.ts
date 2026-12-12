@@ -1,54 +1,46 @@
-// The browser specs in CI (.github/workflows/tests.yml and e2e.yml; issue #59), in one of two tiers:
-//   smoke  the main paths and the quick specs, on every push and pull request that changes the app;
-//   full   every spec of the `local` project, nightly and by hand.
-// The `live` project (Sepolia, keys) and the extension's specs (their own build) are not run here;
-// store-shots.spec.ts records the store's screenshots and is no test. Specs that need what the run
-// lacks skip, as they do locally: without the relayer's build (RELAYER_BUILD, from the private
-// relayer repository) most of them do. A run says which skipped and why, in the job's summary
-// (GITHUB_STEP_SUMMARY) and as a notice, so a green run without the relayer doesn't read as "the
-// main paths passed".
+// Browser regression gates. Public branches and PRs run an explicit subset without the private
+// relayer. Trusted runs require the relayer and run all the requested tests without skips.
+// The extension tier excludes live WalletConnect. Live Sepolia and store screenshots are separate.
 //
-// usage, in app/: node e2e/ci.ts smoke|full [more playwright arguments]
-// Writes the HTML report to playwright-report/ and Playwright's JSON report to
-// test-results/ci-report.json.
+// In app/: node e2e/ci.ts public|smoke|full|extension [--workers=N]
+// For all offline browser checks together, see scripts/regression.sh.
 
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const app = join(here, '..')
 
-// The issue's list, then the quick ones, among them every spec that runs without the relayer.
+const PUBLIC = ['lock', 'services', 'earlier-setup', 'message-guards', 'admin-board', 'admin-setup']
 const SMOKE = [
-  'lock',
+  ...PUBLIC,
+  'companion',
   'admin-solo',
   'admin-queues',
   'replace-cancel',
   'recipient-checks',
   'approval-guards',
   'admin-find-safes',
-  'services',
-  'earlier-setup',
-  'message-guards',
-  'admin-board',
-  'admin-setup',
   'readable-calls',
   'admin-checked-queue',
   'admin-switcher',
   'queue-trust',
 ]
-const NOT_IN_CI = ['store-shots']
+type Tier = 'public' | 'smoke' | 'full' | 'extension'
 
-/** The spec files of a tier, as paths from app/; `ignore`: the `local` project's testIgnore. */
-export function specs(tier: string, ignore: RegExp[]): string[] {
+/** Use the Playwright configs for discovery. Non-extension files may be added without editing CI. */
+export function specs(tier: Tier, ignore: RegExp[], extension: RegExp): string[] {
   const all = readdirSync(here)
-    .filter((f) => f.endsWith('.spec.ts') && !ignore.some((r) => r.test(f)))
+    .filter((f) => f.endsWith('.spec.ts') && !f.endsWith('-live.spec.ts'))
+    .filter((f) => f !== 'store-shots.spec.ts' && f !== 'extension-walletconnect.spec.ts')
+    .filter((f) => (tier === 'extension' ? extension.test(f) : !ignore.some((r) => r.test(f))))
     .map((f) => f.slice(0, -'.spec.ts'.length))
-    .filter((f) => !NOT_IN_CI.includes(f))
-  const names = tier === 'smoke' ? SMOKE : all
-  for (const n of names) if (!all.includes(n)) throw new Error(`no spec e2e/${n}.spec.ts`)
+  const names = tier === 'public' ? PUBLIC : tier === 'smoke' ? SMOKE : all
+  if (!names.length) throw new Error(`No specs for ${tier}`)
+  for (const n of names) if (!all.includes(n)) throw new Error(`No spec e2e/${n}.spec.ts in ${tier}`)
   return names.map((n) => `e2e/${n}.spec.ts`)
 }
 
@@ -97,68 +89,88 @@ export function results(report: { suites?: JsonSuite[] }): Map<string, FileResul
   return out
 }
 
-/** The summary's Markdown and the notice's one line. */
-export function summary(tier: string, files: string[], res: Map<string, FileResult>, haveRelayer: boolean): { markdown: string; notice?: string } {
-  const name = (f: string) => basename(f, '.spec.ts')
-  const ran = files.filter((f) => {
-    const r = res.get(basename(f))
-    return r && r.passed + r.flaky + r.failed > 0
-  })
-  const skippedWhole = files.filter((f) => !ran.includes(f))
-  // a spec skipped whole whose reasons name the relayer's build, on a run without it
-  const noRelayer = haveRelayer ? [] : skippedWhole.filter((f) => [...(res.get(basename(f))?.reasons ?? [])].some((x) => /relayer/i.test(x)))
-  const lines: string[] = [`### Browser specs, ${tier} tier`, '']
-  if (!haveRelayer) {
+/** A skipped test can hide behind passing tests in the same file. Check both cases and files. */
+export function summary(tier: Tier, files: string[], res: Map<string, FileResult>) {
+  const lines = [`### Browser specs, ${tier}`, '']
+  if (tier === 'public') {
     lines.push(
-      `**This run had no relayer build** (its repository is private: only e2e.yml builds it, with the \`RELAYER_REPO_KEY\` secret): ` +
-        `${noRelayer.length} of ${files.length} spec files skipped for lack of it, ` +
-        `the main paths among them. A green run checks only the ${ran.length} that ran: ${ran.map(name).join(', ') || 'none'}.`,
+      `**Partial check.** ${PUBLIC.length} of ${SMOKE.length} smoke files. No private relayer or packaged extension tests.`,
       '',
-      `Skipped for lack of the relayer (${noRelayer.length}): ${noRelayer.map(name).join(', ') || 'none'}.`,
+      `Requires trusted smoke coverage: ${SMOKE.filter((name) => !PUBLIC.includes(name)).join(', ')}.`,
       '',
     )
-  } else {
-    lines.push(`With the relayer's build. ${ran.length} of ${files.length} spec files ran.`, '')
   }
+  if (tier === 'extension') lines.push('Chromium and Firefox on the local chain. Live WalletConnect runs separately.', '')
   lines.push('| Spec file | Passed | Flaky | Failed | Skipped | Why skipped |', '|---|---:|---:|---:|---:|---|')
+  const incomplete: string[] = []
   for (const f of files) {
+    const name = basename(f, '.spec.ts')
     const r = res.get(basename(f))
+    if (!r || !r.passed || r.failed || r.skipped || r.flaky) incomplete.push(name)
     if (!r) {
-      lines.push(`| ${name(f)} | | | | | not run |`)
+      lines.push(`| ${name} | | | | | not run |`)
       continue
     }
-    lines.push(`| ${name(f)} | ${r.passed} | ${r.flaky} | ${r.failed} | ${r.skipped} | ${[...r.reasons].join('; ')} |`)
+    lines.push(`| ${name} | ${r.passed} | ${r.flaky} | ${r.failed} | ${r.skipped} | ${[...r.reasons].join('; ')} |`)
   }
-  const notice = haveRelayer
-    ? undefined
-    : `No relayer build on this run: ${noRelayer.length} of ${files.length} spec files skipped for lack of it (${noRelayer.map(name).join(', ')}); only ${ran.map(name).join(', ') || 'none'} ran.`
-  return { markdown: lines.join('\n') + '\n', notice }
+  return { markdown: lines.join('\n') + '\n', incomplete }
+}
+
+function requireFile(path: string | undefined, what: string) {
+  if (!path || !statSync(path, { throwIfNoEntry: false })?.isFile()) throw new Error(`Missing ${what}`)
+}
+
+export function preflight(tier: Tier, env: NodeJS.ProcessEnv) {
+  if (tier !== 'public') requireFile(env.RELAYER_BUILD, 'RELAYER_BUILD. Set it to the private relayer’s dist/relayer.js.')
+  requireFile(env.ANVIL ?? join(homedir(), '.foundry/bin/anvil'), 'anvil. Install Foundry or set ANVIL.')
+  if (tier === 'extension') {
+    for (const key of ['EXTENSION_DIR', 'FIREFOX_EXTENSION_DIR']) {
+      const dir = env[key]
+      requireFile(dir && join(dir, 'manifest.json'), `${key}/manifest.json`)
+    }
+  } else {
+    requireFile(join(app, '../target/release/examples/phone'), 'phone example. Run cargo build --release -p winterlock-admin-tool --example phone.')
+  }
 }
 
 async function main() {
-  const [tier, ...rest] = process.argv.slice(2)
-  if (tier !== 'smoke' && tier !== 'full') throw new Error('usage: node e2e/ci.ts smoke|full [playwright arguments]')
-  // the files the `local` project leaves out (the extension's and the live runs) aren't counted
-  const config = (await import(pathToFileURL(join(app, 'playwright.config.ts')).href)).default
-  const ignore = config.projects.find((p: { name: string }) => p.name === 'local')?.testIgnore ?? []
-  const files = specs(tier, [ignore].flat())
-  const json = join(app, 'test-results', 'ci-report.json')
-  const run = spawnSync('npx', ['--no-install', 'playwright', 'test', '--project=local', '--reporter=list,html,json', ...rest, ...files], {
-    cwd: app,
-    stdio: 'inherit',
-    env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_FILE: json, PLAYWRIGHT_HTML_OPEN: 'never' },
-  })
-  // where relayer.ts looks for the build
-  const haveRelayer = existsSync(process.env.RELAYER_BUILD || join(app, '..', '..', 'relayer', 'dist', 'relayer.js'))
-  if (existsSync(json)) {
-    const { markdown, notice } = summary(tier, files, results(JSON.parse(readFileSync(json, 'utf8'))), haveRelayer)
-    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown)
-    else console.log(markdown)
-    if (notice) console.log(`::notice title=Browser specs without the relayer::${notice}`)
-  } else {
-    console.log('::warning::no JSON report from Playwright')
+  const [tier, ...args] = process.argv.slice(2)
+  if (!['public', 'smoke', 'full', 'extension'].includes(tier) || args.some((a) => !/^--workers=[1-9]\d*$/.test(a))) {
+    throw new Error('usage: node e2e/ci.ts public|smoke|full|extension [--workers=N]')
   }
-  process.exit(run.status ?? 1)
+  const mode = tier as Tier
+  preflight(mode, process.env)
+  const config = (await import(pathToFileURL(join(app, 'playwright.config.ts')).href)).default
+  const packages = (await import(pathToFileURL(join(app, 'playwright.extension.config.ts')).href)).default
+  const ignore = config.projects.find((p: { name: string }) => p.name === 'local').testIgnore
+  const files = specs(mode, [ignore].flat(), packages.testMatch)
+  const selector = mode === 'extension' ? ['--config=playwright.extension.config.ts'] : ['--project=local']
+  const json = join(app, 'test-results', `ci-${tier}.json`)
+  rmSync(json, { force: true })
+  const run = spawnSync(
+    process.execPath,
+    [join(app, 'node_modules/@playwright/test/cli.js'), 'test', ...selector, '--forbid-only', '--reporter=list,html,json', `--output=test-results/${tier}`, ...args, ...files],
+    {
+      cwd: app,
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        WINTERLOCK_REGRESSION: '1',
+        E2E_FORK_URL: 'state',
+        PLAYWRIGHT_JSON_OUTPUT_FILE: json,
+        PLAYWRIGHT_HTML_OUTPUT_DIR: join(app, 'playwright-report', tier),
+        PLAYWRIGHT_HTML_OPEN: 'never',
+      },
+    },
+  )
+  if (run.error) throw run.error
+  if (!existsSync(json)) throw new Error('No JSON report from Playwright')
+  const report = JSON.parse(readFileSync(json, 'utf8'))
+  const { markdown, incomplete } = summary(mode, files, results(report))
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown)
+  else console.log(markdown)
+  if (incomplete.length) console.error(`::error::Missing, skipped, flaky or failed tests in ${incomplete.join(', ')}`)
+  process.exitCode = run.status === 0 && !incomplete.length && !report.errors?.length ? 0 : 1
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await main()

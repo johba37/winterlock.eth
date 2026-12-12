@@ -3,7 +3,7 @@
 // No log scans: free RPC tiers limit them (10 blocks on Alchemy's, 2.5 s on Arbitrum).
 
 import { type Address, type PublicClient, bytesToHex, createPublicClient, custom, getAddress, http, parseAbi, toHex } from 'viem'
-import { type ChainConfig, chainById, safeUrl } from './chains'
+import { type ChainConfig, chainById, chainOn, safeUrl } from './chains'
 import { type Hex, setting } from './db'
 import type { Core } from './keylog'
 import { TEXTS as RPC_TEXTS, rpcReason } from './rpc-errors'
@@ -94,6 +94,8 @@ export function monotonicClient(rpcUrl: string, retryMs = 1_000, tries = 8): Pub
 
 /** A client for the chain at the member's RPC, checked to be that chain. */
 export async function ctxFor(db: IDBDatabase, chainId: number): Promise<Ctx> {
+  const chain = chainById(chainId)
+  if (!chainOn(chain)) throw new Error(`${chain.name} is disabled in this build.`)
   const rpcUrl = await rpcUrlFor(db, chainId)
   const id = `${chainId} ${rpcUrl}`
   const have = contexts.get(id)
@@ -104,7 +106,7 @@ export async function ctxFor(db: IDBDatabase, chainId: number): Promise<Ctx> {
     throw new Error(RPC_TEXTS.refused(rpcReason(e), safeUrl(rpcUrl)))
   })
   if (got !== chainId) throw new Error(`The RPC at ${safeUrl(rpcUrl)} is chain ${got}, not ${chainById(chainId).name}: change it in Settings.`)
-  const ctx = { chain: chainById(chainId), rpcUrl, client }
+  const ctx = { chain, rpcUrl, client }
   contexts.set(id, ctx)
   return ctx
 }

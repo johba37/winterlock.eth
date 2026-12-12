@@ -1,16 +1,16 @@
 // A site that asks for an L2 (wallet_switchEthereumChain, wallet_addEthereumChain, or EIP-5792's
-// wallet_sendCalls with its chainId): sites connect on Sepolia only this round, so it is refused
+// wallet_sendCalls with its chainId): when the request cannot be honored, it is refused
 // with why, and the side panel says so too (screens/batch.tsx's bar), as lib/quiet.ts's
 // bar says a site is quieted. Kept in the panel's memory only.
 
-import { type ChainConfig, chainById, chainOn } from './chains'
+import { type ChainConfig, chainById, chainOn, enabledChains } from './chains'
 import { CODE, RpcFail } from './dapp'
 
 /** Why a site doesn't get an L2: to the site, and in the side panel. */
 export const siteL2Why = (c: ChainConfig) =>
   chainOn(c)
-    ? `Winterlock connects sites on Sepolia only: connecting them on ${c.name} isn’t built yet. Your wallet and Safes there work from Winterlock’s own screens.`
-    : `Winterlock connects sites on Sepolia only: it doesn’t serve ${c.name} yet.`
+    ? `This connection is on another network. Connect a Safe on ${c.name} first.`
+    : `Winterlock connects sites on ${enabledChains().map((n) => n.name).join(', ')} only: it doesn’t serve ${c.name} yet.`
 
 /** `origin` asked for an L2 this app knows: refused with why, and noted for the side panel. Null
  * for any other chain, which the caller refuses as before. */

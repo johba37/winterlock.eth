@@ -2,7 +2,7 @@
 
 The signer without a terminal: a browser app, and a Chromium extension, for members of a Safe whose owner is an AdminOwner (`contracts/src/safe/AdminOwner.sol`). An admin key of 12 words manages the owner: it puts device keys into the owner's three slots and takes them out again. This browser holds one device key, with one-time keys for transactions. The app runs on desktop browsers and on phones, and signs with the Rust core (`core/`) compiled to WebAssembly. Design: [docs/notes/signer-app.md](../docs/notes/signer-app.md). First build: decisions.md, "2026-11-07: the signer app, first build".
 
-**Research prototype, Sepolia only.** The contracts are not audited.
+**Research prototype, Sepolia by default.** The contracts are not audited.
 
 ## What it does
 
@@ -10,7 +10,7 @@ The signer without a terminal: a browser app, and a Chromium extension, for memb
 - **Join a Safe:** shows the owner address and the steps for the Safe's owners in Safe's app; once the owner is among the Safe's owners, the relayer sets the owner up on that chain and enrols this browser's key tree for the Safe (height 10: 1,024 one-time keys, two per nonce, for 512 transactions), in one transaction.
 - **The Winterlock Wallet:** each owner's own 1-of-1 Safe, at an address known before it exists (`src/lib/solo.ts`). It can be funded there first; the first transfer has the relayer create it.
 - **Transactions:** the Safe's queue from Safe's Transaction Service, decoded (ETH, ERC-20 transfers, anything else marked raw); confirm; propose an ETH or ERC-20 transfer; reject a pending one (a cancel at its nonce, 0 ETH from the Safe to itself, as Safe's app makes it; confirmed instead if it exists already), signed with the nonce's other one-time key. Once confirmed, the relayer sends it, and the Safe pays it back through Safe's refund fields, at a price quoted before anyone signs. ETH or tokens to a Winterlock owner contract are refused before anything is signed: it can't receive ETH or move tokens.
-- **Dapps in the extension:** a site finds Winterlock in its list of wallets (EIP-6963) and asks the side panel. The member connects it to one of their Safes once; each transaction it asks for is reviewed and sent through the relayer, and its `personal_sign` and `eth_signTypedData_v4` messages are signed for a 1-of-1 Safe and checked with the Safe (EIP-1271) first. Sepolia only. See extension/README.md, "Dapps".
+- **Dapps in the extension:** a site finds Winterlock in its list of wallets (EIP-6963) and asks the side panel. The member connects it to one of their Safes once; each transaction it asks for is reviewed and sent through the relayer, and its `personal_sign` and `eth_signTypedData_v4` messages are signed for a 1-of-1 Safe and checked with the Safe (EIP-1271) first. Changing networks requires a new approval. See extension/README.md, "Dapps".
 - **Settings:** the RPC URL per chain, the relayer, and whether this browser's storage is persistent.
 
 **Keys follow [ERC-8499](https://eips.ethereum.org/EIPS/eip-8499)** (Hash-Based Key Derivation from BIP-39, a draft): the admin key comes from its 12 words, a device's key and key trees from its own random root (decisions.md, D15).
@@ -78,7 +78,59 @@ EXTENSION_DIR=... E2E_FORK_URL=https://sepolia.gateway.tenderly.co WINTERLOCK_EN
 
 **Sepolia, without the network** (#57): the specs that need Sepolia start anvil from a saved state (`e2e/sepolia-state.ts`), with Sepolia's chain id and, at Sepolia's addresses, Winterlock's verifiers deployed from their pinned creation code, AdminOwner's code, Safe's v1.4.1 release, Multicall3, Permit2, WETH and USDC, and a stand-in for Chainlink's ETH/USD feed (a fixed price at the block's time). Safe's contracts and the tokens are copied from Sepolia, byte for byte (`e2e/sepolia-copy.json`, written by `node e2e/sepolia-copy.ts <Sepolia RPC>`): the app and the relayer check Safe's code by its hash. Playwright's global setup builds the state into `e2e/.state/` when it is missing or one of its inputs changed; `npm run e2e:state` builds it by hand. ENS names don't resolve there (`readable-calls` answers its one name in the page). `E2E_FORK_URL` unset or `state` runs on it; an RPC URL there has anvil fork Sepolia at its latest block instead, to check the specs against Sepolia itself. A public RPC can fail a fork: `ethereum-sepolia-rpc.publicnode.com` sometimes answers "block not found" for its own latest block, and anvil then doesn't start. A fork pinned to a block lasts minutes: some of that endpoint's nodes serve state only for the last 128 blocks or so (December 2026), and the relayer refuses a price older than 3 hours.
 
-**Workers** (#58): `playwright.config.ts` runs four spec files at a time, each file in one worker (its tests share its chain and relayer); `--workers=1` runs them one at a time. Each spec starts its own anvil and relayer on free ports and keeps its files apart, and the virtual board and the phone's stand-in are per test. The live runs (`*-live.spec.ts`) are a project of their own with one worker: they pay from one funding key and share `E2E_DIR`. The specs import `test` from `e2e/fixtures.ts`, which closes every browser context a test opened when it ends, so that no page keeps reading a chain or relayer its spec has stopped.
+**Workers** (#58). Playwright defaults to four workers. Most files run their tests together, sharing a local chain and relayer. In the full regression run, Playwright can split the independent cases in `admin-move` and `admin-ops` across workers. Each group starts its own chain and relayer on free ports. The virtual board and phone state are per test. Use `--workers=1` for serial execution. The live runs (`*-live.spec.ts`) are a project of their own with one worker: they pay from one funding key and share `E2E_DIR`. The specs import `test` from `e2e/fixtures.ts`, which closes every browser context a test opened when it ends, so that no page keeps reading a chain or relayer its spec has stopped.
+
+See [Companion only](../docs/companion.md) for the offline phone test profile and its limits.
+
+### Browser regression checks on a trusted second host
+
+Keep a separate checkout on a trusted Linux machine. Run only a reviewed commit there.
+Use a prebuilt relayer outside the public checkout. The machine needs neither access to the private
+repository nor a funded account. Keep this machine separate from public pull request runners.
+
+Use Node 24, Rust 1.98.1 with the wasm32-unknown-unknown target, wasm-bindgen-cli 0.2.130
+and Foundry 1.9.0. On Linux with the required browser libraries already installed, use the
+headless option below. In `app/`, install the browsers matching the lockfile.
+
+```sh
+npm ci
+npx --no-install playwright install chromium firefox
+export RELAYER_BUILD=/absolute/path/to/dist/relayer.js
+E2E_HEADLESS=1 E2E_WORKERS=7 scripts/regression.sh full
+```
+
+The script rebuilds dependencies, the WebAssembly and the phone example. It prints the checked-out
+commit and relayer build hash. It uses the saved Sepolia state and temporary virtual-board packages,
+leaving the unpacked extension untouched. The example runs seven web workers alongside one worker
+for the Chromium and Firefox packages. The web worker default is three. Headless runs keep all
+test cases and omit whole-desktop captures. For those captures, leave `E2E_HEADLESS` unset
+on a host with Xvfb, xauth and ffmpeg. Use `E2E_PORT` to select a free
+dev server port. Concurrent runs on one host need separate worktrees and ports. After a UI-only edit
+on a prepared host, `REGRESSION_PREPARED=1 scripts/regression.sh smoke` reuses the installed modules,
+Wasm and phone example. Use `scripts/regression.sh extension` to run the packages alone.
+
+To trigger a reviewed commit from another machine, provision a clean, dedicated clone on the
+host's main branch with the tools above. Adjust the SSH alias and paths to match that host.
+The remote command fetches only main, checks that the requested revision is on it, requires a
+fast-forward and takes a lock for the entire run. It exits with the suite's result.
+
+```sh
+revision=$(git rev-parse HEAD)
+ssh runner "cd winterlock && RELAYER_BUILD=\$HOME/relayer/relayer.js app/scripts/regression-main.sh $revision"
+```
+
+| Run | Coverage |
+|---|---|
+| Branches and pull requests, `node e2e/ci.ts public` | Partial smoke subset with no private dependencies. The job summary lists omitted paths. |
+| App changes on main, `scripts/regression.sh smoke` | Trusted smoke tests with the private relayer, plus packaged Chromium and Firefox. |
+| Nightly and manual full runs on main, `scripts/regression.sh full` | All local browser tests with the relayer, plus the same packaged tests. |
+
+Trusted GitHub jobs in this public repository require the read-only relayer deploy key in `RELAYER_REPO_KEY`. A missing
+dependency, missing result, skipped test or flaky result fails the selected browser checks.
+See `playwright-report/<tier>/index.html` and `test-results/ci-<tier>.json` for each suite,
+including the separate `extension` report. The live WalletConnect relay, live Sepolia, physical
+devices and store screenshots are outside these gates. Run the separate type and unit checks
+with `npm run typecheck` and `npm test`.
 
 **Live, on Sepolia** (spends test ETH; each step runs once and is skipped on a re-run):
 
@@ -105,7 +157,19 @@ npm run extension   # the same, as a Chromium extension in dist-extension/ (exte
 
 `RELAYER_URL=https://… npm run extension` (or `build`) makes that relayer the build's default, which a member can still change in Settings; without it the default is a relayer on this machine (`http://127.0.0.1:8547`). The address is a build setting, not written into the repository.
 
-`CHAINS_ON=421614,11155420` switches on chains that `src/lib/chains.ts` keeps off, for a local build, the dev server or a test run: Arbitrum Sepolia and OP Sepolia stay off by default until the relayer serves them (#64). Safe's app and Transaction Service serve neither, so there the relayer's queue is the only queue. `LIVE_CODE=1 npx vitest run test/live-code.test.ts` reads the code the app relies on (Safe v1.4.1's contracts and ours) on every chain in that file.
+`CHAINS_ON=421614,11155420` switches on chains that `src/lib/chains.ts` keeps off, for a local build, the dev server or a test run: Arbitrum Sepolia and OP Sepolia stay off by default until the relayer serves them (#64). Safe's app and Transaction Service serve neither, so there the relayer's queue is the only queue. `CHAINS_ON` accepts testnets only.
+
+The [production release checklist](../docs/production.md) covers Ethereum (1), OP Mainnet (10) and Arbitrum One (42161). `MAINNETS_ON=1,10,42161` selects those networks for a production build, or list a subset. The build excludes testnets and requires an HTTPS `RELAYER_URL`, digests for both settled standards, verified deployment entries in `contracts/production.json`, and matching core addresses and proof bytes. The digests record human signoff. The build does not query deployed bytecode.
+
+The testnet and mainnet ERC-7730 clear-signing registries come from the [same pinned upstream commit](https://github.com/ethereum/clear-signing-erc7730-registry/tree/39ec54235d61581ada2ce7db92a2b50703e729a4). Each build loads only the appropriate registry. Without a matching descriptor the app falls back to its other decoders or raw calldata. To refresh them together from a reviewed checkout, run these commands from `app/`.
+
+```sh
+node scripts/erc7730-extract.mjs "$REGISTRY_CHECKOUT" "$REGISTRY_COMMIT"
+node scripts/erc7730-extract.mjs "$REGISTRY_CHECKOUT" "$REGISTRY_COMMIT" 1,10,42161
+npm test -- test/erc7730.test.ts
+```
+
+`LIVE_CODE=1 npx vitest run test/live-code.test.ts` checks Safe v1.4.1 contracts on all configured chains and Winterlock contracts on testnets. Also set `LIVE_MAINNET_CODE=1` after deployment to check Winterlock contracts on all three mainnets.
 
 `dist/` is a static site. Its Content Security Policy allows scripts only from the app itself; nothing loads from another server at run time, and there is no analytics. RPC endpoints, Safe's service and the relayer are the network peers, and WalletConnect's relay (`wss://relay.walletconnect.org`) for dapps in another browser or on a phone. A build has WalletConnect only with `VITE_WALLETCONNECT_PROJECT_ID`; the ID isn't in the repository (extension/README.md, "Dapps through WalletConnect").
 

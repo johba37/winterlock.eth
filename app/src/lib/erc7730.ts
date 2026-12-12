@@ -72,7 +72,14 @@ let loading: Promise<Registry> | null = null
 
 /** The bundled registry, loaded on first use (its own chunk of the build). */
 export function registry(): Promise<Registry> {
-  return (loading ??= import('../data/erc7730.json').then((m) => m.default as unknown as Registry))
+  // Keep the larger production registry out of testnet builds.
+  if (!loading) {
+    const data = typeof __PRODUCTION_NETWORKS__ !== 'undefined' && __PRODUCTION_NETWORKS__
+      ? import('../data/erc7730-mainnets.json')
+      : import('../data/erc7730.json')
+    loading = data.then((m) => m.default as unknown as Registry)
+  }
+  return loading
 }
 
 /** The registry's descriptor for a contract on a chain, if it describes it. */

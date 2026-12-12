@@ -15,8 +15,9 @@ import { type Address, bytesToHex, getAddress, hexToBytes, isAddressEqual } from
 import { readAdminTree, readOwner, sameKey } from './admin-chain'
 import { carryFor } from './admin-apply'
 import { type Ctx, ownerCodeOf, safeState } from './chain'
-import { enabledChains } from './chains'
-import { type AdminDeviceRecord, type Hex, type TreeRecord, all, putSetting, putTree, setting, treeId, treesFor } from './db'
+import { chainEnabled, enabledChains } from './chains'
+import { type AdminDeviceRecord, type Hex, type TreeRecord, all, putSetting, putTree, setting, treeId, treesFor, txDeviceOf } from './db'
+import { phoneTree, requireCompanion } from './companion'
 import { TREE_HEIGHT, type Step } from './flows'
 import { type Core, recordStatelessThen } from './keylog'
 import { type SetupView, askSetup, setupStatus } from './relayer'
@@ -44,8 +45,13 @@ export interface JoinedSafe {
   solo?: boolean
 }
 
-export async function joinedSafes(db: IDBDatabase): Promise<JoinedSafe[]> {
+// Keep records for disabled networks intact when this build joins another Safe.
+async function savedSafes(db: IDBDatabase): Promise<JoinedSafe[]> {
   return (await setting<JoinedSafe[] | null>(db, 'adminSafes')) ?? []
+}
+
+export async function joinedSafes(db: IDBDatabase): Promise<JoinedSafe[]> {
+  return (await savedSafes(db)).filter((s) => chainEnabled(s.chain))
 }
 
 /** The chains this browser uses: those of its Safes and its wallet (joinedSafes), and of its key
@@ -56,7 +62,8 @@ export async function chainsInUse(db: IDBDatabase): Promise<Set<number>> {
 }
 
 export async function addSafe(db: IDBDatabase, chain: number, safe: Address, solo = false) {
-  const list = await joinedSafes(db)
+  if (!chainEnabled(chain)) throw new Error(`This app doesn’t use chain ${chain}.`)
+  const list = await savedSafes(db)
   if (!list.some((s) => s.chain === chain && isAddressEqual(s.safe, safe))) await putSetting(db, 'adminSafes', [...list, { chain, safe: getAddress(safe), at: Date.now(), ...(solo ? { solo: true } : {}) }])
 }
 
@@ -64,7 +71,6 @@ export async function addSafe(db: IDBDatabase, chain: number, safe: Address, sol
  * unless the member picked another): its address is known before it exists, the same on every
  * chain, and its screen is where it is created. */
 export async function addOwnSafe(db: IDBDatabase, owner: Address, chain: number = enabledChains()[0].id): Promise<{ chain: number; safe: Address }> {
-  if (!enabledChains().some((c) => c.id === chain)) throw new Error(`This app doesn’t use chain ${chain}.`)
   const safe = soloSafe(owner)
   await addSafe(db, chain, safe, true)
   return { chain, safe }
@@ -150,7 +156,18 @@ export async function askToJoin(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe
   const s = create ? { nonce: 0, owners: [getAddress(dev.owner)] } : await safeState(ctx, safe)
   if (!s.owners.some((o) => isAddressEqual(o, dev.owner))) throw new Error('The Safe doesn’t list your owner yet.')
   let tree = (await myTrees(env.db, dev, chain, safe)).at(-1)
+  const phone = txDeviceOf(dev) !== 'browser'
+  if (phone) {
+    requireCompanion(dev)
+    if (!tree) {
+      step('Scan the offline phone’s key tree')
+      tree = await phoneTree(env.db, dev, chain, safe, s.nonce)
+      await putTree(env.db, tree)
+    }
+    if (!tree.phoneEnroll) throw new Error('The offline tree certificate is missing. Pair the phone again.')
+  }
   if (!tree) {
+    if (!dev.seed) throw new Error('This browser has no signing key.')
     const start = s.nonce
     const salt = crypto.getRandomValues(new Uint8Array(32))
     const built = await env.core.call<{ cache: Uint8Array; root: Uint8Array }>(
@@ -181,8 +198,10 @@ export async function askToJoin(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe
   await addSafe(env.db, chain, safe, isSoloSafe(safe, getAddress(dev.owner)))
 
   const key = `enroll:${tree.id}`
-  let enroll = await setting<Hex | null>(env.db, key)
+  let enroll = phone ? tree.phoneEnroll : await setting<Hex | null>(env.db, key)
   if (!enroll) {
+    const { seed, keptLeaves } = dev
+    if (phone || !seed || !keptLeaves) throw new Error('This browser cannot sign a tree for this profile.')
     step('This browser’s key signs the key tree')
     const at = { chain, owner: hexToBytes(dev.owner), safe: hexToBytes(safe), slot: dev.slot, setting: dev.setting, root: hexToBytes(tree.root), height: tree.height, start: tree.start }
     const digest = await env.core.call<Uint8Array>('adminEnrollDigest', at)
@@ -193,7 +212,7 @@ export async function askToJoin(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe
         dev,
         digest,
         { kind: 'tree-cert', chain, detail: `${safe} slot ${dev.slot} setting ${dev.setting} root ${tree.root} start ${tree.start} height ${tree.height}` },
-        (records) => env.core.call<Uint8Array>('adminEnrollCall', { seed: hexToBytes(dev.seed), keptLeaves: hexToBytes(dev.keptLeaves), publicKey: hexToBytes(dev.publicKey), ...at, records }),
+        (records) => env.core.call<Uint8Array>('adminEnrollCall', { seed: hexToBytes(seed), keptLeaves: hexToBytes(keptLeaves), publicKey: hexToBytes(dev.publicKey), ...at, records }),
       ),
     ) as Hex
     await putSetting(env.db, key, enroll)

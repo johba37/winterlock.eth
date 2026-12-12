@@ -219,7 +219,7 @@ function JoinOn(props: { safe?: string; chain: ChainConfig; pick?: (id: number) 
           {state.kind === 'ready' && (
             <Panel title={wallet ? 'This browser has no key tree for your wallet yet' : 'Your owner is an owner of this Safe'}>
               <p data-testid="join-keys" data-count={LEAVES}>
-                {TEXTS.makesKeys(whose)}
+                {dev.txDevice === 'phone' ? `Your phone makes the next ${LEAVES} pairs of one-time keys.` : TEXTS.makesKeys(whose)}
               </p>
               <p class="muted small" data-testid="join-cost" data-balance={balance?.toString()}>
                 {offer?.freeSetups
@@ -241,14 +241,14 @@ function JoinOn(props: { safe?: string; chain: ChainConfig; pick?: (id: number) 
               <details data-testid="join-details">
                 <summary class="small muted">{TEXTS.details}</summary>
                 <p class="muted small">
-                  {TEXTS.keysDetail(whose, chain.name)} Relayer: <code>{relayer}</code>
+                  {dev.txDevice === 'phone' ? 'The phone keeps the keys and signs the public tree.' : TEXTS.keysDetail(whose, chain.name)} Relayer: <code>{relayer}</code>
                 </p>
               </details>
             </Panel>
           )}
           {state.kind === 'setup' && <SetupPanel state={state} explorer={chainById(chain.id).explorer} onAgain={ask} busy={act.busy} />}
           {state.kind === 'joined' && (
-            <Panel title={wallet ? 'This browser signs for your wallet' : 'This browser signs for this Safe'} tone="ok">
+            <Panel title={dev.txDevice === 'phone' ? 'Your phone signs transactions' : wallet ? 'This browser signs for your wallet' : 'This browser signs for this Safe'} tone="ok">
               <p data-testid="join-tree" data-start={state.tree.start} data-end={state.tree.start + 2 ** (state.tree.height - 1) - 1}>
                 {TEXTS.joined(2 ** (state.tree.height - 1), whose)}
               </p>

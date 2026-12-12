@@ -279,7 +279,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
               {offer?.freeSetups ? (
                 <>
                   <p data-testid="create-free">
-                    On {c.name} the relayer creates it for free: your wallet, your owner on it and this browser’s keys, in one transaction at its own cost, which your wallet never pays back.
+                    On {c.name} the relayer creates it for free: your wallet, your owner on it and {admin.txDevice === 'phone' ? 'the phone’s keys' : 'this browser’s keys'}, in one transaction at its own cost, which your wallet never pays back.
                     {offer.grantUsdc ? ` The relayer also gives your wallet ${fmtBalance(offer.grantUsdc, 6)} test USDC to start, once for each owner, while its supply lasts: enough for a few transactions and their fees.` : ''}
                   </p>
                   <ErrorLine error={create.error} />
@@ -293,7 +293,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
                 </>
               ) : (
                 <p>
-                  Your first transfer creates it: the relayer creates your wallet, sets up your owner on it and enrols this browser’s keys, in one transaction at its own cost. That first transfer pays it back. It needs at least 0.001 ETH for that.
+                  Your first transfer creates it: the relayer creates your wallet, sets up your owner on it and enrols {admin.txDevice === 'phone' ? 'the phone’s keys' : 'this browser’s keys'}, in one transaction at its own cost. That first transfer pays it back. It needs at least 0.001 ETH for that.
                 </p>
               )}
             </>

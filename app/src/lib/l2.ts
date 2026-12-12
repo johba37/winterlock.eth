@@ -23,6 +23,7 @@ const and = (names: string[]) => (names.length < 2 ? names.join('') : `${names.s
 
 /** The welcome screen's line on the networks: Sepolia's as before while it is the only one. */
 export function networksLine(chains: ChainConfig[] = enabledChains()): string {
+  if (chains.every((c) => c.mainnet)) return `Networks: ${and(chains.map((c) => c.name))}.`
   const where = chains.length === 1 ? `on the ${chains[0].name} test network` : `on test networks: ${and(chains.map((c) => c.name))}`
   return `Research prototype ${where}. The contracts are not audited: use test funds only.`
 }

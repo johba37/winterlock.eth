@@ -54,6 +54,29 @@ pub struct SafeTx {
 /// carries them (data as its keccak256).
 pub type SafeTxWords = [[u8; 32]; 10];
 
+/// A SafeTx from the app's encoding: to (20) ‖ value (32) ‖ operation (1) ‖ safeTxGas (32) ‖
+/// baseGas (32) ‖ gasPrice (32) ‖ gasToken (20) ‖ refundReceiver (20) ‖ nonce (32) ‖ data.
+pub fn decode_tx(b: &[u8]) -> Result<SafeTx, crate::Error> {
+    const HEAD: usize = 20 + 32 + 1 + 32 * 3 + 20 + 20 + 32;
+    if b.len() < HEAD {
+        return Err(crate::Error::Invalid("a SafeTx encoding is at least 221 bytes"));
+    }
+    let u = |o: usize| U256::from_be_bytes(b[o..o + 32].try_into().unwrap());
+    let operation = Operation::from_u8(b[52]).ok_or(crate::Error::Invalid("operation must be 0 or 1"))?;
+    Ok(SafeTx {
+        to: b[0..20].try_into().unwrap(),
+        value: u(20),
+        operation,
+        safe_tx_gas: u(53),
+        base_gas: u(85),
+        gas_price: u(117),
+        gas_token: b[149..169].try_into().unwrap(),
+        refund_receiver: b[169..189].try_into().unwrap(),
+        nonce: u(189),
+        data: b[HEAD..].to_vec(),
+    })
+}
+
 impl SafeTx {
     pub fn words(&self) -> SafeTxWords {
         [

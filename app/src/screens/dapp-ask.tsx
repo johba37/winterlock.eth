@@ -16,7 +16,7 @@ import { currentSafe } from '../lib/current'
 import {
   type Answered,
   type Ask,
-  DAPP_CHAIN,
+  connectionChain,
   type Site,
   answerExit,
   asks,
@@ -359,6 +359,7 @@ function Means(props: { c: Choice }) {
 }
 
 function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
+  const chain = connectionChain(props.a)
   const app = useApp()
   const owner = getAddress(props.dev.owner)
   const [list, setList] = useState<Choice[] | null>(null)
@@ -371,14 +372,14 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
     ;(async () => {
       // the member's Safes on the chain, the Winterlock Wallet among them even before it is made
       const own = soloSafe(owner)
-      ctxFor(app.env.db, DAPP_CHAIN)
+      ctxFor(app.env.db, chain)
         .then((ctx) => isMade(ctx, own))
         .then(setOwnMade, () => setOwnMade(null))
       const joined = await joinedSafes(app.env.db)
-      const on = joined.filter((s) => s.chain === DAPP_CHAIN)
-      const all: JoinedSafe[] = on.some((s) => s.solo) ? on : [{ chain: DAPP_CHAIN, safe: own, at: 0, solo: true }, ...on]
+      const on = joined.filter((s) => s.chain === chain)
+      const all: JoinedSafe[] = on.some((s) => s.solo) ? on : [{ chain, safe: own, at: 0, solo: true }, ...on]
       // what connecting to each means: whether this browser's owner signs for it alone
-      const ctx = await ctxFor(app.env.db, DAPP_CHAIN).catch(() => null)
+      const ctx = await ctxFor(app.env.db, chain).catch(() => null)
       const choices = await Promise.all(
         all.map(async (s): Promise<Choice> => {
           if (isSoloSafe(s.safe, owner)) return { safe: s.safe, means: 'wallet' }
@@ -394,7 +395,7 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       // the Safe the member has chosen (the switcher's), if the site's chain has it; each choice says
       // what connecting to it means (#78)
       const c = await currentSafe(app.env.db, joined)
-      const chosen = c && c.chain === DAPP_CHAIN ? choices.find((s) => s.safe.toLowerCase() === c.safe.toLowerCase()) : undefined
+      const chosen = c && c.chain === chain ? choices.find((s) => s.safe.toLowerCase() === c.safe.toLowerCase()) : undefined
       setPick((chosen ?? choices[0]).safe)
     })()
   }, [])
@@ -405,7 +406,7 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   async function connect() {
     if (!pick) return
     await act.run(async () => {
-      if (isSoloSafe(pick, owner)) await addSafe(app.env.db, DAPP_CHAIN, pick, true)
+      if (isSoloSafe(pick, owner)) await addSafe(app.env.db, chain, pick, true)
       await connectSite(app.env.db, props.a, pick)
     })
   }
@@ -436,12 +437,12 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         </div>
       )}
       {pickedWallet && ownMade === false ? (
-        <p class="small" data-testid="dapp-not-made" data-chain={DAPP_CHAIN}>
-          {TEXTS.notMade(props.a.via ? 'dapp' : 'site', chainById(DAPP_CHAIN).name)}
+        <p class="small" data-testid="dapp-not-made" data-chain={chain}>
+          {TEXTS.notMade(props.a.via ? 'dapp' : 'site', chainById(chain).name)}
         </p>
       ) : (
         <p class="muted small" data-testid="dapp-sees" data-wallet={pickedWallet ? 'yes' : 'no'}>
-          {(pickedWallet ? TEXTS.seesWallet : TEXTS.seesSafe)(props.a.via ? 'dapp' : 'site', chainById(DAPP_CHAIN).name)}
+          {(pickedWallet ? TEXTS.seesWallet : TEXTS.seesSafe)(props.a.via ? 'dapp' : 'site', chainById(chain).name)}
           {props.a.via
             ? ' It can ask for transactions and signatures; each one waits here for you, while Winterlock is open in this browser. Disconnect it on the home screen.'
             : ' It can ask for transactions and signatures; each one waits here for you. Disconnect it on the home screen.'}

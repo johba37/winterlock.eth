@@ -10,6 +10,9 @@ const out = process.argv[2] ?? 'dist-extension'
 if (!existsSync(`${out}/index.html`)) throw new Error(`${out}/index.html is missing: run vite build --outDir ${out} first`)
 
 const manifest = JSON.parse(readFileSync('extension/manifest.json', 'utf8'))
+const { ids, mainnets } = JSON.parse(readFileSync(`${out}/networks.json`, 'utf8'))
+if (!Number.isSafeInteger(ids[0])) throw new Error('Missing default network in networks.json')
+if (mainnets.length || ids.length > 1) manifest.description = manifest.description.replace(' Sepolia test network for now.', mainnets.length ? '' : ' Test networks only.')
 // which commit the package was built from, on the extensions page (chrome://extensions): its first
 // 12 hex digits, a fixed length (git's --short grows with a clone's objects, and the zip's bytes
 // mustn't depend on the clone; scripts/pack-extension.mjs)
@@ -29,6 +32,8 @@ const icon = `data:image/png;base64,${readFileSync('extension/icons/icon-128.png
 const inpage = readFileSync('extension/inpage.js', 'utf8')
 if (!inpage.includes("'__WINTERLOCK_ICON__'")) throw new Error('extension/inpage.js has no icon placeholder')
 writeFileSync(`${out}/inpage.js`, inpage.replace("'__WINTERLOCK_ICON__'", JSON.stringify(icon)))
-cpSync('extension/content.js', `${out}/content.js`)
+const content = readFileSync('extension/content.js', 'utf8')
+if (!content.includes("'__WINTERLOCK_CHAIN__'")) throw new Error('extension/content.js has no chain placeholder')
+writeFileSync(`${out}/content.js`, content.replace("'__WINTERLOCK_CHAIN__'", JSON.stringify(`0x${ids[0].toString(16)}`)))
 cpSync('extension/icons', `${out}/icons`, { recursive: true })
 console.log(`${out}/: the extension, ${manifest.version_name}; load it unpacked from chrome://extensions`)

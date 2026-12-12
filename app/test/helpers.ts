@@ -33,8 +33,8 @@ export async function freshDb(factory = new IDBFactory()) {
 
 export interface Setup {
   core: Core
-  device: AdminDeviceRecord
-  tree: TreeRecord
+  device: AdminDeviceRecord & { seed: Hex; keptLeaves: Hex }
+  tree: TreeRecord & { salt: Hex; cache: Hex }
 }
 
 /** A device key's seed and what newDeviceKey gives for it (about a second to make). */
@@ -57,7 +57,7 @@ export async function deviceWithTree(db: IDBDatabase, core = directCore(), start
   const safe = place.safe ?? randAddress()
   const k = place.key ?? (await newDeviceKey(core))
   const seed = k.seed
-  const device: AdminDeviceRecord = {
+  const device: Setup['device'] = {
     id: 'this',
     kind: 'admin',
     keys: ADMIN_KEYS,
@@ -84,7 +84,7 @@ export async function deviceWithTree(db: IDBDatabase, core = directCore(), start
     height,
   })
   // under an AdminOwner a tree's device is its slot, its generation the setting
-  const tree: TreeRecord = {
+  const tree: Setup['tree'] = {
     id: treeId(11155111, safe, toHex(built.root)),
     chain: 11155111,
     safe,

@@ -105,7 +105,7 @@ approves).
 2. Its requests go by `window.postMessage` to `content.js`, which sends them to the extension
    (`chrome.runtime.sendMessage`). The side panel answers its own window's tabs; the site is the
    browser's word for the sender's origin.
-3. With no panel open in the window, `content.js` answers `eth_chainId` (Sepolia) and
+3. With no panel open in the window, `content.js` answers `eth_chainId` (the last chain it saw, initially the build default) and
    `eth_accounts` (none) itself. For anything else it asks `background.js` to open the panel
    (`chrome.sidePanel.open`), waits until the panel says it is there, and asks again; if the panel
    doesn't open, the page gets 4900 and is told to open it from the toolbar. Chromium for Testing
@@ -114,7 +114,7 @@ approves).
 
 What a site gets:
 
-- `eth_requestAccounts`: the member connects the site once, to one of their Safes on Sepolia (the
+- `eth_requestAccounts`: the member connects the site once, to one of their Safes on the default network (the
   Winterlock Wallet is offered even before it exists). Connected sites are listed on the home,
   each with Disconnect; the site then hears `accountsChanged([])`.
 - `eth_sendTransaction`: reviewed in the panel as the transfer screen shows a transaction, and
@@ -125,15 +125,15 @@ What a site gets:
 - `wallet_sendCalls` (EIP-5792): the calls, shown together, go in the Safe's batch whole. The site
   gets `{id}` once the batch is out: its own id if it gave one, else the SafeTx hash.
   `wallet_getCallsStatus` follows it through the relayer, the queues and the chain (100, 200, 400,
-  500); `wallet_getCapabilities` says atomic batches are supported on Sepolia for the site's Safe.
+  500); `wallet_getCapabilities` says atomic batches are supported for the site's Safe on its network.
   Refusals: 5700 for a capability not marked optional, 5710 for another chain, 5720 for an id the
   site used before, 5740 for more than 10 calls or 32,768 bytes of data.
 - `personal_sign`, `eth_signTypedData_v4`: shown as text or as typed data's fields, then a
   SafeMessage signed by this browser's key (AdminOwner's message type) for a 1-of-1 Safe on the
   chain. The Safe must accept the signature (`isValidSignature`, EIP-1271) before the site gets it.
   A Safe that isn't on the chain yet can't sign messages (ERC-6492 may come later).
-- `wallet_switchEthereumChain` to Sepolia; any other chain is refused (4902) while the owner
-  contract is unaudited. Reads go to the member's RPC as they are. `eth_sign`, the older typed-data
+- `wallet_switchEthereumChain` for a connected site asks the member to approve a Safe on the
+  requested network. Disabled networks are refused (4902). Reads go to the member's RPC. `eth_sign`, the older typed-data
   methods and raw transactions are refused (4200).
 
 A Safe's batch (`src/lib/batch.ts`, `src/screens/batch.tsx`) holds the calls the member put in it,
@@ -180,8 +180,9 @@ on the home, each with Disconnect.
 - **Offered:** `eth_sendTransaction`, `personal_sign`, `eth_signTypedData_v4`,
   `wallet_switchEthereumChain`, and the reads the dapp lists. Methods the panel refuses to these
   dapps (`wallet_sendCalls` and the other batch methods) aren't offered. A dapp that requires them still
-  gets the session, and those requests get 4200. A dapp that doesn't offer Sepolia is refused at
-  once, and the home's log says why.
+  gets the session, and those requests get 4200. The dapp must offer an enabled network. The panel
+  prefers required networks over optional ones and uses the build's network order within each.
+  Only the chain approved at connection time can serve requests in that session.
 - **One page at a time.** WalletKit keeps its keys and sessions in the extension's IndexedDB, and
   two pages running it would both get a dapp's requests. A Web Lock gives it to the first page that
   starts it, the side panel or an extension tab. Another page says WalletConnect runs elsewhere,

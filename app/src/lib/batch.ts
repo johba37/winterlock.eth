@@ -327,7 +327,7 @@ export async function sendCallsWant(db: IDBDatabase, origin: string, site: Pick<
       throw new RpcFail(CODE.params, 'the chainId is not a number')
     }
     if (c !== BigInt(site.chain)) {
-      // an L2 this app knows: sites connect on Sepolia only this round, which the refusal says
+      // an L2 this app knows, different from this connection’s network
       throw siteL2Refusal(origin, c, CODE_5792.unsupportedChain) ?? new RpcFail(CODE_5792.unsupportedChain, `the calls are for chain ${printable(b.chainId, 30)}; this site’s Safe is on ${site.chain}`)
     }
   }

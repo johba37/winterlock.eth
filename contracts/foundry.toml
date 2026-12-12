@@ -20,6 +20,11 @@ remappings = [
   "safe-v1.5.0/=lib/safe-smart-account-v1.5.0/contracts/",
 ]
 fs_permissions = [
+  # Production preflight checks the build against the bytes read by the three proofs.
+  { access = "read", path = "./production.json" },
+  { access = "read", path = "../formal/wots/test/WotsVerifierD6.runtime.hex" },
+  { access = "read", path = "../formal/lsf/LeanSphincsFVerifier.runtime.hex" },
+  { access = "read", path = "../formal/owner-evm/AdminOwner.runtime.hex" },
   { access = "read", path = "./test/fixtures" },
   # the shared vectors (core/tests/vectors/admin_owner.json), which the owner's proof checks too
   { access = "read", path = "../core/tests/vectors" },

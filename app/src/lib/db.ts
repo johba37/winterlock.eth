@@ -54,17 +54,15 @@ export interface KeyRef {
  * without an offline device; anything that controls the browser then controls the owner). */
 export type AdminDevice = 'phone' | 'board' | 'browser'
 
-/** Where the key that signs the Safe's transactions lives. Today only 'browser': this record holds
- * it (seed, publicKey, keptLeaves, slot). Later a board or phone too, with the extension as their
- * companion holding no key (cold/cold): not built yet. */
+/** Offline phone companions store only the public key. Board signing remains reserved. */
 export type TxDevice = 'browser' | 'board' | 'phone'
 
 /** Where this owner's transaction key lives: a record from before the field is this browser. */
 export const txDeviceOf = (d: Pick<AdminDeviceRecord, 'txDevice'>): TxDevice => d.txDevice ?? 'browser'
 
 /** This browser's device key under an AdminOwner: the admin key (12 words) is on the admin device,
- * or here; this browser holds a device key, in one of the owner's slots. Three setups follow:
- * hot/hot (both keys in the browser), hot/cold (the admin key on a board or phone) and, later,
+ * or here. The slot holds the transaction public key. Three setups follow:
+ * hot/hot (both keys in the browser), hot/cold (the admin key on a board or phone) and
  * cold/cold (`txDevice` a board or phone too). */
 export interface AdminDeviceRecord {
   id: 'this'
@@ -80,9 +78,9 @@ export interface AdminDeviceRecord {
   adminSeed?: Hex
   /** the 12 words were moved here from elsewhere: this browser knows nothing they signed before */
   wordsMovedIn?: boolean
-  seed: Hex
+  seed?: Hex
   publicKey: Hex
-  keptLeaves: Hex
+  keptLeaves?: Hex
   /** the slot this device's key is in, and the operation that set it there */
   slot: number
   setting: number
@@ -158,9 +156,11 @@ export interface TreeRecord {
   generation: number
   start: number
   height: number
-  salt: Hex
+  salt?: Hex
   root: Hex
-  cache: Hex
+  cache?: Hex
+  /** Public signed enrollment, kept atomically with a phone tree for retries. */
+  phoneEnroll?: Hex
   createdAt: number
   enrolTx?: Hex
   /** made under the rule that each of its signatures goes out only once the relayer's queue has

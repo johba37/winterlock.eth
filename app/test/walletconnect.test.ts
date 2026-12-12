@@ -37,11 +37,11 @@ class FakeKit {
     this.answers.push(a)
     this.requests = this.requests.filter((r) => r.id !== a.response.id)
   }
-  async approveSession(a: { id: number; namespaces: any }) {
+  async approveSession(a: { id: number; namespaces: any; sessionProperties: Record<string, string> }) {
     this.approved.push(a)
     const p = this.proposals[a.id]
     delete this.proposals[a.id]
-    this.sessions[TOPIC] = { topic: TOPIC, namespaces: a.namespaces, peer: { metadata: p.proposer.metadata }, expiry: 1 }
+    this.sessions[TOPIC] = { topic: TOPIC, namespaces: a.namespaces, sessionProperties: a.sessionProperties, peer: { metadata: p.proposer.metadata }, expiry: 1 }
   }
   async rejectSession(a: { id: number; reason: { code: number; message: string } }) {
     this.rejected.push(a)
@@ -157,6 +157,23 @@ describe('connecting', () => {
     expect(await db.setting(env.db, 'wc:on')).toBe(true)
     // the tab sites stay as they were
     expect(await dx.sites(env.db)).toEqual([])
+  })
+
+  it('restores only the approved chain even when the dapp required another chain too', async () => {
+    const { dx, wc, st, env } = await load()
+    const { chainById } = await import('../src/lib/chains')
+    chainById(421614).enabled = true
+    await wc.start(env)
+    const params = { id: 8, proposer: { metadata: DAPP }, requiredNamespaces: { eip155: { chains: ['eip155:1', 'eip155:421614'] } }, optionalNamespaces: { eip155: { chains: [CHAIN] } } }
+    kit.proposals[8] = params
+    kit.handlers.session_proposal({ id: 8, params })
+    const [a] = dx.asks()
+    expect(dx.connectionChain(a)).toBe(421614)
+    await dx.connectSite(env.db, a, SAFE)
+    expect(st.wcState().sessions).toMatchObject([{ chain: 421614, safe: SAFE }])
+    const reopened = await load()
+    await reopened.wc.start(reopened.env)
+    expect(reopened.st.wcState().sessions).toEqual([])
   })
 
   it('tells the dapp no when the member rejects', async () => {

@@ -1,17 +1,11 @@
-// The chains the app knows. Sepolia is on for development. Arbitrum Sepolia and OP Sepolia, the L2
-// test networks (#64), are configured but off until the relayer serves them; Arbitrum One, where
-// a first round would run, is off until the contracts are audited and deployed there. Before the
-// app uses a chain it checks that the pinned owner v2 contracts have code there (deterministic
-// deployment: the same addresses as on Sepolia).
-//
-// A build or a test run switches more chains on with CHAINS_ON, chain ids separated by commas, set
-// when Vite builds or serves the app (vite.config.ts): `CHAINS_ON=421614,11155420 npm run dev`.
-// Without it, the chains below are on as `enabled` says.
+// CHAINS_ON may add testnets to Sepolia. A production build uses only the mainnets verified in
+// contracts/production.json and selected by MAINNETS_ON (scripts/build-networks.ts).
 
 export interface ChainConfig {
   id: number
   name: string
   enabled: boolean
+  mainnet?: boolean
   /** Public endpoint, used unless the member sets their own in Settings. */
   defaultRpc: string
   /** Safe's Transaction Service, or null on a chain it doesn't serve: there the relayer's queue is
@@ -65,7 +59,31 @@ export const CHAINS: ChainConfig[] = [
     l2: true,
   },
   {
+    id: 1,
+    name: 'Ethereum',
+    mainnet: true,
+    enabled: false,
+    defaultRpc: 'https://ethereum-rpc.publicnode.com',
+    service: 'https://api.safe.global/tx-service/eth/api',
+    safeApp: 'https://app.safe.global',
+    explorer: 'https://etherscan.io',
+    shortName: 'eth',
+  },
+  {
+    id: 10,
+    name: 'OP Mainnet',
+    mainnet: true,
+    enabled: false,
+    defaultRpc: 'https://mainnet.optimism.io',
+    service: 'https://api.safe.global/tx-service/oeth/api',
+    safeApp: 'https://app.safe.global',
+    explorer: 'https://optimistic.etherscan.io',
+    shortName: 'oeth',
+    l2: true,
+  },
+  {
     id: 42161,
+    mainnet: true,
     name: 'Arbitrum One',
     enabled: false,
     defaultRpc: 'https://arb1.arbitrum.io/rpc',
@@ -77,13 +95,12 @@ export const CHAINS: ChainConfig[] = [
   },
 ]
 
-/** The chains CHAINS_ON switched on for this build or test run (vite.config.ts). */
-const SWITCHED_ON: readonly number[] = typeof __CHAINS_ON__ === 'undefined' ? [] : __CHAINS_ON__
+const testnets: readonly number[] = typeof __CHAINS_ON__ === 'undefined' ? [] : __CHAINS_ON__
+const mainnets: readonly number[] = typeof __MAINNETS_ON__ === 'undefined' ? [] : __MAINNETS_ON__
 
-/** Whether the app uses the chain: on by default, or switched on for this build (CHAINS_ON). */
-export const chainOn = (c: ChainConfig) => c.enabled || SWITCHED_ON.includes(c.id)
-
+export const chainOn = (c: ChainConfig) => mainnets.length ? !!c.mainnet && mainnets.includes(c.id) : !c.mainnet && (c.enabled || testnets.includes(c.id))
 export const enabledChains = () => CHAINS.filter(chainOn)
+export const chainEnabled = (id: number) => CHAINS.some((c) => c.id === id && chainOn(c))
 
 export function chainById(id: number): ChainConfig {
   const c = CHAINS.find((x) => x.id === id)

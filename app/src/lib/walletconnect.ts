@@ -25,6 +25,7 @@ import { type IWalletKit, WalletKit, type WalletKitTypes } from '@reown/walletki
 import { Core } from '@walletconnect/core'
 import { type Address, zeroAddress } from 'viem'
 import { short } from './chain'
+import { chainEnabled, enabledChains } from './chains'
 import { CODE, RpcFail, dappInfo, printable, sessionNamespaces, sessionProperties, sessionSafe } from './dapp'
 import { DAPP_CHAIN, OFFERED, type Site, type Via, answerSite, asks, dropAsks, enqueue, rpcError } from './dapp-ext'
 import { putSetting, setting } from './db'
@@ -189,7 +190,10 @@ function refreshSessions() {
   if (!kit) return
   const out: WcSession[] = []
   for (const s of Object.values(kit.getActiveSessions())) {
-    const at = sessionSafe(s.namespaces.eip155?.accounts ?? [], (c) => c === DAPP_CHAIN)
+    // Required namespaces can list other networks too. Only restore the approved one.
+    // Older builds approved Sepolia exclusively, even when they listed other networks.
+    const approved = Number(s.sessionProperties?.winterlockChain ?? 11155111)
+    const at = sessionSafe(s.namespaces.eip155?.accounts ?? [], (c) => c === approved && chainEnabled(c))
     if (at) out.push({ topic: s.topic, ...at, dapp: dappInfo(s.peer.metadata), expiry: s.expiry })
   }
   setWc((st) => ({ ...st, sessions: out }))
@@ -221,34 +225,38 @@ export async function pair(uri: string): Promise<void> {
   }
 }
 
-/** A dapp asks to connect: refused at once if it doesn't offer Sepolia, otherwise it waits for the
+/** A dapp asks to connect: refused at once if it doesn't offer an enabled network, otherwise it waits for the
  * member, who picks the Safe it sees (connectSite in lib/dapp-ext.ts calls `approve`). */
 function onProposal(k: IWalletKit, p: WalletKitTypes.SessionProposal) {
   const id = p.id
   if (asks().some((a) => a.via?.id === id && !a.via.topic)) return
   const dapp = dappInfo(p.params.proposer?.metadata)
   setWc((s) => ({ ...s, pairing: undefined }))
+  const networks = enabledChains()
+  const offered = (ns: typeof p.params.requiredNamespaces | undefined) =>
+    networks.find(({ id }) => ns?.[`eip155:${id}`] || ns?.eip155?.chains?.includes(`eip155:${id}`))?.id
+  const chain = offered(p.params.requiredNamespaces) ?? offered(p.params.optionalNamespaces) ?? DAPP_CHAIN
   try {
-    sessionNamespaces(p.params, DAPP_CHAIN, zeroAddress, OFFERED)
+    sessionNamespaces(p.params, chain, zeroAddress, OFFERED)
   } catch (e) {
     const why = e instanceof RpcFail ? e : new RpcFail(CODE.internal, short(e))
     k.rejectSession({ id, reason: { code: why.code, message: why.message } }).catch(() => {})
     logWc({ dapp: dapp.name, text: `Refused to connect: ${why.message}.` })
     return
   }
-  const via: Via = { name: dapp.name, url: dapp.url, id, approve: (safe) => approve(id, safe) }
-  enqueue({ origin: originOf(dapp), tabId: null, via }, null, { kind: 'connect' }).catch(() => {
+  const via: Via = { name: dapp.name, url: dapp.url, id, approve: (safe) => approve(id, safe, chain) }
+  enqueue({ origin: originOf(dapp), tabId: null, via }, null, { kind: 'connect', chain }).catch(() => {
     // the member rejected it, or it expired (then this fails quietly)
     k.rejectSession({ id, reason: USER_REJECTED }).catch(() => {})
   })
 }
 
-async function approve(id: number, safe: Address): Promise<void> {
+async function approve(id: number, safe: Address, chain: number): Promise<void> {
   const k = await ready()
   const p = Object.values(k.getPendingSessionProposals()).find((x) => x.id === id)
   if (!p) throw new Error('The dapp’s request to connect has expired: connect again from the dapp.')
-  const ns = sessionNamespaces(p, DAPP_CHAIN, safe, OFFERED)
-  await k.approveSession({ id, namespaces: ns.namespaces, sessionProperties: sessionProperties(DAPP_CHAIN, safe, false) })
+  const ns = sessionNamespaces(p, chain, safe, OFFERED)
+  await k.approveSession({ id, namespaces: ns.namespaces, sessionProperties: { ...sessionProperties(chain, safe, false), winterlockChain: String(chain) } })
   await putSetting(env.db, 'wc:on', true)
   refreshSessions()
   const dapp = dappInfo(p.proposer?.metadata)
@@ -319,7 +327,7 @@ async function onRequest(r: WalletKitTypes.SessionRequest) {
     refreshSessions()
     s = sessionOf(topic)
   }
-  if (!s) return respond(topic, id, { error: { code: CODE.chains, message: `this session serves no Safe on chain ${DAPP_CHAIN}` } }).catch(() => {})
+  if (!s) return respond(topic, id, { error: { code: CODE.chains, message: 'this session serves no Safe on an enabled network' } }).catch(() => {})
   const kept = await keptOf(id)
   if (kept) {
     // approved before this page closed: never asked again

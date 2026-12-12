@@ -39,8 +39,16 @@ describe('the bundled registry', () => {
     expect(sel).toMatchObject({ source: reg.source, commit: reg.commit, license: 'CC0-1.0' })
   })
 
-  it('every calldata format reads a call of its function, or says why not, without throwing', async () => {
-    const reg = await registry()
+  it.each(['testnets', 'mainnets'])('checks every calldata format on %s and refuses unsupported fields', async (networks) => {
+    const live = networks === 'mainnets'
+    const reg: Registry = live ? JSON.parse(readFileSync(new URL('../src/data/erc7730-mainnets.json', import.meta.url), 'utf8')) : await registry()
+    if (live) {
+      const { source, commit, license } = await registry()
+      expect(reg).toMatchObject({ source, commit, license, chains: [1, 10, 42161] })
+      for (const id of reg.chains) expect(registryName(reg, id, PERMIT2)).toBe('Permit2')
+      for (const k of [...Object.keys(reg.calldata), ...Object.keys(reg.eip712)]) expect(reg.chains).toContain(Number(k.split(':')[0]))
+      for (const i of Object.values(reg.eip712).flat()) expect(reg.descriptors[i]).toBeDefined()
+    }
     const fill = (p: AbiParameter): unknown => {
       const arr = /^(.*)\[(\d*)\]$/.exec(p.type)
       if (arr) return arr[2] ? Array.from({ length: Number(arr[2]) }, () => fill({ ...p, type: arr[1] } as AbiParameter)) : [fill({ ...p, type: arr[1] } as AbiParameter)]
@@ -65,7 +73,11 @@ describe('the bundled registry', () => {
         total++
         if ('reading' in r) read++
         // made-up arguments may not fit (an empty slice, arrays of other lengths); a path never fails
-        else expect(r, `${key} ${sig}`).toMatchObject({ why: 'no-fit', detail: expect.stringMatching(/out of range|differ in length/) })
+        else {
+          // Production descriptors also restrict values to lists or interpret packed amount/date fields.
+          const why = live ? /out of range|differ in length|isn’t one the description allows|(?:a date|an amount) that isn’t a number/ : /out of range|differ in length/
+          expect(r, `${key} ${sig}`).toMatchObject({ why: 'no-fit', detail: expect.stringMatching(why) })
+        }
       }
     }
     expect(total).toBeGreaterThan(100)
