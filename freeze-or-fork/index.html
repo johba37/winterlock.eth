@@ -242,8 +242,8 @@
                 </div>
                 <ol class="step-list">
                   <li><span><b>Upgrade.</b> Already off elliptic curves before the fork lands.</span></li>
-                  <li><span><b>Migration.</b> Planned: switches in place to the protocol’s own check at the same signer address.</span></li>
-                  <li><span><b>After fork.</b> Same Safe address, same place in the Safe (shown on Sepolia with an earlier version of the signer and a stand-in check).</span></li>
+                  <li><span><b>Migration.</b> Planned: after the fork, one transaction switches a signer in place to the protocol’s own check, at the same signer address.</span></li>
+                  <li><span><b>After fork.</b> Same Safe address, same place in the Safe (shown on Sepolia with an earlier version of the signer and a stand-in check). From then on the Safe sends its own transactions, with no relayer.</span></li>
                 </ol>
               </div>
             </div>
@@ -296,7 +296,7 @@
         </div>
 
         <div class="note note--protected">
-          <p><b>A Safe with hash-based signers is already there.</b> At the fork, Winterlock signers switch in place to the protocol’s own check. That switch is planned, <a href="https://github.com/winterlock-eth/winterlock/issues/66" rel="noopener noreferrer">on our roadmap</a>, and was shown on Sepolia with an earlier version of the signer and a stand-in for the protocol’s check.</p>
+          <p><b>A Safe with hash-based signers is already there.</b> At the fork, Winterlock signers switch in place to the protocol’s own check. That switch is planned, <a href="https://github.com/winterlock-eth/winterlock/issues/66" rel="noopener noreferrer">on our roadmap</a>, and was shown on Sepolia with an earlier version of the signer and a stand-in for the protocol’s check. After the fork, one transaction moves your signer onto that check, and from then on your Safe sends its own transactions, with no relayer.</p>
         </div>
 
         <div class="cluster">
@@ -344,7 +344,7 @@
               </div>
               <div class="stack stack--sm">
                 <h3>After the fork</h3>
-                <p>It switches over in place: planned, <a href="https://github.com/winterlock-eth/winterlock/issues/66" rel="noopener noreferrer">on our roadmap</a>. The switch was shown on Sepolia with an earlier version of the signer, <code>CombinedOwner</code>: each signer’s main key moved to the protocol’s key type and named the protocol’s check — same signer address, same 24 words, same place in the Safe. No network runs the protocol’s check yet, so a stand-in answered for it. The current signer, <code>AdminOwner</code>, has no such switch yet.</p>
+                <p>It switches over in place: planned, <a href="https://github.com/winterlock-eth/winterlock/issues/66" rel="noopener noreferrer">on our roadmap</a>. After the fork, each signer moves onto the protocol’s check with one transaction, and from then on the Safe sends its own transactions, with no relayer. The switch was shown on Sepolia with an earlier version of the signer, <code>CombinedOwner</code>: each signer’s main key moved to the protocol’s key type and named the protocol’s check — same signer address, same 24 words, same place in the Safe. No network runs the protocol’s check yet, so a stand-in answered for it. The current signer, <code>AdminOwner</code>, has no such switch yet.</p>
               </div>
             </div>
           </div>
