@@ -22,7 +22,9 @@
 //     block numbers, numbers of requests or endpoint's own words, and what to do about older Safes
 //     with its link; with a relayer that lists Safes by owner, asking it next lists the team Safe
 //     once, with every way;
-//   - at 360 px, the panel's width, nothing is wider than the page wherever Safes are listed;
+//   - at 360 px, the panel's width, and at 320 px, nothing is wider than the page wherever Safes
+//     are listed, and each listed Safe's short address is whole: never cut by its row, the button
+//     beside it going under it where there is no room (#97);
 //   - the list without it, this browser's keys still enrolled there: "Add" adds it, as before;
 //   - Safe's service switched off: it isn't offered, and the panel says why.
 // With a relayer build that lists Safes by owner, a second test:
@@ -30,7 +32,8 @@
 //     transaction there at the relayer: "Ask the relayer" finds both, labelled as its, each checked
 //     on chain; "Add" on the one where this browser has no keys opens the join flow;
 //   - the list emptied, this browser's keys still enrolled in the team Safe: "Add" adds it.
-// Spends nothing: nothing is sent to Sepolia itself. E2E_SHOTS=<dir> keeps pictures at 360 px.
+// Spends nothing: nothing is sent to Sepolia itself. E2E_SHOTS=<dir> keeps pictures at 360 and
+// 320 px.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
 // relayer's build.
@@ -51,24 +54,44 @@ const SHOTS = process.env.E2E_SHOTS
 /** The side panel's width. */
 const PANEL = { width: 360, height: 800 }
 
-/** A picture of Find your Safes, or of the whole page where it isn't shown, where E2E_SHOTS names
- * a folder. */
+/** The widths checked: the side panel's 360 px, and 320 px. The side panel loses about 15 px to
+ * its own scroll bar, which the test's browser hides, and 320 px is the narrowest Chrome lets it be. */
+const WIDTHS = [PANEL.width, 320]
+
+/** Pictures of Find your Safes, or of the whole page where it isn't shown, at each width, where
+ * E2E_SHOTS names a folder: {name}-360.png and {name}-320.png. */
 async function shot(p: Page, name: string) {
   if (!SHOTS) return
   mkdirSync(SHOTS, { recursive: true })
-  const find = p.getByTestId('find-safes')
-  const path = joinPath(SHOTS, `${name}.png`)
-  if (await find.count()) await find.screenshot({ path })
-  else await p.screenshot({ path, fullPage: true })
+  for (const width of WIDTHS) {
+    await p.setViewportSize({ ...PANEL, width })
+    const find = p.getByTestId('find-safes')
+    const path = joinPath(SHOTS, `${name}-${width}.png`)
+    if (await find.count()) await find.screenshot({ path })
+    else await p.screenshot({ path, fullPage: true })
+  }
+  await p.setViewportSize(PANEL)
 }
 
-/** Nothing on the page is wider than the panel: no scroll bar across it. At 360 px, and at 320 px:
- * the side panel loses about 15 px to its own scroll bar, which the test's browser hides, and 320 px
- * is the narrowest Chrome lets it be (before #82 a listed Safe kept the page at 345 px). */
+/** At each width: nothing on the page is wider than the panel, so no scroll bar across it (before
+ * #82 a listed Safe kept the page at 345 px); and each listed Safe's short address is whole (#97):
+ * not cut by its own box, ending in the address's last characters, inside its row. */
 async function noSideScroll(p: Page) {
-  for (const width of [PANEL.width, 320]) {
+  for (const width of WIDTHS) {
     await p.setViewportSize({ ...PANEL, width })
     await expect.poll(() => p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    const cut = await p.getByTestId('found-address').evaluateAll((l) =>
+      l.flatMap((e) => {
+        const row = e.closest('[data-testid="found-safe"]')!
+        const safe = row.getAttribute('data-safe')!
+        const [a, r] = [e.getBoundingClientRect(), row.getBoundingClientRect()]
+        const whole = e.scrollWidth <= e.clientWidth
+        const ends = (e.textContent ?? '').endsWith(safe.slice(-8))
+        const inside = a.left >= r.left - 0.5 && a.right <= r.right + 0.5
+        return whole && ends && inside ? [] : [{ safe, text: e.textContent, scrollWidth: e.scrollWidth, clientWidth: e.clientWidth, ends, inside }]
+      }),
+    )
+    expect(cut, `short addresses cut at ${width} px`).toEqual([])
   }
   await p.setViewportSize(PANEL)
 }
