@@ -217,6 +217,14 @@ details:not(.disclosure) > summary {
   border-bottom: var(--rule-w) solid var(--rule);
 }
 
+/* ---- The welcome (screens/onboarding.tsx): each choice's button, its line close under it ----- */
+
+.welcome-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 /* ---- The home (screens/safe.tsx): the balance, Send and Receive, then rows ------------------- */
 
 .send-receive {

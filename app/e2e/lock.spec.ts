@@ -3,7 +3,7 @@
 // the password's screens stay for the test to fill in (e2e/admin.ts, unlockWhenAsked).
 
 import { type Page, expect, test } from '@playwright/test'
-import { PASSWORD, deviceRecord } from './admin'
+import { PASSWORD, deviceRecord, pickWord } from './admin'
 
 const t = (p: Page, id: string) => p.getByTestId(id)
 const OWNER = '0x1111111111111111111111111111111111111111'
@@ -97,7 +97,7 @@ test('a password before the setup; a reload locks; a wrong password; lock now; s
   await t(page, 'browser-new').click()
   const words = (await t(page, 'admin-words').getAttribute('data-value'))!.split(' ')
   await t(page, 'admin-words-written').click()
-  for (let i = 0; i < 3; i++) await t(page, `check-word-${i}`).fill(words[Number(await t(page, `check-word-${i}`).getAttribute('data-position')) - 1])
+  for (let i = 0; i < 3; i++) await pickWord(page, i, words)
   await t(page, 'check-submit').click()
   await expect(t(page, 'owner-read')).toBeVisible({ timeout: 60_000 })
   await t(page, 'key-next').click()
@@ -216,7 +216,7 @@ test('the auto-lock: an hour without input locks; input keeps it open', async ({
   await expect(t(page, 'setup-choose')).toBeVisible({ timeout: 30_000 })
   await page.clock.fastForward('50:00')
   // input: a click on the screen's title (the screen's middle is a button that goes on)
-  await page.getByRole('heading', { name: 'Your admin key' }).click()
+  await page.getByRole('heading', { name: 'More options' }).click()
   await page.clock.fastForward('50:00')
   await expect(t(page, 'setup-choose')).toBeVisible()
   await page.clock.fastForward('11:00')

@@ -24,7 +24,7 @@ import { EmptySlot } from './screens/slots'
 import { OwnersScreen } from './screens/owners'
 import { MoveAdminKey } from './screens/admin-move'
 import { AdminJoin } from './screens/admin-join'
-import { ChooseAdminDevice, PairDevice, ReadAdminKey } from './screens/setup'
+import { ChooseAdminDevice, PairDevice, ReadAdminKey, StartSetup } from './screens/setup'
 import { HeaderExtra, Screen } from './ui'
 import { joinedSafes } from './lib/admin-join'
 import { type Chosen, currentSafe } from './lib/current'
@@ -187,6 +187,8 @@ function page(path: string, adminDevice: AdminDeviceRecord | null, earlierOwner 
     if (earlierOwner && p[0] === 'join') return <EarlierOwnerScreen title="Join a Safe" />
     if (earlierOwner && p[0] === 'slot') return <EarlierOwnerScreen title={`Take the key out of slot ${p[1] ?? ''}`} />
     if (earlierOwner && p[0] === 'admin-key') return <EarlierOwnerScreen title="Move your admin key" />
+    // the first screen after a setup that came from the welcome's "I have a Safe"
+    if (p[0] === 'join' && p[1] === 'first') return <AdminJoin key="first" first />
     if (p[0] === 'join') return <AdminJoin key={p.slice(1).join('/')} safe={p[1]} chain={p[2]} />
     // dapps reach a browser under an AdminOwner through the extension (lib/dapp-ext.ts)
     if (p[0] === 'dapp') return <DappAskScreen />
@@ -196,6 +198,7 @@ function page(path: string, adminDevice: AdminDeviceRecord | null, earlierOwner 
     if (p[0] === 'owner') return <AdminHome back="/" />
     return <Home />
   }
+  if (p[0] === 'setup' && p[1] === 'start') return <StartSetup intent={p[2]} />
   if (p[0] === 'setup' && p[1] === 'key') return <ReadAdminKey />
   if (p[0] === 'setup' && p[1] === 'pair') return <PairDevice />
   if (p[0] === 'setup') return <ChooseAdminDevice />
@@ -243,7 +246,7 @@ function safePage(p: string[]) {
   if (p[3] === 'send') return <Send key={`${chain}/${safe}/send/${p[4] ?? ''}`} chain={chain} safe={safe} nonce={/^\d+$/.test(p[4] ?? '') ? Number(p[4]) : undefined} />
   if (p[3] === 'owners') return <OwnersScreen key={`${chain}/${safe}/owners`} chain={chain} safe={safe} />
   if (p[3] === 'batch') return <BatchScreen key={`${chain}/${safe}/batch`} chain={chain} safe={safe} />
-  if (p[3] === 'receive') return <Receive key={`${chain}/${safe}/receive`} chain={chain} safe={safe} />
+  if (p[3] === 'receive') return <Receive key={`${chain}/${safe}/receive/${p[4] ?? ''}`} chain={chain} safe={safe} move={p[4] === 'move'} />
   if (p[3] === 'waiting') return <SafeScreen key={`${chain}/${safe}/waiting`} chain={chain} safe={safe} view="waiting" />
   return <SafeHome key={`${chain}/${safe}`} chain={chain} safe={safe} />
 }

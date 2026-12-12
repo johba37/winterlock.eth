@@ -25,6 +25,7 @@ import {
   watchVault,
 } from '../lib/vault'
 import { ErrorLine, HeaderExtra, HoldButton, Panel, Progress, Screen, go, useAction } from '../ui'
+import { passwordRoute } from './setup'
 
 function useVault(db: IDBDatabase) {
   const [, setN] = useState(0)
@@ -76,7 +77,7 @@ export function VaultGate(props: { path: string; children: ComponentChildren }) 
   if (v.status === 'none' && (v.plain || props.path.startsWith('/setup')))
     return (
       <Bare>
-        <CreatePassword migrate={v.plain} />
+        <CreatePassword migrate={v.plain} path={props.path} />
       </Bare>
     )
   if (shown !== v.status)
@@ -144,7 +145,8 @@ export function Forgotten() {
 }
 
 /** The first password: before the setup, or for the keys a browser holds from before encryption. */
-export function CreatePassword(props: { migrate: boolean }) {
+/** `path`: where the setup opens, which gives the setup's route (E-3) its stops. */
+export function CreatePassword(props: { migrate: boolean; path?: string }) {
   const db = useApp().env.db
   const [a, setA] = useState('')
   const [b, setB] = useState('')
@@ -158,7 +160,7 @@ export function CreatePassword(props: { migrate: boolean }) {
     })
   }
   return (
-    <Screen title="Choose a password" back={props.migrate ? undefined : '/'} testid="vault-create">
+    <Screen title="Choose a password" back={props.migrate ? undefined : '/'} testid="vault-create" route={!props.migrate && props.path?.startsWith('/setup') ? passwordRoute(props.path) : null}>
       <Panel>
         {props.migrate ? (
           <p>

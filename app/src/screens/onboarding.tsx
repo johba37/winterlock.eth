@@ -12,27 +12,45 @@ import { Addr, Panel, Screen, go } from '../ui'
 export const EARLIER_RELEASE = 'https://github.com/winterlock-eth/winterlock/releases/tag/extension-v0.1.0'
 
 export function Welcome() {
+  const can = mayHoldKeys()
   return (
     <Screen title="Winterlock" testid="welcome">
       <Panel>
         <p data-testid="welcome-what">
-          <strong>Sign with keys a quantum computer can’t break.</strong> Set up this browser, then make your Winterlock Wallet or join a team’s Safe.
+          <strong>Sign with keys a quantum computer can’t break.</strong>
         </p>
         <p class="t-muted t-small">Research prototype on the Sepolia test network. The contracts are not audited: use test funds only.</p>
       </Panel>
-      {!mayHoldKeys() && <InstallFirst />}
-      <div class="actions">
-        <button class="btn btn--primary" type="button" data-testid="go-setup" disabled={!mayHoldKeys()} onClick={() => go('/setup')}>
-          Set up this browser
-        </button>
+      {!can && <InstallFirst />}
+      <div class="stack" data-testid="welcome-choices">
+        <Choice testid="welcome-create" primary disabled={!can} to="/setup/start/create" label="Create a new wallet" line="A Winterlock Wallet of your own, from 12 new words." />
+        <Choice testid="welcome-wallet" disabled={!can} to="/setup/start/wallet" label="I have a wallet" line="Make a Winterlock Wallet, then move your funds into it." />
+        <Choice testid="welcome-safe" disabled={!can} to="/setup/start/safe" label="I have a Safe" line="Same address, one more signer." />
       </div>
-      <p class="t-muted t-small" data-testid="welcome-admin-key">
-        Setup makes your admin key from 12 words. Keep it in this browser to try Winterlock, or on an offline device: an old phone or the Winterlock board.
-      </p>
+      <div>
+        <a class="more-link" href="#/setup" data-testid="go-setup">
+          More options<span aria-hidden="true"> →</span>
+        </a>
+        <p class="t-muted t-small" data-testid="welcome-admin-key">
+          Keep your admin key on an old phone or the Winterlock board, or bring your 12 words to this browser.
+        </p>
+      </div>
       <p class="t-small">
         <a href="#/settings">Settings</a>
       </p>
     </Screen>
+  )
+}
+
+/** One of the welcome's choices: its button, and one small line under it. */
+function Choice(props: { label: string; line: string; to: string; testid: string; primary?: boolean; disabled?: boolean }) {
+  return (
+    <div class="welcome-choice">
+      <button class={`btn ${props.primary ? 'btn--primary' : 'btn--secondary'}`} type="button" data-testid={props.testid} disabled={props.disabled} onClick={() => go(props.to)}>
+        {props.label}
+      </button>
+      <p class="t-muted t-small">{props.line}</p>
+    </div>
   )
 }
 
