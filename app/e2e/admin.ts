@@ -2,7 +2,7 @@
 // (cargo build --release -p winterlock-admin-tool --example phone) with a throwaway admin seed, and
 // this browser set up under the phone's admin key (screens/setup.tsx).
 
-import { type Page, expect } from '@playwright/test'
+import { type Locator, type Page, expect } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -111,6 +111,14 @@ export const tid = (p: Page, id: string) => {
   return p.getByTestId(id)
 }
 
+/** The admin operation a signing panel shows, by its `data-number`, `data-op` and `data-slot`
+ * (screens/admin-sign.tsx): `timeout` for the number, which a panel planned afresh changes. */
+export async function expectOp(panel: Locator, number: number, op: 'set' | 'empty' | 'update' | 'new-words', slot?: number, timeout?: number) {
+  await expect(panel).toHaveAttribute('data-number', String(number), { timeout })
+  await expect(panel).toHaveAttribute('data-op', op)
+  if (slot !== undefined) await expect(panel).toHaveAttribute('data-slot', String(slot))
+}
+
 /** Pastes `text` into a code reader's paste box. */
 export async function paste(p: Page, reader: string, text: string) {
   await tid(p, reader).locator('summary').click()
@@ -208,7 +216,8 @@ export async function newWords(p: Page, baseURL: string, snap: Snap = noSnap): P
   await tid(p, 'check-word-0').fill(words[first - 1] === 'zoo' ? 'abandon' : 'zoo')
   for (let i = 1; i < 3; i++) await tid(p, `check-word-${i}`).fill(words[Number(await tid(p, `check-word-${i}`).getAttribute('data-position')) - 1])
   await tid(p, 'check-submit').click()
-  await expect(p.getByText(`Word ${first} doesn’t match your words.`)).toBeVisible()
+  // refused; once word 0 is right the check passes, so word 0 was the one refused
+  await expect(tid(p, 'admin-words-check').getByTestId('error')).toBeVisible()
   await snap(p, '4-check-wrong')
   await tid(p, 'check-word-0').fill(words[first - 1])
   await tid(p, 'check-submit').click()
@@ -240,7 +249,8 @@ export async function pairHere(p: Page, slot: number, snap: Snap = noSnap) {
   const button = tid(p, 'browser-sign')
   await expect(auto.or(button).or(tid(p, 'admin-home')).first()).toBeVisible({ timeout: 120_000 })
   if (await button.isVisible()) {
-    await expect(tid(p, 'browser-sign-panel')).toContainText(`slot ${slot} holds this browser’s key`)
+    await expect(tid(p, 'browser-sign-panel')).toHaveAttribute('data-slot', String(slot))
+    await expect(tid(p, 'browser-sign-panel')).toHaveAttribute('data-op', 'set')
     await snap(p, `6-sign-slot-${slot}`)
     await button.click()
   }

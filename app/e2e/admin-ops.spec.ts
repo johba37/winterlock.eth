@@ -26,7 +26,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join as joinPath } from 'node:path'
 import { type Address, getAddress } from 'viem'
-import { deviceRecord, havePhone, haveWords, newAdminSeed, newWords, paste, phone, phoneWithLog, tid, useRelayer } from './admin'
+import { deviceRecord, expectOp, havePhone, haveWords, newAdminSeed, newWords, paste, phone, phoneWithLog, tid, useRelayer } from './admin'
 import { LocalChain, useLocalRpc } from './local'
 import { TestRelayer, haveRelayerBuild } from './relayer'
 
@@ -61,7 +61,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
   async function toPairing(p: Page, number: number, slot: number) {
     await tid(p, 'key-next').click()
     await expect(tid(p, 'browser-sign-panel')).toBeVisible({ timeout: 120_000 })
-    await expect(tid(p, 'browser-sign-panel')).toContainText(`Operation ${number}: slot ${slot} holds this browser’s key`)
+    await expectOp(tid(p, 'browser-sign-panel'), number, 'set', slot)
     await expect(tid(p, 'pair-one-at-a-time')).toBeVisible()
     await expect(tid(p, 'relayer-unread')).toHaveCount(0)
   }
@@ -131,11 +131,10 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     await toPairing(p2, 1, 1)
     await pairedAtOnce(p1, 1, 1)
     await tid(p2, 'browser-sign').click()
-    await expect(tid(p2, 'pair-clash')).toContainText('Operation 1 of your owner is another operation at the relayer.')
-    await expect(tid(p2, 'pair-clash')).toContainText('This browser’s operation 1 is never used.')
+    await expect(tid(p2, 'pair-clash')).toHaveAttribute('data-reason', 'taken')
     expect(await listed(owner)).toEqual([1])
     await tid(p2, 'pair-again').click()
-    await expect(tid(p2, 'browser-sign-panel')).toContainText('Operation 2: slot 2 holds this browser’s key', { timeout: 120_000 })
+    await expectOp(tid(p2, 'browser-sign-panel'), 2, 'set', 2, 120_000)
     await signHere(p2)
     expect(await listed(owner)).toEqual([1, 2])
     const [d1, d2] = [await deviceRecord(p1), await deviceRecord(p2)]
@@ -167,9 +166,10 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     await expect(tid(p1, 'slot-3')).toHaveAttribute('data-holds', 'empty')
     await expect(tid(p1, 'empty-slot-1')).toHaveCount(0)
     await tid(p1, 'empty-slot-2').click()
+    // exact words: the warning before signing, that the key taken out stops signing everywhere
     await expect(tid(p1, 'empty-warning')).toContainText('stops signing for every Safe your owner is in, on every chain', { timeout: 60_000 })
     await expect(tid(p1, 'empty-admin-key')).toBeVisible()
-    await expect(tid(p1, 'browser-sign-panel')).toContainText('Operation 3: slot 2 is emptied')
+    await expectOp(tid(p1, 'browser-sign-panel'), 3, 'empty', 2)
     await tid(p1, 'browser-sign').click()
     // handed in, and sent by the relayer at once
     await expect(tid(p1, `apply-${SEPOLIA}`)).toHaveAttribute('data-status', 'applied', { timeout: 300_000 })
@@ -185,7 +185,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     await expect(tid(p2, `chain-${SEPOLIA}-status`)).toHaveAttribute('data-status', 'removed', { timeout: 60_000 })
     await expect(tid(p2, 'slot-2')).toHaveAttribute('data-holds', 'empty')
     await p2.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
-    await expect(tid(p2, 'chain-problem')).toContainText('no longer holds this browser’s key', { timeout: 60_000 })
+    await expect(tid(p2, 'chain-problem')).toHaveAttribute('data-behind', 'no', { timeout: 60_000 })
     await expect(tid(p2, 'new-transfer')).toBeDisabled()
   })
 
@@ -211,16 +211,16 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     // answer is kept in its list only, and its home shows it signed, not sent
     await p1.route(handIn, (r) => r.abort())
     await p1.goto(`${baseURL}/#/slot/3`)
-    await expect(tid(p1, 'browser-sign-panel')).toContainText('Operation 4: slot 3 is emptied', { timeout: 60_000 })
+    await expectOp(tid(p1, 'browser-sign-panel'), 4, 'empty', 3, 60_000)
     await tid(p1, 'browser-sign').click()
     await expect(tid(p1, 'empty-retry')).toBeVisible({ timeout: 120_000 })
     await p1.unroute(handIn)
     expect(await listed(owner)).toEqual([1, 2, 3])
     await p1.goto(`${baseURL}/#/owner`)
-    await expect(tid(p1, `chain-${SEPOLIA}-counter`)).toContainText('1 more signed, not sent here yet', { timeout: 60_000 })
+    await expect(tid(p1, `chain-${SEPOLIA}-counter`)).toHaveAttribute('data-behind', '1', { timeout: 60_000 })
     // “Send them now”: what the relayer lacks is handed in first, then sent
     await tid(p1, `apply-now-${SEPOLIA}`).click()
-    await expect(tid(p1, `chain-${SEPOLIA}-counter`)).toContainText('4 admin operations applied', { timeout: 300_000 })
+    await expect(tid(p1, `chain-${SEPOLIA}-counter`)).toHaveAttribute('data-applied', '4', { timeout: 300_000 })
     await expect(tid(p1, `apply-now-${SEPOLIA}`)).toHaveCount(0)
     expect(await listed(owner)).toEqual([1, 2, 3, 4])
     await expect(tid(p1, 'slot-3')).toHaveAttribute('data-holds', 'empty', { timeout: 60_000 })
@@ -233,20 +233,20 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     await signHere(p4)
     await p1.route(handIn, (r) => r.abort())
     await p1.goto(`${baseURL}/#/slot/2`)
-    await expect(tid(p1, 'browser-sign-panel')).toContainText('Operation 6: slot 2 is emptied', { timeout: 60_000 })
+    await expectOp(tid(p1, 'browser-sign-panel'), 6, 'empty', 2, 60_000)
     await tid(p1, 'browser-sign').click()
     await expect(tid(p1, 'empty-retry')).toBeVisible({ timeout: 120_000 })
     await p1.unroute(handIn)
     expect(await listed(owner)).toEqual([1, 2, 3, 4, 5])
     await p1.goto(`${baseURL}/#/slot/3`)
-    await expect(tid(p1, 'browser-sign-panel')).toContainText('Operation 7: slot 3 is emptied', { timeout: 60_000 })
+    await expectOp(tid(p1, 'browser-sign-panel'), 7, 'empty', 3, 60_000)
     await tid(p1, 'browser-sign').click()
     await expect(tid(p1, 'empty-done')).toBeVisible({ timeout: 300_000 })
     expect(await listed(owner)).toEqual([1, 2, 3, 4, 5, 6, 7])
     await p1.goto(`${baseURL}/#/owner`)
     await expect(tid(p1, 'slot-2')).toHaveAttribute('data-holds', 'empty', { timeout: 60_000 })
     await expect(tid(p1, 'slot-3')).toHaveAttribute('data-holds', 'empty')
-    await expect(tid(p1, `chain-${SEPOLIA}-counter`)).toContainText('7 admin operations applied')
+    await expect(tid(p1, `chain-${SEPOLIA}-counter`)).toHaveAttribute('data-applied', '7')
   })
 
   test('a pairing the relayer hasn’t taken: no device record until it holds it; another browser’s operation under the number, and it pairs under the next', async ({ browser, baseURL }) => {
@@ -264,7 +264,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     // the first's answer doesn't reach the relayer: it waits, with no device record
     await a.route(handIn, (r) => r.abort())
     await tid(a, 'browser-sign').click()
-    await expect(tid(a, 'pair-waiting')).toContainText('Operation 2: signed, and waiting for the relayer', { timeout: 120_000 })
+    await expect(tid(a, 'pair-waiting')).toHaveAttribute('data-number', '2', { timeout: 120_000 })
     expect(await deviceRecord(a)).toBeUndefined()
     // a reload comes back to the hand-in, and still no record
     await a.reload()
@@ -281,10 +281,10 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     // the first asks again: operation 2 is the other browser's, so it pairs under 3
     await a.unroute(handIn)
     await tid(a, 'pair-ask-again').click()
-    await expect(tid(a, 'pair-clash')).toContainText('is never used', { timeout: 120_000 })
+    await expect(tid(a, 'pair-clash')).toHaveAttribute('data-reason', 'taken', { timeout: 120_000 })
     expect(await deviceRecord(a)).toBeUndefined()
     await tid(a, 'pair-again').click()
-    await expect(tid(a, 'browser-sign-panel')).toContainText('Operation 3: slot 3 holds this browser’s key', { timeout: 120_000 })
+    await expectOp(tid(a, 'browser-sign-panel'), 3, 'set', 3, 120_000)
     await signHere(a)
     const d = await deviceRecord(a)
     expect([d.slot, d.setting]).toEqual([3, 3])
@@ -310,28 +310,28 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     // B takes slot 3's key out, and its hand-in doesn't reach the relayer: 4 is in B's list only
     await b.route(handIn, (r) => r.abort())
     await b.goto(`${baseURL}/#/slot/3`)
-    await expect(tid(b, 'browser-sign-panel')).toContainText('Operation 4: slot 3 is emptied', { timeout: 60_000 })
+    await expectOp(tid(b, 'browser-sign-panel'), 4, 'empty', 3, 60_000)
     await tid(b, 'browser-sign').click()
     await expect(tid(b, 'empty-retry')).toBeVisible({ timeout: 120_000 })
     await b.unroute(handIn)
     // B plans slot 1's emptying as 5, on its own 4
     await b.goto(`${baseURL}/#/slot/1`)
-    await expect(tid(b, 'browser-sign-panel')).toContainText('Operation 5: slot 1 is emptied', { timeout: 60_000 })
+    await expectOp(tid(b, 'browser-sign-panel'), 5, 'empty', 1, 60_000)
     // meanwhile the first browser's 4 (slot 2's key out) is handed in and applied
     await p1.goto(`${baseURL}/#/slot/2`)
-    await expect(tid(p1, 'browser-sign-panel')).toContainText('Operation 4: slot 2 is emptied', { timeout: 60_000 })
+    await expectOp(tid(p1, 'browser-sign-panel'), 4, 'empty', 2, 60_000)
     await tid(p1, 'browser-sign').click()
     await expect(tid(p1, 'empty-done')).toBeVisible({ timeout: 300_000 })
     expect(await listed(owner)).toEqual([1, 2, 3, 4])
 
     // B's 5 was planned on an owner without slot 3's key and with slot 2's: never used
     await tid(b, 'browser-sign').click()
-    await expect(tid(b, 'empty-clash')).toContainText('changed after this browser planned it', { timeout: 120_000 })
-    await expect(tid(b, 'empty-clash')).toContainText('Sign it again')
+    await expect(tid(b, 'empty-clash')).toHaveAttribute('data-reason', 'stopped', { timeout: 120_000 })
+    await expect(tid(b, 'empty-again')).toBeVisible()
     expect(await listed(owner)).toEqual([1, 2, 3, 4])
     // signed again, on the owner as it is: 5 goes, on top of the first browser's 4
     await tid(b, 'empty-again').click()
-    await expect(tid(b, 'browser-sign-panel')).toContainText('Operation 5: slot 1 is emptied', { timeout: 60_000 })
+    await expectOp(tid(b, 'browser-sign-panel'), 5, 'empty', 1, 60_000)
     await tid(b, 'browser-sign').click()
     await expect(tid(b, 'empty-done')).toBeVisible({ timeout: 300_000 })
     expect(await listed(owner)).toEqual([1, 2, 3, 4, 5])
@@ -362,13 +362,13 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     await expect(tid(p3, `chain-${SEPOLIA}-status`)).toHaveAttribute('data-status', 'active', { timeout: 300_000 })
     // the relayer's list read: its operation 2 is another one
     await tid(p2, 'browser-sign').click()
-    await expect(tid(p2, 'pair-clash')).toContainText('is never used', { timeout: 120_000 })
+    await expect(tid(p2, 'pair-clash')).toHaveAttribute('data-reason', 'taken', { timeout: 120_000 })
     await expect(tid(p2, 'admin-home')).toHaveCount(0)
     // the relayer's list not read: the chain has passed 2, and slot 2 holds another key under it
     // (the chain alone can't tell another operation from one that changed nothing: it says neither)
     await p4.route('**/admin-operations/0x*', (r) => r.abort())
     await tid(p4, 'browser-sign').click()
-    await expect(tid(p4, 'pair-clash')).toContainText('Number 2 of your owner is used up on Sepolia, and operation 2 didn’t do this there.', { timeout: 120_000 })
+    await expect(tid(p4, 'pair-clash')).toHaveAttribute('data-reason', 'used-up', { timeout: 120_000 })
     await expect(tid(p4, 'admin-home')).toHaveCount(0)
     expect(await listed(owner)).toEqual([1, 2])
   })
@@ -391,21 +391,21 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     // the first and the third plan operation 4 to empty slot 2; the second, to empty slot 1
     for (const p of [p1, p3]) {
       await p.goto(`${baseURL}/#/slot/2`)
-      await expect(tid(p, 'browser-sign-panel')).toContainText('Operation 4: slot 2 is emptied', { timeout: 60_000 })
+      await expectOp(tid(p, 'browser-sign-panel'), 4, 'empty', 2, 60_000)
     }
     await p2.goto(`${baseURL}/#/slot/1`)
-    await expect(tid(p2, 'browser-sign-panel')).toContainText('Operation 4: slot 1 is emptied', { timeout: 60_000 })
+    await expectOp(tid(p2, 'browser-sign-panel'), 4, 'empty', 1, 60_000)
     // the second's is answered, handed in and applied
     await tid(p2, 'browser-sign').click()
     await expect(tid(p2, 'empty-done')).toBeVisible({ timeout: 300_000 })
     // the relayer's list read: its operation 4 is another one, and slot 2 keeps its key
     await tid(p3, 'browser-sign').click()
-    await expect(tid(p3, 'empty-clash')).toContainText('is never used', { timeout: 120_000 })
+    await expect(tid(p3, 'empty-clash')).toHaveAttribute('data-reason', 'taken', { timeout: 120_000 })
     await expect(tid(p3, 'empty-done')).toHaveCount(0)
     // the relayer's list not read: the chain has passed 4, and slot 2 still holds its key
     await p1.route('**/admin-operations/0x*', (r) => r.abort())
     await tid(p1, 'browser-sign').click()
-    await expect(tid(p1, 'empty-clash')).toContainText('Number 4 of your owner is used up on Sepolia, and operation 4 didn’t do this there.', { timeout: 120_000 })
+    await expect(tid(p1, 'empty-clash')).toHaveAttribute('data-reason', 'used-up', { timeout: 120_000 })
     await expect(tid(p1, 'empty-done')).toHaveCount(0)
     await p1.unroute('**/admin-operations/0x*')
     await p1.goto(`${baseURL}/#/owner`)
@@ -425,7 +425,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
       await expect(tid(p, 'owner-read')).toBeVisible()
       await tid(p, 'key-next').click()
       await expect(tid(p, 'request-qr')).toBeVisible({ timeout: 120_000 })
-      await expect(p.locator('h2', { hasText: `Operation ${number}: slot ${slot} holds this browser’s key` })).toBeVisible()
+      await expectOp(tid(p, 'phone-sign-panel'), number, 'set', slot)
       return (await tid(p, 'request-qr').getAttribute('data-value'))!
     }
     const signed = (r: ReturnType<typeof phoneWithLog>) => {
@@ -446,13 +446,14 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     expect(signed(phoneWithLog(seed, log, ['sign'], r1)).length).toBeGreaterThan(0)
 
     await tid(p2, 'phone-refused').click()
-    await expect(tid(p2, 'phone-earlier-why')).toContainText('This browser didn’t ask for it')
+    await expect(tid(p2, 'phone-earlier-why')).toHaveAttribute('data-asked', '0')
     // the phone shows that answer again; the second browser shows what it does, and keeps nothing yet
     await paste(p2, 'answer-reader', signed(phoneWithLog(seed, log, ['again', '1'])))
+    // exact words: what an answer this browser never asked for does to the owner, shown before it is handed in
     await expect(tid(p2, 'phone-other-what')).toContainText('into slot 1, which is empty', { timeout: 60_000 })
     await tid(p2, 'phone-other-keep').click()
     // handed in; its own pairing goes on under 2, slot 2
-    await expect(p2.locator('h2', { hasText: 'Operation 2: slot 2 holds this browser’s key' })).toBeVisible({ timeout: 120_000 })
+    await expectOp(tid(p2, 'phone-sign-panel'), 2, 'set', 2, 120_000)
     const r2b = (await tid(p2, 'request-qr').getAttribute('data-value'))!
     await paste(p2, 'answer-reader', signed(phoneWithLog(seed, log, ['sign'], r2b)))
     await expect(tid(p2, 'admin-home')).toBeVisible({ timeout: 120_000 })
@@ -494,9 +495,10 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     expect(await haveWords(p4, baseURL!, words)).toBe(owner)
     await tid(p4, 'key-next').click()
     await expect(tid(p4, 'slots-full')).toBeVisible({ timeout: 120_000 })
+    // exact words: the warning before a key is replaced, that it stops signing everywhere
     await expect(tid(p4, 'slots-full')).toContainText('stops signing for every Safe your owner is in')
     await tid(p4, 'replace-slot-2').click()
-    await expect(tid(p4, 'browser-sign-panel')).toContainText('Operation 4: slot 2 holds this browser’s key', { timeout: 120_000 })
+    await expectOp(tid(p4, 'browser-sign-panel'), 4, 'set', 2, 120_000)
     await expect(tid(p4, 'pair-replaces')).toBeVisible()
     await signHere(p4)
     expect(await listed(owner)).toEqual([1, 2, 3, 4])

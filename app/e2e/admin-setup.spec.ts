@@ -10,7 +10,7 @@ import { expect, test } from '@playwright/test'
 import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { getAddress } from 'viem'
-import { havePhone, newAdminSeed, phone as phoneWith, relayerList, tid } from './admin'
+import { expectOp, havePhone, newAdminSeed, phone as phoneWith, relayerList, tid } from './admin'
 import { ANVIL, freePort, useLocalRpc } from './local'
 
 // a throwaway admin seed, new each run: its owner exists on no chain
@@ -65,7 +65,7 @@ test.describe('AdminOwner setup', () => {
 
     // the device key, then the request: operation 1, slot 1
     await expect(tid(page, 'request-qr')).toBeVisible({ timeout: 120_000 })
-    await expect(page.getByText('Operation 1: slot 1 holds this browser’s key')).toBeVisible()
+    await expectOp(tid(page, 'phone-sign-panel'), 1, 'set', 1)
     await expect(tid(page, 'check-code')).not.toBeEmpty()
     const request = (await tid(page, 'request-qr').getAttribute('data-value'))!
     const parts = phone('sign', request)
@@ -81,8 +81,9 @@ test.describe('AdminOwner setup', () => {
     await expect(tid(page, 'admin-home')).toBeVisible({ timeout: 30_000 })
     await expect(tid(page, 'owner-address')).toHaveAttribute('data-value', owner)
     await expect(tid(page, 'chain-11155111-status')).toHaveAttribute('data-status', 'not-created')
-    await expect(page.getByText('This browser’s key is in slot 1, put there by operation 1')).toBeVisible()
-    await expect(page.getByText('The app keeps 1 signed admin operation.')).toBeVisible()
+    await expect(tid(page, 'home-slot')).toHaveAttribute('data-slot', '1')
+    await expect(tid(page, 'home-slot')).toHaveAttribute('data-setting', '1')
+    await expect(tid(page, 'home-slot')).toHaveAttribute('data-kept', '1')
 
     // what the app keeps: the operation with its call, and the device record
     const kept = await page.evaluate(

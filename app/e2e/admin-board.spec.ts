@@ -43,7 +43,7 @@ test.describe('AdminOwner setup with the board', () => {
     await tid(page, 'go-setup').click()
     await tid(page, 'admin-board').click()
     await tid(page, 'connect-virtual').click()
-    await expect(tid(page, 'board-admin-state')).toContainText('A new or erased board')
+    await expect(tid(page, 'board-admin-state')).toHaveAttribute('data-state', 'blank')
 
     // 12 words on the board
     await tid(page, 'board-setup').click()
@@ -69,7 +69,8 @@ test.describe('AdminOwner setup with the board', () => {
     expect(pages[0]).toMatch(/^Admin operation/)
     await expect(tid(page, 'admin-home')).toBeVisible({ timeout: 60_000 })
     await vb.dismiss('Signed')
-    await expect(page.getByText('This browser’s key is in slot 1, put there by operation 1')).toBeVisible()
+    await expect(tid(page, 'home-slot')).toHaveAttribute('data-slot', '1')
+    await expect(tid(page, 'home-slot')).toHaveAttribute('data-setting', '1')
     await expect(tid(page, 'chain-11155111-status')).toHaveAttribute('data-status', 'not-created')
     expect(code.split(/\s+/)).toHaveLength(5)
 
@@ -141,20 +142,22 @@ test.describe('AdminOwner setup with the board', () => {
 
     // the board refuses operation 1 for this browser's key; the app asks it for the earlier one
     await tid(page, 'board-sign').click()
-    await expect(tid(page, 'board-earlier-why')).toContainText('a key into slot 2', { timeout: 60_000 })
+    await expect(tid(page, 'board-earlier-why')).toHaveAttribute('data-op', 'set', { timeout: 60_000 })
+    await expect(tid(page, 'board-earlier-why')).toHaveAttribute('data-slot', '2')
     await vb.dismiss(/Refused|already used/)
     await tid(page, 'board-sign-earlier').click()
     await vb.confirm()
     await vb.dismiss('Signed')
     // kept and handed in; the pairing then planned again, as operation 2
     await expect(tid(page, 'board-sign')).toBeVisible({ timeout: 120_000 })
-    await expect(page.getByTestId('board-sign-panel')).toContainText(/operation 2/i, { timeout: 60_000 })
+    await expect(page.getByTestId('board-sign-panel')).toHaveAttribute('data-number', '2', { timeout: 60_000 })
     expect(handedIn[0]).toMatchObject([{ number: 1 }])
     await tid(page, 'board-sign').click()
     await vb.confirm()
     await expect(tid(page, 'admin-home')).toBeVisible({ timeout: 60_000 })
     await vb.dismiss('Signed')
-    await expect(page.getByText('This browser’s key is in slot 1, put there by operation 2')).toBeVisible()
+    await expect(tid(page, 'home-slot')).toHaveAttribute('data-slot', '1')
+    await expect(tid(page, 'home-slot')).toHaveAttribute('data-setting', '2')
     // the relayer's list holds 1, so the pairing's hand-in carries 2 alone
     expect(handedIn.map((h) => h.map((o) => o.number))).toEqual([[1], [2]])
     const list = await page.evaluate(

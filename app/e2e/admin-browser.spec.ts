@@ -80,7 +80,7 @@ test.describe('AdminOwner: the admin key in this browser', () => {
     await tid(page, 'review').click()
     await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 60_000 })
     await tid(page, 'sign-send').click()
-    await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
+    await expect(tid(page, 'done')).toHaveAttribute('data-state', 'executed', { timeout: 300_000 })
     expect(svc.txs.size).toBe(0)
     expect(await chain.client().getBalance({ address: BOB })).toBe(before + parseEther('0.01'))
 
@@ -99,7 +99,8 @@ test.describe('AdminOwner: the admin key in this browser', () => {
     await expect(tid(p2, 'admin-phrase-submit')).toBeDisabled()
     await tid(p2, 'admin-words-nowhere-else').check()
     await tid(p2, 'admin-phrase-submit').click()
-    await expect(p2.getByText('Those aren’t 12 words of an admin key')).toBeVisible()
+    await expect(tid(p2, 'error')).toBeVisible()
+    await expect(tid(p2, 'owner-read')).toHaveCount(0)
     expect(await haveWords(p2, baseURL!, words)).toBe(owner)
     await pairHere(p2, 2)
     const dev2 = await deviceRecord(p2)

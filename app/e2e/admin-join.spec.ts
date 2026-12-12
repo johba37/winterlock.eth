@@ -11,7 +11,7 @@
 import { expect, test } from '@playwright/test'
 import { type Address, getAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
-import { deviceRecord, havePhone, newAdminSeed, paste, phone, setUpBrowser, tid, useRelayer } from './admin'
+import { deviceRecord, expectOp, havePhone, newAdminSeed, paste, phone, setUpBrowser, tid, useRelayer } from './admin'
 import { LocalChain, useLocalRpc } from './local'
 import { TestRelayer, haveRelayerBuild } from './relayer'
 
@@ -65,7 +65,8 @@ test.describe('AdminOwner: joining a Safe', () => {
     await expect(tid(page, 'join-state')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 })
     await tid(page, 'join-ask').click()
     await expect(tid(page, 'join-state')).toHaveAttribute('data-state', 'joined', { timeout: 300_000 })
-    await expect(page.getByText('Its key tree covers the Safe’s nonces 0 to 511.')).toBeVisible()
+    await expect(tid(page, 'join-tree')).toHaveAttribute('data-start', '0')
+    await expect(tid(page, 'join-tree')).toHaveAttribute('data-end', '511')
 
     // the relayer's side: the setup, included, its gas owed by the Safe
     const id = await page.evaluate((k) => new Promise<string>((res) => {
@@ -114,7 +115,7 @@ test.describe('AdminOwner: joining a Safe', () => {
       const owner = getAddress((await tid(page, 'owner-address').getAttribute('data-value'))!)
       await tid(page, 'key-next').click()
       await expect(tid(page, 'request-qr')).toBeVisible({ timeout: 120_000 })
-      await expect(page.getByText('Operation 1: slot 1 holds this browser’s key')).toBeVisible()
+      await expectOp(tid(page, 'phone-sign-panel'), 1, 'set', 1)
       return { owner, request: (await tid(page, 'request-qr').getAttribute('data-value'))! }
     }
     const back = async () => {
