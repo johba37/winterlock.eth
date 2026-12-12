@@ -7,6 +7,8 @@
 //     new amount
 //   - a site's EIP-2612 permit and Permit2 permit show as the approvals they are, their two dates
 //     labelled and the typed data folded; the unlimited one is held to sign; rejected here (#80)
+//   - the spender is named as a transfer's recipient is (#92, #87): no name and no code; a
+//     look-alike of an address book entry; then its own entry's name
 //   - another site asks to approve 2^256 - 2, as a call and as a permit: more than the token's total
 //     supply, so unlimited in practice: the same warning, and the permit is held to sign (#89); a
 //     permit for more than the wallet holds gets a line and no hold
@@ -34,6 +36,9 @@ const SEPOLIA = 11155111
 const USDC = getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238')
 const PERMIT2 = getAddress('0x000000000022D473030F116dDEE9F6B43aC78BA3')
 const SPENDER = getAddress('0x1fd721fe2c564ffcf6ef60ac7514fca1fea056a2')
+/** the spender's ends, another middle: a look-alike of it */
+const LOOKALIKE = getAddress('0x1fd7210000000000000000000000000000a056a2')
+const HOLD = 2_000
 const STRANGER = getAddress('0x5555555555555555555555555555555555555555')
 const GUARD_SLOT = '0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8'
 const MAX = 2n ** 256n - 1n
@@ -73,6 +78,29 @@ async function ask(p: Page, safe: Address, key: string, spec: { tx?: { to: Addre
 
 const answerOf = (p: Page, key: string) => p.evaluate((k) => (window as any).answers?.[k] ?? null, key)
 
+/** Presses the hold button `id` for `ms` milliseconds. */
+async function press(p: Page, id: string, ms: number) {
+  const b = tid(p, id)
+  await b.scrollIntoViewIfNeeded()
+  const box = (await b.boundingBox())!
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await p.mouse.down()
+  await p.waitForTimeout(ms)
+  await p.mouse.up()
+}
+
+/** An entry in the address book, through Settings: the queue lives in the page, so a hash change.
+ * `hold`: the entry looks like another, and is added with the hold. */
+async function addToBook(p: Page, address: Address, name: string, hold = false) {
+  await p.evaluate(() => (location.hash = '#/settings'))
+  const before = await tid(p, 'book-entry').count()
+  await tid(p, 'book-address-input').fill(address)
+  await tid(p, 'book-name-input').fill(name)
+  await tid(p, 'book-save').click()
+  if (hold) await press(p, 'book-save-anyway', HOLD)
+  await expect(tid(p, 'book-entry')).toHaveCount(before + 1)
+}
+
 test.describe('Approvals and what can take a Safe over', () => {
   const chain = new LocalChain()
   const relayer = new TestRelayer()
@@ -110,7 +138,16 @@ test.describe('Approvals and what can take a Safe over', () => {
     const summary = tid(page, 'dapp-ask').getByTestId('tx-summary')
     await expect(summary).toHaveAttribute('data-unlimited', 'yes')
     await expect(summary).toContainText('an unlimited amount of USDC', { timeout: 30_000 })
-    await expect(summary).toContainText(SPENDER)
+    // the spender, short, the whole address on hover; under the summary, what Winterlock knows of
+    // it, as of a transfer's recipient: no name, and no code (#92, point 1)
+    await expect(summary.locator(`[data-address="${SPENDER}"]`)).toHaveText('0x1FD721…A056A2')
+    const spender = tid(page, 'dapp-ask').getByTestId('spender')
+    await expect(spender).toHaveAttribute('data-source', 'none', { timeout: 30_000 })
+    await expect(spender).toHaveAttribute('data-code', 'account')
+    await expect(spender).toHaveText(
+      'Winterlock knows no name for the spender: it isn’t in your address book or the registry, and it has no ENS name. It has no code: an ordinary account, so whoever holds its key can use the allowance.',
+    )
+    await expect(tid(page, 'spender-name')).toHaveCount(0)
     // the member's own wallet is "your wallet" (#80, point 10)
     await expect(summary).toContainText('from your wallet')
     // the warning comes before the button that answers it (#80, point 3)
@@ -224,7 +261,16 @@ test.describe('Approvals and what can take a Safe over', () => {
       domain: { name: 'USDC', version: '2', chainId: SEPOLIA, verifyingContract: USDC },
       message: { owner: safe, spender: SPENDER, value: MAX.toString(), nonce: '0', deadline: '1893456000' },
     }
+    // an address book entry the spender only looks like: the recipients' look-alike warning (#92)
+    await addToBook(page, LOOKALIKE, 'Dex')
     await ask(page, safe, 'permit', { typed: permit })
+    const alike = tid(page, 'spender-look-alike')
+    await expect(alike).toHaveAttribute('data-address', LOOKALIKE, { timeout: 30_000 })
+    await expect(alike.locator('p').first()).toHaveText(
+      'The spender only looks like “Dex” in your address book: it starts with the same 6 characters after 0x and ends with the same 6, but it is another address: the marked characters differ. An address can be made to look like one you know. Compare every character before you sign.',
+    )
+    await expect(alike.getByTestId('look-alike-compare').locator('mark').first()).toBeVisible()
+    await expect(tid(page, 'spender')).toHaveAttribute('data-source', 'none')
     await expect(tid(page, 'permit')).toHaveAttribute('data-kind', 'eip2612')
     await expect(tid(page, 'permit')).toHaveAttribute('data-unlimited', 'yes')
     await expect(tid(page, 'permit')).toContainText('an unlimited amount of USDC', { timeout: 30_000 })
@@ -269,7 +315,13 @@ test.describe('Approvals and what can take a Safe over', () => {
       domain: { name: 'Permit2', chainId: SEPOLIA, verifyingContract: PERMIT2 },
       message: { details: { token: USDC, amount: '2500000', expiration: '1900000000', nonce: '0' }, spender: SPENDER, sigDeadline: '1893456000' },
     }
+    // the spender's own entry: its name in the summary, and where the name comes from (#92, #87)
+    await addToBook(page, SPENDER, 'Swap', true)
     await ask(page, safe, 'permit2', { typed: single })
+    await expect(tid(page, 'spender-name')).toHaveText('“Swap”', { timeout: 30_000 })
+    await expect(tid(page, 'spender')).toHaveAttribute('data-source', 'book')
+    await expect(tid(page, 'spender')).toHaveText('The spender is “Swap” in your address book. It has no code: an ordinary account, so whoever holds its key can use the allowance.')
+    await expect(tid(page, 'spender-look-alike')).toHaveCount(0)
     await expect(tid(page, 'permit')).toHaveAttribute('data-kind', 'permit2')
     await expect(tid(page, 'permit')).toHaveAttribute('data-unlimited', 'no')
     await expect(tid(page, 'permit')).toContainText('2.5 USDC', { timeout: 30_000 })

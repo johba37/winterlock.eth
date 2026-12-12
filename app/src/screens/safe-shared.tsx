@@ -165,8 +165,10 @@ export function Describe(props: { d: Decoded; tokens: Tokens; safe: Address; rea
         transaction before it signs.
       </p>
     )
-  if (d.kind === 'allowance') return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} wallet={wallet} />
-  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} wallet={wallet} />
+  // the spender checked and named where the screen read the transaction (#92, #87)
+  if (d.kind === 'allowance')
+    return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} wallet={wallet} chain={props.reads?.ctx.chain} safe={props.safe} />
+  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} wallet={wallet} chain={props.reads?.ctx.chain} safe={props.safe} />
   if (d.kind === 'batch')
     return (
       <div data-testid="tx-summary">
