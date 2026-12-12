@@ -10,7 +10,9 @@
 //   - a fallback handler that isn't Safe's: Safe's CompatibilityFallbackHandler 1.4.1 put back
 //   - from the queue: a module's removal passes and is confirmed, a guard's removal is held to
 //     confirm; a guard set to a stranger and another fallback handler are refused with their reasons
-//   - a site asking to remove a module: refused
+//   - a site asking to remove a module: refused in the panel's list, and refused at once through the
+//     site's provider, which the panel then shows until the member dismisses it
+// The Safe's screen and the queue's refusals say the same list of what Winterlock signs.
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
@@ -114,18 +116,28 @@ test.describe('Putting a Safe’s settings back', () => {
     await expect(tid(page, 'safe-settings')).toHaveAttribute('data-state', 'other', { timeout: 30_000 })
     await expect(tid(page, 'safe-module')).toHaveCount(2)
     await expect(tid(page, 'undo-module')).toHaveCount(2)
-    await expect(tid(page, 'undo-rule')).toContainText('Winterlock signs only these changes to them, from the Safe’s screen or the queue: removing a module or a guard, and putting back Safe’s default fallback handler.')
+    await expect(tid(page, 'settings-heading')).toHaveAttribute('data-kinds', 'module')
+    // one list of what Winterlock signs, here and in the queue's refusals below
+    const signed: string = await page.evaluate(async () => (await import('/src/lib/takeover.ts' as string)).SIGNED_SELF_CALLS)
+    await expect(tid(page, 'undo-rule')).toHaveText(signed)
+    // the module the registry names is named in the list too
+    await expect(page.locator(`[data-testid="safe-module"][data-address="${NAMED}"] [data-testid="undo-names"]`)).toHaveAttribute('data-registry', 'Ekubo Protocol: Ekubo DCA Orders')
+    await expect(page.locator(`[data-testid="safe-module"][data-address="${PLAIN}"] [data-testid="undo-names"]`)).toHaveCount(0)
     await snap(page, '1-modules')
 
     // the named one removed: its name in the check, then signed and sent
     await page.locator(`[data-testid="undo-module"][data-address="${NAMED}"]`).click()
     await expect(tid(page, 'undo-what')).toContainText(`Removes the module ${NAMED}`, { timeout: 30_000 })
-    await expect(tid(page, 'undo-names')).toContainText('Ekubo Protocol: Ekubo DCA Orders in the registry')
+    await expect(tid(page, 'undo-what').getByTestId('undo-names')).toContainText('Ekubo Protocol: Ekubo DCA Orders in the registry')
     await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 120_000 })
     await expect(tid(page, 'undo-hold')).toHaveCount(0)
+    // the rule isn't repeated under the check
+    await expect(tid(page, 'undo-rule')).toHaveCount(0)
+    await expect(tid(page, 'undo-panel')).toHaveAttribute('data-state', 'check')
     await snap(page, '2-module-check')
     await tid(page, 'undo-sign').click()
     await expect(tid(page, 'done')).toContainText('The relayer sent it: executed.', { timeout: 300_000 })
+    await expect(tid(page, 'undo-panel')).toHaveAttribute('data-state', 'executed')
     expect(await modulesOf(safe)).toEqual([PLAIN])
     await page.getByRole('button', { name: 'Back to the Safe' }).click()
     await expect(tid(page, 'safe-module')).toHaveCount(1, { timeout: 30_000 })
@@ -140,6 +152,7 @@ test.describe('Putting a Safe’s settings back', () => {
     await expect(tid(page, 'undo-what')).toContainText('Removes the Safe’s guard', { timeout: 30_000 })
     await expect(tid(page, 'guard-line')).toHaveText('A guard can restrict what the Safe does, for example with limits or a delay. Removing it lifts whatever it enforced.')
     await expect(tid(page, 'undo-hold')).toHaveText('Hold to sign and send', { timeout: 120_000 })
+    await expect(tid(page, 'undo-hold-why')).toBeVisible()
     await expect(tid(page, 'undo-sign')).toHaveCount(0)
     await snap(page, '3-guard-hold')
     // a short press sends nothing
@@ -204,6 +217,7 @@ test.describe('Putting a Safe’s settings back', () => {
 
     await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${setGuard}`)
     await expect(tid(page, 'takeover-refused')).toContainText(`Winterlock doesn’t sign this. It calls the Safe itself (setGuard to ${STRANGER}).`, { timeout: 30_000 })
+    await expect(tid(page, 'takeover-refused')).toContainText(signed)
     await expect(tid(page, 'sig-count')).toBeVisible()
     await expect(tid(page, 'confirm')).toHaveCount(0)
     await expect(page.locator('[data-testid="hold-confirm"], [data-testid="last-key-hold"]')).toHaveCount(0)
@@ -229,10 +243,44 @@ test.describe('Putting a Safe’s settings back', () => {
     await page.evaluate(() => (location.hash = '#/dapp'))
     await expect(tid(page, 'dapp-ask')).toBeVisible()
     await expect(tid(page, 'error')).toContainText('Winterlock doesn’t sign this. It calls the Safe itself (disableModule).', { timeout: 30_000 })
-    await expect(tid(page, 'error')).toContainText('Winterlock signs no such call for a dapp')
+    await expect(tid(page, 'error')).toContainText('Winterlock signs no such call for a site or dapp')
     await snap(page, '7-site-refused')
     await tid(page, 'dapp-reject').click()
     await expect.poll(() => page.evaluate(() => (window as any).answer ?? null)).toEqual({ error: { code: 4001, message: 'The user rejected the request.' } })
+
+    // the same through the site's provider, as a connected site asks: refused at once, before the
+    // panel's list, and the panel says so on the Safe's screen until the member dismisses it
+    await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await expect(tid(page, 'safe-settings')).toHaveAttribute('data-state', 'other', { timeout: 30_000 })
+    const answer = await page.evaluate(
+      async ({ safe, data }) => {
+        const m = await import('/src/lib/dapp-ext.ts' as string)
+        const site = { origin: 'https://dapp.test', chain: 11155111, safe, at: Date.now() }
+        try {
+          return { result: await m.answerSite({}, { origin: site.origin, tabId: 1 }, site, 'eth_sendTransaction', [{ from: safe, to: safe, data }]) }
+        } catch (e: any) {
+          return { error: { code: e.code } }
+        }
+      },
+      { safe, data: encodeFunctionData({ abi: SETTINGS, functionName: 'disableModule', args: [SENTINEL, PLAIN] }) },
+    )
+    expect(answer).toEqual({ error: { code: 4001 } })
+    const refused = tid(page, 'dapp-refused')
+    await expect(refused).toHaveCount(1)
+    await expect(refused).toHaveAttribute('data-origin', 'https://dapp.test')
+    await expect(refused).toHaveAttribute('data-method', 'eth_sendTransaction')
+    await expect(refused).toHaveAttribute('data-self', 'disableModule')
+    await expect(refused).toHaveAttribute('data-safe', safe)
+    await expect(refused).toHaveAttribute('data-count', '1')
+    await expect(refused.getByTestId('dapp-refused-why')).toBeHidden()
+    await refused.getByTestId('dapp-refused-fold').locator('summary').click()
+    await expect(refused.getByTestId('dapp-refused-why')).toBeVisible()
+    await expect(refused.getByTestId('dapp-refused-why')).toHaveAttribute('data-why', 'self')
+    await expect(tid(page, 'dapp-ask')).toHaveCount(0)
+    await expect(tid(page, 'dapp-bar')).toHaveCount(0)
+    await snap(page, '8-site-refused-at-once')
+    await tid(page, 'dapp-refused-dismiss').click()
+    await expect(refused).toHaveCount(0)
     expect(await modulesOf(safe)).toEqual([PLAIN])
   })
 })

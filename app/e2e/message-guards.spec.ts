@@ -145,21 +145,21 @@ test.describe('the message screen’s guards', () => {
     // a refusal from the start: its heading, reason and Close in view, the request folded (#81)
     const refusal = tid(page, 'dapp-refusal')
     await expect(refusal.locator('h2')).toHaveText('Winterlock doesn’t sign this')
-    await expect(tid(page, 'dapp-refused')).toContainText('It is a Safe transaction (SafeTx) in the form of a message.')
-    await expect(tid(page, 'dapp-refused-next')).toHaveAttribute('data-told', 'yes')
-    await expect(tid(page, 'dapp-refused-next')).toContainText('Nothing was signed. Close it, and the site is told why.')
+    await expect(tid(page, 'dapp-refusal-reason')).toContainText('It is a Safe transaction (SafeTx) in the form of a message.')
+    await expect(tid(page, 'dapp-refusal-next')).toHaveAttribute('data-told', 'yes')
+    await expect(tid(page, 'dapp-refusal-next')).toContainText('Nothing was signed. Close it, and the site is told why.')
     await expect(tid(page, 'dapp-close')).toBeInViewport()
     await expect(page.getByText('Sign as your wallet')).toHaveCount(0)
-    await expect(tid(page, 'dapp-refused-request')).not.toHaveAttribute('open')
+    await expect(tid(page, 'dapp-refusal-request')).not.toHaveAttribute('open')
     await expect(tid(page, 'dapp-message')).toBeHidden()
     await expect(tid(page, 'dapp-message')).toContainText('SafeTx')
     for (const id of ['dapp-sign', 'dapp-sign-hold', 'dapp-reject', 'dapp-hash-like']) await expect(tid(page, id)).toHaveCount(0)
     await expect(page.getByText('The site gets your wallet’s signature (EIP-1271)')).toHaveCount(0)
     await snap(page, '2-refused')
     // the request, unfolded: its fields named, the JSON whole, with no scroll box of its own
-    await tid(page, 'dapp-refused-request').locator('summary').click()
+    await tid(page, 'dapp-refusal-request').locator('summary').click()
     await expect(tid(page, 'dapp-message')).toBeVisible()
-    await expect(tid(page, 'dapp-refused-request').getByTestId('dapp-account')).toContainText('Asked of your wallet')
+    await expect(tid(page, 'dapp-refusal-request').getByTestId('dapp-account')).toContainText('Asked of your wallet')
     await expect(tid(page, 'dapp-message').locator('[data-testid="typed-value"][data-field="chainId"]')).toHaveText('Sepolia')
     await expect(tid(page, 'dapp-message').locator('[data-testid="typed-value"][data-field="operation"]')).toHaveText('1')
     const pre = tid(page, 'dapp-message').locator('pre.message')
@@ -168,6 +168,8 @@ test.describe('the message screen’s guards', () => {
     await tid(page, 'dapp-close').click()
     await expect.poll(async () => (await answer(page, t))?.error?.code).toBe(-32602)
     expect((await answer(page, t))!.error!.message).toMatch(/^Winterlock doesn’t sign this: It is a Safe transaction \(SafeTx\)/)
+    await expect(tid(page, 'dapp-refusal')).toHaveCount(0)
+    // refused in the panel, not before it: the bar of requests refused without asking stays empty
     await expect(tid(page, 'dapp-refused')).toHaveCount(0)
 
     // typed data addressed to the member's own wallet: refused in plain words, and the site hears
@@ -190,10 +192,10 @@ test.describe('the message screen’s guards', () => {
     }
     const o = await ask(page, site, safe, 'eth_signTypedData_v4', [safe, JSON.stringify(order)])
     await toPanel(page)
-    await expect(tid(page, 'dapp-refused')).toHaveText(
+    await expect(tid(page, 'dapp-refusal-reason')).toHaveText(
       'It is addressed to your wallet: it names your wallet as the contract that checks it (its verifyingContract). Signed, it could count as your wallet’s approval of something done in its name. Winterlock gives such a signature only on its own screens, never to a site.',
     )
-    await expect(tid(page, 'dapp-refused-next')).toHaveAttribute('data-told', 'yes')
+    await expect(tid(page, 'dapp-refusal-next')).toHaveAttribute('data-told', 'yes')
     await expect(tid(page, 'dapp-close')).toBeInViewport()
     await snap(page, '3-own-wallet')
     await tid(page, 'dapp-close').click()
@@ -201,6 +203,7 @@ test.describe('the message screen’s guards', () => {
     expect((await answer(page, o))!.error!.message).toBe(
       'Winterlock doesn’t sign this: It is addressed to your wallet: it names your wallet as the contract that checks it (its verifyingContract). Signed, it could count as your wallet’s approval of something done in its name. Winterlock gives such a signature only on its own screens, never to a site.',
     )
+    await expect(tid(page, 'dapp-refused')).toHaveCount(0)
 
     // an unlimited permit asked as a message: held to sign, with Sign not the first button (#80, #81)
     const TOKEN = '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238'

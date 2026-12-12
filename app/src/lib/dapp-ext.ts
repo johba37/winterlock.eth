@@ -38,6 +38,11 @@
 // A site that floods the member is held back (lib/quiet.ts): a few of its requests wait at once,
 // and once the member has rejected several of them, its next ones are refused for a while.
 //
+// A connected site's request for a transaction or a signature that is refused here, before it can
+// wait for the member (a call to the Safe itself, say), is kept for the member to see: which site,
+// what it asked and why (refusedAsks; screens/dapp-refused.tsx), until dismissed or the panel closes.
+// The refusal itself is the same, and nothing is signed.
+//
 // A dapp in another browser or on a phone connects through WalletConnect (lib/walletconnect.ts): its
 // session is its site, and its requests wait in the same queue (an Ask with `via`). Its name and
 // URL are its own word: nothing checks them.
@@ -45,7 +50,7 @@
 import { type Address, getAddress, hashMessage, hashTypedData, hexToBytes, isAddress, isAddressEqual, isHex, toHex } from 'viem'
 import { type Permit, permitOf } from './approvals'
 import { type AdminDeviceRecord, type Hex, putSetting, setting } from './db'
-import { CODE, READ_METHODS, RpcFail, USER_REJECTED, plan, printable } from './dapp'
+import { CODE, READ_METHODS, RpcFail, SelfCallFail, USER_REJECTED, plan, printable } from './dapp'
 import { ext, inPanel } from './extension'
 import type { Env } from './flows'
 import { Refused } from './keylog'
@@ -310,6 +315,65 @@ function finish(a: Ask) {
   if (!queue.length) back = null
 }
 
+// --- requests refused before they wait ---
+
+/** The methods that ask the member for a transaction or a signature: a refusal of one before it
+ * waits in the queue is kept for the member to see. */
+const ASKED = new Set(['eth_sendTransaction', 'wallet_sendCalls', 'personal_sign', 'eth_signTypedData_v4', 'eth_signTransaction', ...OLD_MESSAGES])
+/** at most this many kept; the same refusal again counts up */
+const REFUSED_KEPT = 5
+
+/** A connected site's request refused before it waited for the member. */
+export interface RefusedAsk {
+  id: number
+  origin: string
+  /** a dapp through WalletConnect: its name, its own word */
+  via?: string
+  chain: number
+  safe: Address
+  method: string
+  /** a call to the Safe itself (lib/dapp.ts, SelfCallFail): the request's call and the function */
+  self?: { where: string; what: string }
+  /** what the site was told */
+  code: number
+  message: string
+  /** how many times the same request was refused */
+  count: number
+  /** the last time */
+  at: number
+}
+
+let refused: RefusedAsk[] = []
+
+export const refusedAsks = (): RefusedAsk[] => refused
+
+/** The member has read it: it goes. */
+export function dismissRefused(id: number) {
+  refused = refused.filter((r) => r.id !== id)
+  notify()
+}
+
+/** Keeps a refusal of a request that would have asked the member (ASKED), for the member to see. */
+function noteRefused(from: From, site: Site, method: string, e: RpcFail) {
+  if (!ASKED.has(method)) return
+  const self = e instanceof SelfCallFail ? { where: e.where, what: e.what } : undefined
+  const same = (r: RefusedAsk) => r.origin === from.origin && r.via === from.via?.name && r.method === method && r.code === e.code && r.message === e.message && isAddressEqual(r.safe, site.safe)
+  const before = refused.find(same)
+  const r: RefusedAsk = { id: before?.id ?? nextId++, origin: from.origin, via: from.via?.name, chain: site.chain, safe: site.safe, method, self, code: e.code, message: e.message, count: (before?.count ?? 0) + 1, at: Date.now() }
+  refused = [...refused.filter((x) => !same(x)), r].slice(-REFUSED_KEPT)
+  notify()
+}
+
+/** `f`'s request for the member, built and checked; a refusal is kept for the member (noteRefused). */
+async function checked<T>(from: From, site: Site, method: string, f: () => T | Promise<T>): Promise<T> {
+  try {
+    return await f()
+  } catch (e) {
+    if (e instanceof RpcFail) noteRefused(from, site, method, e)
+    throw e
+  }
+}
+
 /** The member says no. */
 export function reject(a: Ask) {
   a.fail(new RpcFail(CODE.rejected, USER_REJECTED))
@@ -437,16 +501,21 @@ export async function answerSite(env: Env, from: From, site: Site, method: strin
   if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [site.safe]
   if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') return switchChain(from.origin, ps, site.chain)
   if (READS.has(method)) return rpc(env.db, site.chain, method, ps)
-  if (method === 'personal_sign') return enqueue(from, site, { kind: 'message', method, ...personalMessage(ps, site.safe), check: await messageCheck(env.db, site, method, ps) })
-  if (method === 'eth_signTypedData_v4') return enqueue(from, site, { kind: 'message', method, ...typedMessage(ps, site.safe, site.chain), check: await messageCheck(env.db, site, method, ps) })
-  if (OLD_MESSAGES.has(method)) throw new RpcFail(CODE.unsupported, `${method} isn’t supported: use personal_sign or eth_signTypedData_v4`)
+  if (method === 'personal_sign')
+    return enqueue(from, site, await checked(from, site, method, async () => ({ kind: 'message', method, ...personalMessage(ps, site.safe), check: await messageCheck(env.db, site, method, ps) })))
+  if (method === 'eth_signTypedData_v4')
+    return enqueue(from, site, await checked(from, site, method, async () => ({ kind: 'message', method, ...typedMessage(ps, site.safe, site.chain), check: await messageCheck(env.db, site, method, ps) })))
+  if (OLD_MESSAGES.has(method))
+    return checked(from, site, method, () => {
+      throw new RpcFail(CODE.unsupported, `${method} isn’t supported: use personal_sign or eth_signTypedData_v4`)
+    })
   if (method === 'wallet_sendCalls' || method === 'wallet_getCallsStatus' || method === 'wallet_getCapabilities') {
     if (from.via) throw new RpcFail(CODE.unsupported, `${method} isn’t supported yet: use eth_sendTransaction`)
     if (method === 'wallet_getCapabilities') return capabilities(site, ps)
     if (method === 'wallet_getCallsStatus') return callsStatusOf(env, from.origin, site, ps)
-    return enqueue(from, site, await sendCallsWant(env.db, from.origin, site, ps))
+    return enqueue(from, site, await checked(from, site, method, () => sendCallsWant(env.db, from.origin, site, ps)))
   }
-  const p = plan(method, ps, undefined, { chain: site.chain, safe: site.safe, batches: false })
+  const p = await checked(from, site, method, () => plan(method, ps, undefined, { chain: site.chain, safe: site.safe, batches: false }))
   if (p.kind === 'answer') return p.result
   if (p.kind === 'rpc' || p.kind === 'lookup') return rpc(env.db, site.chain, p.method, p.params)
   if (p.kind === 'tx') return enqueue(from, site, { kind: 'tx', call: p.calls[0] })

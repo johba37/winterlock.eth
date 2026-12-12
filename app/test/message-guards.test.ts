@@ -7,7 +7,7 @@
 import { type Address, getAddress, hashTypedData, keccak256, toBytes, toHex, zeroAddress } from 'viem'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CODE, RpcFail } from '../src/lib/dapp'
-import { answer, asks, connectSite, rpcError } from '../src/lib/dapp-ext'
+import { answer, asks, connectSite, dismissRefused, refusedAsks, reject, rpcError } from '../src/lib/dapp-ext'
 import type { AdminDeviceRecord } from '../src/lib/db'
 import { putSetting, writeStrict } from '../src/lib/db'
 import type { Env } from '../src/lib/flows'
@@ -84,6 +84,7 @@ async function failure(p: Promise<unknown>) {
 
 afterEach(() => {
   for (const a of [...asks()]) a.fail(new RpcFail(4900, 'test over'))
+  for (const r of [...refusedAsks()]) dismissRefused(r.id)
 })
 
 describe('typed data', () => {
@@ -229,6 +230,29 @@ describe('through the panel’s queue', () => {
     const f = await failure(p)
     expect(f.code).toBe(CODE.params)
     expect(f.message).toMatch(/^Winterlock doesn’t sign this: It is addressed to this Safe: it names this Safe as the contract that checks it/)
+    expect(asks()).toHaveLength(0)
+  })
+
+  it('an own-account refusal waits in the panel, not in the bar of requests refused before it', async () => {
+    const e = await connected()
+    // the site's own Safe: the panel opens it as a refusal; closed, the site hears why
+    const own = answer(e, DEV, SITE, 1, 'eth_signTypedData_v4', [SAFE, JSON.stringify(mail(SAFE))])
+    await vi.waitFor(() => expect(asks()).toHaveLength(1))
+    expect(refusedAsks()).toEqual([])
+    closeRefused(asks()[0], (asks()[0].want as any).check.refused)
+    expect(await failure(own)).toMatchObject({ code: CODE.params })
+    // another of the member's accounts: refused privately; closed, the site hears a rejection
+    const other = answer(e, DEV, SITE, 1, 'eth_signTypedData_v4', [SAFE, JSON.stringify(mail(OTHER))])
+    await vi.waitFor(() => expect(asks()).toHaveLength(1))
+    expect((asks()[0].want as any).check).toMatchObject({ privately: true })
+    reject(asks()[0])
+    expect(await failure(other)).toEqual({ code: CODE.rejected, message: 'The user rejected the request.' })
+    // neither was refused before the panel: the bar stays empty
+    expect(refusedAsks()).toEqual([])
+    // typed data refused before the panel (for another chain) goes to the bar, with what the site was told
+    const elsewhere = { ...mail(SAFE), domain: { ...mail(SAFE).domain, chainId: 1 } }
+    expect(await failure(answer(e, DEV, SITE, 1, 'eth_signTypedData_v4', [SAFE, JSON.stringify(elsewhere)]))).toMatchObject({ code: CODE.params })
+    expect(refusedAsks()).toMatchObject([{ origin: SITE, method: 'eth_signTypedData_v4', code: CODE.params, message: expect.stringMatching(/for chain 1, not 11155111/) }])
     expect(asks()).toHaveLength(0)
   })
 

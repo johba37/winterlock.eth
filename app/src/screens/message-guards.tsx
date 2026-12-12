@@ -18,13 +18,13 @@ type MessageWant = Extract<Ask['want'], { kind: 'message' }>
 export const TEXTS = {
   /** a refused request's heading (data-testid="dapp-refusal") */
   refusedTitle: 'Winterlock doesn’t sign this',
-  /** under the reason, where the site hears it (data-testid="dapp-refused-next", data-told="yes") */
+  /** under the reason, where the site hears it (data-testid="dapp-refusal-next", data-told="yes") */
   nextTold: (who: string) => `Nothing was signed. Close it, and the ${who} is told why. If you expected this request, the ${who} needs another way: Winterlock won’t sign this one.`,
-  /** where the reason is about the member's own accounts (data-testid="dapp-refused-next", data-told="no") */
+  /** where the reason is about the member's own accounts (data-testid="dapp-refusal-next", data-told="no") */
   nextPrivate: (who: string) =>
     `Nothing was signed. Close it, and the ${who} is told only that you rejected it: the reason is about your own accounts, and stays here. If you expected this request, the ${who} needs another way: Winterlock won’t sign this one.`,
   close: 'Close',
-  /** the fold with the request's data (data-testid="dapp-refused-request") */
+  /** the fold with the request's data (data-testid="dapp-refusal-request") */
   whatAsked: (who: string) => `What the ${who} asked to sign`,
   /** in that fold: the account it was asked of */
   askedOf: (it: string) => `Asked of ${it}`,
@@ -73,10 +73,10 @@ export function RefusedMessage(props: { a: Ask; account: ComponentChildren; chil
   const told = !w.check?.privately
   return (
     <Panel title={TEXTS.refusedTitle} tone="warn" testid="dapp-refusal">
-      <p class="error" data-testid="dapp-refused">
+      <p class="error" data-testid="dapp-refusal-reason">
         {refused}
       </p>
-      <p class="small" data-testid="dapp-refused-next" data-told={told ? 'yes' : 'no'}>
+      <p class="small" data-testid="dapp-refusal-next" data-told={told ? 'yes' : 'no'}>
         {told ? TEXTS.nextTold(who) : TEXTS.nextPrivate(who)}
       </p>
       <div class="actions row">
@@ -84,7 +84,7 @@ export function RefusedMessage(props: { a: Ask; account: ComponentChildren; chil
           {TEXTS.close}
         </button>
       </div>
-      <details data-testid="dapp-refused-request">
+      <details data-testid="dapp-refusal-request">
         <summary class="small">{TEXTS.whatAsked(who)}</summary>
         <div class="fold">
           {props.account}

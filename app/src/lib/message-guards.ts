@@ -68,7 +68,8 @@ const SAFE_TYPES: { [primaryType: string]: string } = {
  * and the same words reach the site where it may hear them. `it`: the account as the member knows
  * it ("your wallet", "this Safe", "your owner contract"), `whose` its possessive; `address`: for an
  * account other than the site's Safe, which the site knows already. On the screen in
- * data-testid="dapp-refused". */
+ * data-testid="dapp-refusal-reason" (not the bar of requests refused before the panel,
+ * data-testid="dapp-refused"). */
 export const TEXTS = {
   ownAccount: (it: string, whose: string, address?: Address) =>
     `It is addressed to ${it}${address ? ` (${address})` : ''}: it names ${address ? 'that address' : it} as the contract that checks it (its verifyingContract). Signed, it could count as ${whose} approval of something done in its name. Winterlock gives such a signature only on its own screens, never to a site.`,
