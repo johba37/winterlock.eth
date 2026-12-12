@@ -73,6 +73,7 @@ test.describe('AdminOwner: joining a Safe', () => {
     await expect(tid(page, 'join-target')).toHaveAttribute('data-safe', getAddress(safe))
     await expect(tid(page, 'join-safe-input')).toBeHidden()
     await expect(tid(page, 'join-another')).not.toHaveAttribute('open')
+    await expect(tid(page, 'join-another').locator('summary')).toHaveText('Check another Safe')
     await expect(tid(page, 'join-check')).toHaveClass(/secondary/)
     await expect(tid(page, 'join-keys')).toHaveAttribute('data-count', '512')
     await expect(tid(page, 'join-cost')).toHaveAttribute('data-balance', (10n ** 18n).toString())
@@ -90,6 +91,8 @@ test.describe('AdminOwner: joining a Safe', () => {
     await expect(tid(page, 'safe-switch')).toHaveAttribute('data-safe', getAddress(safe))
     await expect(page.locator('header.bar h1')).toHaveText('Safe joined')
     await expect(tid(page, 'join-safe-input')).toBeHidden()
+    // exact words: the fold over the field, once joined
+    await expect(tid(page, 'join-another').locator('summary')).toHaveText('Join another Safe')
 
     // the relayer's side: the setup, included, its gas owed by the Safe
     const id = await page.evaluate((k) => new Promise<string>((res) => {

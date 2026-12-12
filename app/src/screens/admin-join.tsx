@@ -54,8 +54,9 @@ const TEXTS = {
   /** the Safe named, at the top once read (join-target) */
   safeName: 'Safe',
   walletName: 'Your wallet',
-  /** the fold over the address field once a Safe is read (join-another) */
-  another: { safe: 'Check another Safe', wallet: 'Check another address' },
+  /** the fold over the address field once a Safe is read (join-another): for a team's Safe, before
+   * and after the join; for the member's own wallet, both */
+  another: { safe: 'Check another Safe', safeJoined: 'Join another Safe', wallet: 'Check another address' },
 }
 
 export function AdminJoin(props: { safe?: string; chain?: string }) {
@@ -184,7 +185,7 @@ function JoinOn(props: { safe?: string; chain: ChainConfig; pick?: (id: number) 
             </span>
           </div>
           <details data-testid="join-another">
-            <summary class="small muted">{TEXTS.another[wallet ? 'wallet' : 'safe']}</summary>
+            <summary class="small muted">{TEXTS.another[wallet ? 'wallet' : stage === 'joined' ? 'safeJoined' : 'safe']}</summary>
             <div class="fold">{form}</div>
           </details>
         </div>

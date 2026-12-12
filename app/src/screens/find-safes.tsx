@@ -76,14 +76,14 @@ const TEXTS = {
   searchedEach: (joined: string, added: string) => `Searched ${joined} for Safes your owner joined, and ${added} for Safes that added your owner.`,
   searchedJoinedOnly: (period: string) => `Searched ${period} for Safes your owner joined, but not for Safes that added your owner.`,
   searchedAddedOnly: (period: string) => `Searched ${period} for Safes that added your owner, but not for Safes your owner joined.`,
-  notSearched: 'Your RPC endpoint took no search.',
+  notSearched: 'Your RPC endpoint ran no search.',
   /** a time searched: all of it, a time from the blocks' own times, or neither known */
   whole: 'the whole chain',
   last: (span: string) => `the last ${span}`,
   recent: 'only the recent part of the chain',
   /** why a search stopped where it did, once for both searches (after searched) */
   stopped: {
-    capped: 'The search stops there, to keep it short.',
+    capped: 'The search stops there: Winterlock limits how many requests one search makes.',
     'too-old': 'Your RPC endpoint keeps no older records.',
     range: 'Your RPC endpoint refused to search further back.',
     'needs-address': 'Your RPC endpoint refuses that kind of search.',
