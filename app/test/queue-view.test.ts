@@ -7,7 +7,7 @@ import { getAddress, toHex } from 'viem'
 import { describe, expect, it } from 'vitest'
 import type { CheckedConfirmation } from '../src/lib/confirmations'
 import type { Checked } from '../src/lib/queue-trust'
-import { countingAt, countingOnlyAtRelayer, invalidListed, listedCounts, signatureView } from '../src/lib/queue-view'
+import { countingAt, countingOnlyAtRelayer, invalidListed, listedCounts, notRelayableCase, signatureView } from '../src/lib/queue-view'
 import { safeTx } from '../src/lib/safe'
 import { safeName, shortAddress } from '../src/lib/wallet-view'
 
@@ -109,5 +109,32 @@ describe('a Safe’s name', () => {
     expect(safeName(false, safe)).toBe('Safe 0x53fB…01e8')
     expect(safeName(false, safe.toLowerCase())).toBe('Safe 0x53fB…01e8')
     expect(safeName(true, safe)).toBe('Winterlock Wallet')
+  })
+})
+
+describe('which line a fully signed transaction that pays the relayer nothing gets (#69, #75)', () => {
+  const at = (atService: boolean, oneOwner: boolean, keysLeft: number | null | undefined, resign = false) => notRelayableCase({ atService, oneOwner, keysLeft, resign })
+
+  it('a Safe with more than one owner: where it is, whatever this browser’s keys', () => {
+    for (const keys of [0, 1, 2, null, undefined]) {
+      expect(at(true, false, keys)).toBe('service')
+      expect(at(false, false, keys)).toBe('relayer-only')
+    }
+  })
+
+  it('a one-owner Safe with no key left at the nonce: its own lines, never "another owner"', () => {
+    expect(at(true, true, 0)).toBe('one-owner')
+    expect(at(false, true, 0)).toBe('one-owner-relayer-only')
+  })
+
+  it('a one-owner Safe with a key left, its keys not read yet, or the nonce outside its tree: none', () => {
+    for (const keys of [1, 2, null, undefined]) {
+      expect(at(true, true, keys)).toBeNull()
+      expect(at(false, true, keys)).toBeNull()
+    }
+  })
+
+  it('none while a copy that pays the relayer can be signed: its offer says it', () => {
+    for (const [service, one] of [[true, true], [false, true], [true, false], [false, false]] as const) expect(at(service, one, 1, true)).toBeNull()
   })
 })

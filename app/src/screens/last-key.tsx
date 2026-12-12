@@ -60,3 +60,25 @@ export function LastKeyGate(props: {
     </div>
   )
 }
+
+/** This browser's keys at `nonce` on the Safe and the SafeTx hashes they signed (lib/last-key.ts's
+ * readKeysAt), read again when `refresh` changes. Null while `nonce` is null or they are being
+ * read, without a tree, or if they can't be read: then nothing is said of them. */
+export function useKeysAt(chain: number, safe: Address, nonce: number | null, refresh?: unknown): KeysAt | null {
+  const app = useApp()
+  const dev = app.adminDevice
+  const at = `${chain}:${safe}:${nonce}:${String(refresh)}`
+  const [got, setGot] = useState<{ at: string; keys: KeysAt | null } | null>(null)
+  useEffect(() => {
+    if (nonce === null || !dev) return
+    let live = true
+    readKeysAt(app.env, dev, chain, safe, nonce).then(
+      (keys) => live && setGot({ at, keys }),
+      () => live && setGot({ at, keys: null }),
+    )
+    return () => {
+      live = false
+    }
+  }, [at])
+  return got?.at === at ? got.keys : null
+}

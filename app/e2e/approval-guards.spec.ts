@@ -8,7 +8,8 @@
 //   - the Safe's screen and the join screen: its modules, guard and fallback handler, the defaults,
 //     then a guard written into its storage
 //   - from the queue: a call that enables a module and a refund to a stranger are refused with their
-//     reasons and no button to confirm; a cancel as Safe's app makes it is confirmed
+//     reasons and no button to confirm; a cancel as Safe's app makes it isn't refused, and is
+//     offered signed to pay the relayer (#75)
 // The sites' requests are put in the panel's queue directly (lib/dapp-ext.ts, enqueue), as the
 // extension's content script would: the extension itself is e2e/extension-dapp.spec.ts's.
 // Spends nothing: nothing is sent to Sepolia itself.
@@ -228,12 +229,14 @@ test.describe('Approvals and what can take a Safe over', () => {
     await expect(tid(page, 'takeover-refused')).toContainText(`Its gas refund pays ${STRANGER}, in ETH.`, { timeout: 30_000 })
     await expect(tid(page, 'confirm')).toHaveCount(0)
 
-    // a cancel as Safe's app makes it: confirmed, and sent through nothing (it pays the relayer nothing)
+    // a cancel as Safe's app makes it, paying the relayer nothing: not refused, and as the wallet
+    // needs one signature, offered signed to pay the relayer in place of Confirm (#75); nothing is
+    // signed here
     await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${cancel}`)
     await expect(tid(page, 'sig-count')).toBeVisible({ timeout: 30_000 })
     await expect(tid(page, 'takeover-refused')).toHaveCount(0)
-    await tid(page, 'confirm').click()
-    await expect(tid(page, 'done')).toContainText('Confirmed with your first one-time key', { timeout: 120_000 })
-    await expect(tid(page, 'sig-count')).toHaveAttribute('data-valid', '1', { timeout: 60_000 })
+    await expect(tid(page, 'resign-offer')).toHaveAttribute('data-signed', 'false', { timeout: 60_000 })
+    await expect(tid(page, 'confirm')).toHaveCount(0)
+    await expect(tid(page, 'sig-count')).toHaveAttribute('data-valid', '0')
   })
 })
