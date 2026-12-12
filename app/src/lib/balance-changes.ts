@@ -20,8 +20,9 @@
 // - The moves come from the run's ERC-20 and ERC-721 Transfer events and ERC-1155 TransferSingle and
 //   TransferBatch events that name the Safe as sender or recipient, and from its ETH transfers:
 //   eth_simulateV1's transfer logs (traceTransfers, at 0xEeee…EEeE), or a chain's own EIP-7708 logs
-//   (at 0xff…fe) where it has them, or debug_traceCall's call frames. A token that changes balances
-//   without such an event (WETH's deposit, say) isn't listed.
+//   (at 0xff…fe) where it has them, or debug_traceCall's call frames. The chain's known WETH (WETH)
+//   mints on Deposit and burns on Withdrawal without a Transfer event: those two count too, there
+//   only. Any other token that changes balances without a Transfer event isn't listed.
 // - Methods, in this order: eth_simulateV1; debug_traceCall with geth's callTracer and its logs;
 //   then eth_call with the same override, which only says whether the Safe's call fails.
 //
@@ -52,6 +53,17 @@ const TRANSFER = toEventSelector('Transfer(address,address,uint256)')
 const TRANSFER_SINGLE = toEventSelector('TransferSingle(address,address,address,uint256,uint256)')
 const TRANSFER_BATCH = toEventSelector('TransferBatch(address,address,address,uint256[],uint256[])')
 const EXECUTION_FAILURE = toEventSelector('ExecutionFailure(bytes32,uint256)')
+const DEPOSIT = toEventSelector('Deposit(address,uint256)')
+const WITHDRAWAL = toEventSelector('Withdrawal(address,uint256)')
+
+/** Each chain's WETH (WETH9 or its like), checked with symbol() at each chain's public RPC on
+ * 2026-12-12: its Deposit and Withdrawal move WETH in and out without a Transfer event. */
+export const WETH: Record<number, Address> = {
+  11155111: '0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14',
+  42161: '0x82aF49447D8a07e3bd95BD0d56f35241523fBab1',
+  421614: '0x980B62Da83eFf3D4576C647993b0c1D7faf17c73',
+  11155420: '0x4200000000000000000000000000000000000006',
+}
 
 const NFT_ABI = parseAbi(['function balanceOf(address owner, uint256 id) view returns (uint256)'])
 
@@ -97,8 +109,9 @@ export type Simulation = (
   | { kind: 'ran'; method: Method; success: boolean; reason?: string; moves: Move[] }
   /** neither method answered: only whether the Safe's call fails, from eth_call */
   | { kind: 'checked'; success: boolean; reason?: string; tried: string[] }
-  /** nothing ran: why, and what each method answered */
-  | { kind: 'not-run'; reason: string; tried?: string[] }
+  /** nothing ran: why, and what each method answered; `endpoint`: the RPC answers none of the
+   * methods, which another endpoint would (Settings, Networks) */
+  | { kind: 'not-run'; reason: string; tried?: string[]; endpoint?: true }
   /** a nonce the Safe has used: nothing to run */
   | { kind: 'used'; nonce: bigint }
 ) & {
@@ -111,9 +124,12 @@ export type Simulation = (
 const lower = (a: string) => a.toLowerCase()
 const topicAddress = (t: string): string => `0x${t.slice(-40)}`.toLowerCase()
 
-/** The transfers in the logs: tokens by their events, and ETH by the logs of `ethAt` only. */
-export function transfersOf(logs: Log[], ethAt: string | null): Transfer[] {
+/** The transfers in the logs: tokens by their events, and ETH by the logs of `ethAt` only. At
+ * `weth` (the chain's WETH), a Deposit is WETH minted to its `dst` and a Withdrawal WETH burnt from
+ * its `src`, unless a Transfer from or to the zero address says the same already. */
+export function transfersOf(logs: Log[], ethAt: string | null, weth: string | null = null): Transfer[] {
   const out: Transfer[] = []
+  const wrapped: Transfer[] = []
   for (const l of logs) {
     const t = l.topics.map(lower)
     const data = (l.data || '0x') as Hex
@@ -121,7 +137,11 @@ export function transfersOf(logs: Log[], ethAt: string | null): Transfer[] {
     if (!isAddress(l.address, { strict: false })) continue
     const at = lower(l.address)
     try {
-      if (t[0] === TRANSFER && (at === ETH_LOG_SIMULATE || at === ETH_LOG_EIP7708)) {
+      if ((t[0] === DEPOSIT || t[0] === WITHDRAWAL) && weth !== null && at === lower(weth) && t.length === 2 && n === 32) {
+        const who = topicAddress(t[1])
+        const asset: Asset = { kind: 'erc20', token: getAddress(at) }
+        wrapped.push(t[0] === DEPOSIT ? { asset, from: zeroAddress, to: who, amount: hexToBigInt(data) } : { asset, from: who, to: zeroAddress, amount: hexToBigInt(data) })
+      } else if (t[0] === TRANSFER && (at === ETH_LOG_SIMULATE || at === ETH_LOG_EIP7708)) {
         if (at === ethAt && t.length === 3 && n === 32) out.push({ asset: { kind: 'eth' }, from: topicAddress(t[1]), to: topicAddress(t[2]), amount: hexToBigInt(data) })
       } else if (t[0] === TRANSFER && t.length === 3 && n === 32) {
         out.push({ asset: { kind: 'erc20', token: getAddress(at) }, from: topicAddress(t[1]), to: topicAddress(t[2]), amount: hexToBigInt(data) })
@@ -138,6 +158,15 @@ export function transfersOf(logs: Log[], ethAt: string | null): Transfer[] {
     } catch {
       /* an event of that name in another layout: not read */
     }
+  }
+  // a WETH that also logs its mint or burn as a Transfer: that one counts, once
+  const said = new Map<string, number>()
+  const keyOf = (x: Transfer) => `${assetKey(x.asset)} ${x.from} ${x.to} ${x.amount}`
+  for (const x of out) said.set(keyOf(x), (said.get(keyOf(x)) ?? 0) + 1)
+  for (const w of wrapped) {
+    const left = said.get(keyOf(w)) ?? 0
+    if (left > 0) said.set(keyOf(w), left - 1)
+    else out.push(w)
   }
   return out
 }
@@ -303,7 +332,7 @@ function returnedTrue(data: unknown): boolean {
 }
 
 /** The run as a result: a revert of Safe's own setup is no run. */
-function ran(method: Method, safe: Address, ok: boolean, output: unknown, reason: string | undefined, logs: Log[], frameEth: Transfer[]): Simulation {
+function ran(method: Method, safe: Address, ok: boolean, output: unknown, reason: string | undefined, logs: Log[], frameEth: Transfer[], weth: string | null): Simulation {
   if (!ok) {
     if (reason && SETUP_REFUSED.test(reason)) return { kind: 'not-run', reason: `the Safe refused the run’s stand-in signature (${reason})` }
     // GS013 is the Safe saying that its call failed, which is all the run says then
@@ -312,7 +341,7 @@ function ran(method: Method, safe: Address, ok: boolean, output: unknown, reason
   const failed = !returnedTrue(output) || logs.some((l) => lower(l.address) === lower(safe) && lower(l.topics[0] ?? '') === EXECUTION_FAILURE)
   if (failed) return { kind: 'ran', method, success: false, moves: [] }
   const ethAt = ethLogAddress(logs)
-  const transfers = [...transfersOf(logs, ethAt), ...(ethAt ? [] : frameEth)]
+  const transfers = [...transfersOf(logs, ethAt, weth), ...(ethAt ? [] : frameEth)]
   return { kind: 'ran', method, success: true, moves: movesOf(safe, transfers) }
 }
 
@@ -324,7 +353,7 @@ async function viaSimulate(ctx: Ctx, safe: Address, call: { from: Address; to: A
   const r = blocks?.[0]?.calls?.[0]
   if (!r || typeof r.status !== 'string') throw new Error('its answer has no result for the call')
   const ok = BigInt(r.status) === 1n
-  return ran('eth_simulateV1', safe, ok, r.returnData, ok ? undefined : (revertText(r.error?.data ?? r.returnData) ?? r.error?.message), r.logs ?? [], [])
+  return ran('eth_simulateV1', safe, ok, r.returnData, ok ? undefined : (revertText(r.error?.data ?? r.returnData) ?? r.error?.message), r.logs ?? [], [], WETH[ctx.chain.id] ?? null)
 }
 
 async function viaTrace(ctx: Ctx, safe: Address, call: { from: Address; to: Address; data: Hex }, stateDiff: Record<Hex, Hex>): Promise<Simulation> {
@@ -334,7 +363,7 @@ async function viaTrace(ctx: Ctx, safe: Address, call: { from: Address; to: Addr
   } as never)) as Frame
   if (!top || typeof top !== 'object' || (!top.type && !top.to)) throw new Error('its answer isn’t a call frame')
   const ok = !top.error
-  return ran('debug_traceCall', safe, ok, top.output, ok ? undefined : (top.revertReason ?? revertText(top.output) ?? top.error), logsOfFrames(top), ethOfFrames(top))
+  return ran('debug_traceCall', safe, ok, top.output, ok ? undefined : (top.revertReason ?? revertText(top.output) ?? top.error), logsOfFrames(top), ethOfFrames(top), WETH[ctx.chain.id] ?? null)
 }
 
 /** Revert data anywhere in an error's chain of causes (viem's errors wrap the node's). */
@@ -359,7 +388,7 @@ async function viaCall(ctx: Ctx, safe: Address, call: { from: Address; to: Addre
   } catch (e) {
     const data = revertDataOf(e)
     const reverted = data !== undefined || /revert/i.test(short(e))
-    if (!reverted) return { kind: 'not-run', reason: 'the RPC answers none of eth_simulateV1, debug_traceCall and eth_call with a state override', tried: [...tried, `eth_call: ${short(e)}`] }
+    if (!reverted) return { kind: 'not-run', reason: 'the RPC answers none of eth_simulateV1, debug_traceCall and eth_call with a state override', tried: [...tried, `eth_call: ${short(e)}`], endpoint: true }
     const text = revertText(data)
     if (text && SETUP_REFUSED.test(text)) return { kind: 'not-run', reason: `the Safe refused the run’s stand-in signature (${text})`, tried }
     return { kind: 'checked', success: false, reason: text === 'GS013' ? undefined : (text ?? short(e)), tried }
@@ -442,13 +471,7 @@ export interface Estimate {
  * it is paid in (on its own where nothing else of it leaves). */
 export async function estimate(ctx: Ctx, safe: Address, tx: SafeTx): Promise<Estimate> {
   const simulation = await simulate(ctx, safe, tx)
-  const host = (() => {
-    try {
-      return new URL(ctx.rpcUrl).host
-    } catch {
-      return 'the RPC'
-    }
-  })()
+  const host = hostOf(ctx.rpcUrl)
   if (simulation.kind !== 'ran' || !simulation.success) return { simulation, host, tokens: {}, outflows: [] }
   const tokens: Record<string, TokenInfo> = {}
   const refund = refundOf(tx)
@@ -466,6 +489,35 @@ export async function estimate(ctx: Ctx, safe: Address, tx: SafeTx): Promise<Est
     })),
   )
   return { simulation, host, tokens, outflows }
+}
+
+/** An RPC's host, as the screens name it: never its path, which may hold a key. */
+export function hostOf(rpcUrl: string): string {
+  try {
+    return new URL(rpcUrl).host
+  } catch {
+    return 'the RPC'
+  }
+}
+
+/** Where the estimate stands, as the panel's data-state says it: running, thrown (`error`), run
+ * (`ran`, or `fails` where the call fails), only checked, not run, or not needed (`used`). */
+export type EstimateState = 'running' | 'error' | 'ran' | 'fails' | 'not-run' | 'checked' | 'used'
+
+export function estimateState(est: Estimate | null, error: string | null): EstimateState {
+  const s = est?.simulation
+  return error ? 'error' : !s ? 'running' : s.kind === 'ran' ? (s.success ? 'ran' : 'fails') : s.kind
+}
+
+/** Whether there is no estimate to show before signing: the signing button says it signs without
+ * one. A failing call has one (it moves nothing); a used nonce needs none. */
+export const withoutEstimate = (s: EstimateState): boolean => s === 'error' || s === 'not-run' || s === 'checked'
+
+/** The ERC-20 tokens an estimate saw move in or out: kept as tokens the Safe deals with
+ * (lib/held-tokens.ts). */
+export function tokensMoved(est: Estimate): Address[] {
+  const s = est.simulation
+  return s.kind === 'ran' ? s.moves.flatMap((m) => (m.asset.kind === 'erc20' ? [m.asset.token] : [])) : []
 }
 
 /** One stable key per transaction on a Safe: the screen runs it once per key (once per quote). */
