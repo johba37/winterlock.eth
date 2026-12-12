@@ -22,12 +22,12 @@ const TEXTS = {
   /** before the reason a read of them failed (rpc-errors.ts: a sentence of its own) */
   unread: (whose: string) => `${whose} modules, guard and fallback handler couldn’t be read.`,
   /** in the join screen's box, above the default settings' line (safe-settings-means) */
-  meansDefault: (wallet: boolean) => (wallet ? 'Nothing but your owner can move your wallet’s funds or block its transactions.' : 'Nothing but its owners can move this Safe’s funds or block its transactions.'),
+  meansDefault: (wallet: boolean) => (wallet ? 'Nothing but your Winterlock signer can move your wallet’s funds or block its transactions.' : 'Nothing but its signers can move this Safe’s funds or block its transactions.'),
   /** the heading over what isn't the default, a sentence for each kind there is: `wallet`, the
    * member's own Safe ("your wallet"), or another ("this Safe") */
   heading: {
     module: (wallet: boolean) =>
-      wallet ? 'A module can make transactions for your wallet without your signature.' : 'A module can make transactions for this Safe without its owners’ signatures.',
+      wallet ? 'A module can make transactions for your wallet without your signature.' : 'A module can make transactions for this Safe without its signers’ signatures.',
     guard: (wallet: boolean) => `A guard checks each of ${wallet ? 'your wallet’s' : 'this Safe’s'} transactions and can block any of them.`,
     'module-guard': () => 'A module guard checks each transaction a module makes and can block it.',
     handler: (wallet: boolean) => `A fallback handler that isn’t Safe’s default decides what counts as signed by ${wallet ? 'your wallet' : 'this Safe'}.`,
@@ -86,9 +86,9 @@ export function TakeoverCheck(props: { chain: number; safe: Address; tx: SafeTx;
         {reason}
       </p>
       {rule && (
-        <details class="small" data-testid="takeover-rule">
-          <summary class="muted">{RULE_FOLD}</summary>
-          <p class="small">{rule}</p>
+        <details class="t-small" data-testid="takeover-rule">
+          <summary class="t-muted">{RULE_FOLD}</summary>
+          <p class="t-small">{rule}</p>
         </details>
       )}
     </>
@@ -102,18 +102,18 @@ function SettingsLines(props: { chain: number; s: SafeSettings; onUndo?: (a: Und
   const handler = defaultHandler(s.fallbackHandler)
   const undo = (a: UndoAsk) => props.onUndo && <UndoButton ask={a} onAsk={props.onUndo} />
   return (
-    <ul class="warnings small">
+    <ul class="warnings t-small">
       {s.modules.map((m) => (
         <li key={m} data-testid="safe-module" data-address={m}>
           Module <code>{m}</code>
-          <Names address={m} chain={props.chain} />: it can make the Safe’s transactions without the owners’ signatures.
+          <Names address={m} chain={props.chain} />: it can make the Safe’s transactions without the signers’ signatures.
           {undo({ kind: 'module', module: m })}
         </li>
       ))}
       {s.moreModules && <li>More modules than the first {MODULES_PAGE} listed here.</li>}
       {s.guard && (
         <li data-testid="safe-guard">
-          Guard <code>{s.guard}</code>: the Safe asks it about each transaction of the owners, and it can stop any of them.
+          Guard <code>{s.guard}</code>: the Safe asks it about each transaction of the signers, and it can stop any of them.
           {undo({ kind: 'guard' })}
         </li>
       )}
@@ -198,16 +198,16 @@ export function SafeSettingsView(props: { chain: number; safe: Address; read: Se
   const isDefault = !error && allDefault(s!)
   if ((props.part === 'default' && !isDefault) || (props.part === 'rest' && isDefault)) return null
   const body = error ? (
-    <p class="small muted" data-testid="safe-settings" data-state="unread">
+    <p class="t-small t-muted" data-testid="safe-settings" data-state="unread">
       {TEXTS.unread(wallet ? 'Your wallet’s' : 'The Safe’s')} {error}
     </p>
   ) : allDefault(s!) ? (
-    <p class="small muted" data-testid="safe-settings" data-state="default">
+    <p class="t-small t-muted" data-testid="safe-settings" data-state="default">
       No modules and no guard. Fallback handler: Safe’s CompatibilityFallbackHandler {defaultHandler(s!.fallbackHandler)}.
     </p>
   ) : (
     <div data-testid="safe-settings" data-state="other">
-      <p class="small">
+      <p class="t-small">
         <strong data-testid="settings-heading" data-kinds={kindsOf(s!).join(' ')}>
           {kindsOf(s!)
             .map((k) => TEXTS.heading[k](wallet))
@@ -229,9 +229,9 @@ export function SafeSettingsView(props: { chain: number; safe: Address; read: Se
       )}
       {/* the rule folded, all of it (#91) */}
       {!asked && (
-        <details class="small" data-testid="undo-rule-fold">
-          <summary class="muted">{RULE_FOLD}</summary>
-          <p class="muted small" data-testid="undo-rule">
+        <details class="t-small" data-testid="undo-rule-fold">
+          <summary class="t-muted">{RULE_FOLD}</summary>
+          <p class="t-muted t-small" data-testid="undo-rule">
             {SIGNED_SELF_CALLS}
           </p>
         </details>

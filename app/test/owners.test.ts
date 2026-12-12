@@ -12,11 +12,11 @@ const a = (n: number) => getAddress(`0x${n.toString(16).padStart(40, '0')}`)
 const SAFE = a(0x5afe)
 const [A, B, C, D] = [a(0xa1), a(0xb2), a(0xc3), a(0xd4)]
 
-describe('the calls that change owners', () => {
-  it('works out the previous owner from getOwners’ order', () => {
+describe('the calls that change signers', () => {
+  it('works out the previous signer from getOwners’ order', () => {
     expect(prevOwnerOf([A, B, C], A)).toBe(SENTINEL)
     expect(prevOwnerOf([A, B, C], C)).toBe(B)
-    expect(() => prevOwnerOf([A, B], D)).toThrow(/isn’t an owner/)
+    expect(() => prevOwnerOf([A, B], D)).toThrow(/isn’t a signer/)
   })
 
   it('reads each call back as it was made', () => {
@@ -27,7 +27,7 @@ describe('the calls that change owners', () => {
     expect(decodeOwnerChange(ownerChangeData(owners, { kind: 'threshold', threshold: 3 }))).toEqual({ kind: 'threshold', threshold: 3 })
   })
 
-  it('anything else, or bytes after the arguments, isn’t an owner change', () => {
+  it('anything else, or bytes after the arguments, isn’t a signer change', () => {
     const add = ownerChangeData([A], { kind: 'add', owner: B, threshold: 2 })
     expect(decodeOwnerChange(concat([add, '0x00']))).toBeNull()
     expect(decodeOwnerChange('0xa9059cbb')).toBeNull()
@@ -35,7 +35,7 @@ describe('the calls that change owners', () => {
     expect(decodeOwnerChange('0xe19a9dd9000000000000000000000000000000000000000000000000000000000000dead')).toBeNull()
   })
 
-  it('a Safe transaction to itself that changes owners decodes as one; with ETH it doesn’t', () => {
+  it('a Safe transaction to itself that changes signers decodes as one; with ETH it doesn’t', () => {
     const data = ownerChangeData([A], { kind: 'add', owner: B, threshold: 2 })
     const d = decode(safeTx({ to: SAFE, value: 0n, data, nonce: 0n }), SAFE)
     expect(d.decoded).toEqual({ kind: 'owners', change: { kind: 'add', owner: B, threshold: 2 } })
@@ -46,7 +46,7 @@ describe('the calls that change owners', () => {
   })
 })
 
-describe('the owners and threshold after a change (OwnerManager’s checks)', () => {
+describe('the signers and threshold after a change (OwnerManager’s checks)', () => {
   const owners = [A, B]
   it('adds at the head of the list, as Safe does', () => {
     expect(afterChange(SAFE, owners, 1, { kind: 'add', owner: C, threshold: 2 })).toEqual({ owners: [C, A, B], threshold: 2 })
@@ -74,24 +74,24 @@ describe('what the member is told', () => {
   const core = { call: async () => ({ code: ownerCode }) } as never
   const explain = (owners: Address[], threshold: number, change: Parameters<typeof explainOwnerChange>[4], me = A) => explainOwnerChange(ctx, core, SAFE, { owners, threshold }, change, me)
 
-  it('a new owner without code: may be a Winterlock owner not created here yet; compare it', async () => {
+  it('a new signer without code: may be a Winterlock signer not created here yet; compare it', async () => {
     const v = await explain([A], 1, { kind: 'add', owner: C, threshold: 2 })
     expect(v.after).toEqual({ owners: [C, A], threshold: 2 })
     expect(v.kinds.get(A.toLowerCase())).toBe('you')
     expect(v.kinds.get(C.toLowerCase())).toBe('no-code')
     expect(v.warnings.join(' ')).toMatch(/has no code on Sepolia.*first and last 8 characters/)
-    expect(v.warnings.join(' ')).toMatch(/Every owner must sign from now on \(2 of 2\)/)
+    expect(v.warnings.join(' ')).toMatch(/Every signer must sign from now on \(2 of 2\)/)
   })
 
-  it('a Winterlock owner added: no warning about it; another contract: one', async () => {
-    expect((await explain([A], 1, { kind: 'add', owner: B, threshold: 1 })).warnings).toEqual(['Any one owner alone can move everything the Safe holds from now on.'])
-    expect((await explain([A], 1, { kind: 'add', owner: D, threshold: 1 })).warnings.join(' ')).toMatch(/a contract, but not a Winterlock owner/)
+  it('a Winterlock signer added: no warning about it; another contract: one', async () => {
+    expect((await explain([A], 1, { kind: 'add', owner: B, threshold: 1 })).warnings).toEqual(['Any one signer alone can move everything the Safe holds from now on.'])
+    expect((await explain([A], 1, { kind: 'add', owner: D, threshold: 1 })).warnings.join(' ')).toMatch(/a contract, but not a Winterlock signer/)
   })
 
-  it('removing one’s own owner, and leaving no Winterlock owner', async () => {
+  it('removing one’s own signer, and leaving no Winterlock signer', async () => {
     const v = await explain([A, D], 1, { kind: 'remove', prevOwner: SENTINEL, owner: A, threshold: 1 })
-    expect(v.warnings.join(' ')).toMatch(/Your own owner leaves this Safe/)
-    expect(v.warnings.join(' ')).toMatch(/No Winterlock owner is left/)
+    expect(v.warnings.join(' ')).toMatch(/Your own signer leaves this Safe/)
+    expect(v.warnings.join(' ')).toMatch(/No Winterlock signer is left/)
   })
 
   it('a change the Safe would refuse says so, with nothing after it', async () => {

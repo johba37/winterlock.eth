@@ -53,13 +53,13 @@ export function MessageNotes(props: { a: Ask }) {
   return (
     <>
       {w.check?.hashLike && (
-        <p class="error small" data-testid="dapp-hash-like">
+        <p class="error t-small" data-testid="dapp-hash-like">
           This message is 32 bytes long, the length of a hash. A {who} can have you sign the hash of something it doesn’t show you, such as an order or a transaction, and the signature may
           approve it. Sign it only if you know what it is the hash of.
         </p>
       )}
       {listed && (
-        <p class="error small" data-testid="dapp-no-1271">
+        <p class="error t-small" data-testid="dapp-no-1271">
           {listed.name} is on Winterlock’s list of dapps that don’t take a Safe’s signature (EIP-1271): {listed.note} (last checked {listed.lastChecked},{' '}
           <a href={listed.source} target="_blank" rel="noreferrer noopener">
             source
@@ -84,21 +84,21 @@ export function RefusedMessage(props: { a: Ask; account: ComponentChildren; chil
   const who = props.a.via ? 'dapp' : 'site'
   const told = !w.check?.privately
   return (
-    <Panel title={TEXTS.refusedTitle} tone="warn" testid="dapp-refusal">
+    <Panel title={TEXTS.refusedTitle} tone="danger" testid="dapp-refusal">
       <p class="error" data-testid="dapp-refusal-reason">
         {refused}
       </p>
-      <p class="small" data-testid="dapp-refusal-next" data-told={told ? 'yes' : 'no'}>
+      <p class="t-small" data-testid="dapp-refusal-next" data-told={told ? 'yes' : 'no'}>
         {told ? TEXTS.nextTold(who) : TEXTS.nextPrivate(who)}
       </p>
       <div class="actions row">
         {/* straight on, with no answer's screen: the refusal said what happens (lib/message-guards.ts) */}
-        <button type="button" data-testid="dapp-close" onClick={() => closeRefused(props.a, w.check!)}>
+        <button class="btn btn--primary" type="button" data-testid="dapp-close" onClick={() => closeRefused(props.a, w.check!)}>
           {TEXTS.close}
         </button>
       </div>
       <details data-testid="dapp-refusal-request">
-        <summary class="small">{TEXTS.whatAsked(who)}</summary>
+        <summary class="t-small">{TEXTS.whatAsked(who)}</summary>
         <div class="fold">
           {props.account}
           {props.children}
@@ -123,12 +123,12 @@ export function MessageButtons(props: { a: Ask; reads: PermitReads; onSign: () =
       {hold ? (
         <HoldButton label={TEXTS.hold} testid="dapp-sign-hold" tone="secondary" onDone={props.onSign} />
       ) : (
-        <button type="button" data-testid="dapp-sign" disabled={waiting} onClick={props.onSign}>
+        <button class="btn btn--primary" type="button" data-testid="dapp-sign" disabled={waiting} onClick={props.onSign}>
           Sign
         </button>
       )}
       {/* past the warning of 32 bytes or an unlimited permit, Reject is the first button */}
-      <button type="button" class={hold ? undefined : 'secondary'} data-testid="dapp-reject" onClick={() => reject(props.a)}>
+      <button type="button" class={hold ? 'btn btn--primary' : 'btn btn--secondary'} data-testid="dapp-reject" onClick={() => reject(props.a)}>
         Reject
       </button>
     </div>

@@ -57,7 +57,7 @@ function chain(accounts: Record<string, Account>, balances: Record<string, bigin
 const lower = (a: Address) => a.toLowerCase()
 
 describe('recognising an account that can send tokens on', () => {
-  it('a Safe, by getThreshold() and getOwners(): at least one owner, a threshold from 1 to their number', async () => {
+  it('a Safe, by getThreshold() and getOwners(): at least one signer, a threshold from 1 to their number', async () => {
     const [safe, two, singleton, empty, over] = [randAddress(), randAddress(), randAddress(), randAddress(), randAddress()]
     const owners = [randAddress(), randAddress()]
     const { ctx } = chain({

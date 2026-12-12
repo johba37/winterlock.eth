@@ -67,14 +67,14 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
     // the home offers the member's own Safe; its address is Safe's factory's for its parameters.
     // The switcher names it before and after it is chosen, as not created yet (#99)
     await page.goto(`${baseURL}/#/`)
-    await expect(tid(page, 'switcher-uncreated')).toHaveText('Your wallet · Sepolia · not created yet', { timeout: 30_000 })
+    await expect(tid(page, 'switcher-uncreated')).toHaveText(/^Your wallet\s*Sepolia · not created yet/u, { timeout: 30_000 })
     await snap(page, '1-home')
     await tid(page, 'make-own').click()
     await expect(tid(page, 'to-create')).toBeVisible({ timeout: 30_000 })
     const safe = getAddress((await tid(page, 'safe-address').getAttribute('data-value'))!)
     await expect(tid(page, 'safe-switch')).toHaveAttribute('data-safe', safe)
-    await expect(tid(page, 'switcher-uncreated')).toHaveText('Your wallet · Sepolia · not created yet')
-    await expect(tid(page, 'switcher-address')).toHaveText(`${safe.slice(0, 6)}…${safe.slice(-4)}`)
+    await expect(tid(page, 'switcher-uncreated')).toHaveText(/^Your wallet\s*Sepolia · not created yet/u)
+    await expect(tid(page, 'switcher-address')).toHaveText(`${safe.slice(0, 8)}…${safe.slice(-6)}`)
     const c = soloCreation(owner)
     const { result } = await chain.client().simulateContract({
       address: SAFE_141.factory,
@@ -101,7 +101,7 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-debt', 'create', { timeout: 300_000 })
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0')
     // exact words: what the fee includes; its amount and the nonce under Details
-    await expect(tid(page, 'relayer-cost')).toContainText('for sending it, including the creation of your wallet and the first set-up of your owner on it.')
+    await expect(tid(page, 'relayer-cost')).toContainText('for sending it, including the creation of your wallet and the first set-up of your Winterlock signer on it.')
     await expect(tid(page, 'relayer-cost')).not.toContainText('Nonce')
     await expect(tid(page, 'tx-setup-gas')).toBeHidden()
     await expect(tid(page, 'tx-setup-gas')).toHaveText(/ ETH of gas$/)
@@ -123,7 +123,7 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
     // a second transfer: nothing owed now. The switcher names the wallet as created
     await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
     await expect(tid(page, 'tree-state')).toHaveAttribute('data-left', '511', { timeout: 30_000 })
-    await expect(tid(page, 'safe-switch')).toContainText('Winterlock Wallet · Sepolia', { timeout: 30_000 })
+    await expect(tid(page, 'safe-switch')).toHaveText(/^Winterlock Wallet\s*Sepolia/u, { timeout: 30_000 })
     await expect(tid(page, 'switcher-uncreated')).toHaveCount(0)
     await send(page, '0.002')
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '1', { timeout: 60_000 })
@@ -208,14 +208,15 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     await svc.install(page)
     await useLocalRpc(page, baseURL!, chain.url)
     await useRelayer(page, baseURL!, relayer.url)
-    // the welcome, for someone with nothing yet; the admin key in this browser is the first choice
+    // the welcome, for someone with nothing yet; More options opens in place: the phone, the
+    // board, then this browser
     await page.goto(`${baseURL}/#/`)
     await expect(tid(page, 'welcome')).toBeVisible()
-    await expect(page.locator('header.bar h1')).toHaveText('Winterlock')
+    await expect(page.locator('.screen-bar__title')).toHaveText('Winterlock')
     await snap(page, 'free-welcome')
     await newWords(page, baseURL!, async (p, name) => {
       if (name === '1-choose') {
-        await expect(p.locator('[data-testid="setup-choose"] .actions button').first()).toHaveAttribute('data-testid', 'admin-browser')
+        await expect(p.locator('[data-testid="welcome-more"] [data-testid="admin-choices"] button').last()).toHaveAttribute('data-testid', 'admin-browser')
         await expect(tid(p, 'admin-move-later')).toBeVisible()
         await snap(p, 'free-setup-choose')
       }
@@ -253,7 +254,8 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     // it holds no USDC: only its ETH is named (#83)
     await expect(tid(page, 'safe-balance').getByTestId('held-eth')).toBeVisible()
     await expect(tid(page, 'safe-balance').getByTestId('held-usdc')).toHaveCount(0)
-    await expect(tid(page, 'safe-balance')).toHaveText('It holds 0 ETH.')
+    await expect(tid(page, 'safe-balance').locator('.token-row')).toHaveCount(1)
+    await expect(tid(page, 'held-eth')).toHaveText('0 ETH')
     await snap(page, 'free-1-to-create')
 
     // created now, with nothing in it: the relayer's setup creates it and gives it 10 USDC
@@ -261,7 +263,7 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     await expect(tid(page, 'to-create')).toHaveCount(0, { timeout: 300_000 })
     // the switcher sees it created on its next look, without leaving the screen
     await expect(tid(page, 'switcher-uncreated')).toHaveCount(0, { timeout: 60_000 })
-    await expect(tid(page, 'safe-switch')).toContainText('Winterlock Wallet · Sepolia')
+    await expect(tid(page, 'safe-switch')).toHaveText(/^Winterlock Wallet\s*Sepolia/u)
     await expect(tid(page, 'safe-balance')).toHaveAttribute('data-usdc', '10000000', { timeout: 60_000 })
     await expect(tid(page, 'safe-balance')).toHaveAttribute('data-wei', '0')
     await expect(tid(page, 'safe-balance').getByTestId('held-usdc')).toHaveAttribute('data-value', '10000000')
@@ -307,9 +309,6 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     expect(fee).toBeGreaterThan(1_000_000n)
     // the share of a most is rounded up
     await expect(warning).toHaveAttribute('data-percent', String(((4_000_000n + fee) * 100n + 9_999_999n) / 10_000_000n))
-    // how it was estimated: one click away
-    await expect(tid(page, 'balance-changes-how')).toHaveCount(1)
-    await expect(tid(page, 'balance-changes-how').getByTestId('balance-changes-listed')).toBeHidden()
     await snap(page, 'free-4-quoted')
     await tid(page, 'sign-send').click()
     await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })

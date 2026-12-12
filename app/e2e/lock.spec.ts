@@ -3,7 +3,7 @@
 // the password's screens stay for the test to fill in (e2e/admin.ts, unlockWhenAsked).
 
 import { type Page, expect, test } from './fixtures'
-import { PASSWORD, deviceRecord } from './admin'
+import { PASSWORD, deviceRecord, pickWord } from './admin'
 
 const t = (p: Page, id: string) => p.getByTestId(id)
 const OWNER = '0x1111111111111111111111111111111111111111'
@@ -133,16 +133,18 @@ test('a password before the setup; a reload locks; a wrong password; lock now; s
   await expect(t(page, 'lock-panel')).toHaveCount(0)
   await page.goto(`${baseURL}/#/`)
 
+  // More options opens in place; a choice there asks for the password first
   await t(page, 'go-setup').click()
+  await t(page, 'admin-browser').click()
   await expect(t(page, 'vault-create')).toBeVisible()
   // one sentence first; what the password protects and doesn't (the malware), behind a fold
   await expect(t(page, 'password-lead')).toBeVisible()
   await expect(t(page, 'password-what')).not.toHaveAttribute('open')
-  await t(page, 'password-what').locator('summary').click()
+  await t(page, 'password-what').locator(':scope > summary').click()
   await expect(t(page, 'password-what')).toHaveAttribute('open')
-  // if you forget it: before this browser holds keys, what forgetting it would mean later; the
-  // details behind a fold of their own
-  await t(page, 'password-forget-note').locator(':scope > summary').click()
+  // if you forget it, in the same fold: before this browser holds keys, what forgetting it would
+  // mean later; the details behind a fold of their own
+  await expect(t(page, 'password-forget-note')).toBeVisible()
   await expect(t(page, 'forgot-later')).toBeVisible()
   await expect(t(page, 'forgot-lead')).toHaveCount(0)
   await expect(t(page, 'forgot-details')).not.toHaveAttribute('open')
@@ -158,17 +160,16 @@ test('a password before the setup; a reload locks; a wrong password; lock now; s
   await expect(t(page, 'password-problem')).toHaveCount(0)
   await fillBothAtOnce(page, 'a good password')
   await t(page, 'password-set').click()
-  await expect(t(page, 'setup-choose')).toBeVisible({ timeout: 30_000 })
+  await expect(t(page, 'setup-key')).toBeVisible({ timeout: 30_000 })
   const vault = (await raw(page, 'settings', 'vault')).value
   expect(vault).toMatchObject({ v: 1, kdf: 'PBKDF2-SHA-256', iterations: 600_000 })
   expect(vault.salt).toMatch(/^0x[0-9a-f]{32}$/)
 
   // the admin key in this browser: its words' seed goes into the setup under way, sealed
-  await t(page, 'admin-browser').click()
   await t(page, 'browser-new').click()
   const words = (await t(page, 'admin-words').getAttribute('data-value'))!.split(' ')
   await t(page, 'admin-words-written').click()
-  for (let i = 0; i < 3; i++) await t(page, `check-word-${i}`).fill(words[Number(await t(page, `check-word-${i}`).getAttribute('data-position')) - 1])
+  for (let i = 0; i < 3; i++) await pickWord(page, i, words)
   await t(page, 'check-submit').click()
   await expect(t(page, 'owner-read')).toBeVisible({ timeout: 60_000 })
   const owner = await t(page, 'owner-address').getAttribute('data-value')
@@ -387,7 +388,7 @@ test('the auto-lock: an hour without input locks; input keeps it open', async ({
   await expect(t(page, 'setup-choose')).toBeVisible({ timeout: 30_000 })
   await page.clock.fastForward('50:00')
   // input: a click on the screen's title (the screen's middle is a button that goes on)
-  await page.getByRole('heading', { name: 'Your admin key' }).click()
+  await page.getByRole('heading', { name: 'More options' }).click()
   await page.clock.fastForward('50:00')
   await expect(t(page, 'setup-choose')).toBeVisible()
   await page.clock.fastForward('11:00')

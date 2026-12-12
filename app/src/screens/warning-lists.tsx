@@ -8,14 +8,18 @@ import { useApp } from '../app'
 import { type Ask, reject } from '../lib/dapp-ext'
 import { decode, safeTx } from '../lib/safe'
 import { type Allowed, BUNDLED, type Hit, type ListMeta, FALSE_LISTING_ISSUE, TEXTS as LIST_TEXTS, activeLists, allow, allowlist, coverage, listHits, targetsOf, unallow } from '../lib/warning-lists'
-import { HoldButton, Panel } from '../ui'
+import { HoldButton, Panel, Term } from '../ui'
 
 export const TEXTS = {
-  /** what such a list is for, and what can happen if the member goes on, before the dispute text */
+  /** what such a list is for, and what can happen if the member goes on, in a tip under the warning
+   * (data-testid="listed-why"); its label says what can happen */
   whyAddress: 'Warning lists name addresses that people have reported for phishing, scams or stolen funds. A transfer can’t be undone: what you send to a scammer’s address is gone.',
   whySite: 'Warning lists name sites that people have reported for phishing, scams or stolen funds. Such a site may ask you to sign something that hands over your funds.',
-  /** the hold that stops the warnings, behind a fold, with where to undo it */
-  silenceSummary: (kind: Hit['kind']) => `Stop the warnings about this ${kind === 'site' ? 'site' : 'address'}`,
+  whyAddressLabel: 'A transfer there can’t be undone',
+  whySiteLabel: 'Such a site may ask you to sign away your funds',
+  /** the fold with where to report a false listing (data-testid="listed-report") and the hold that
+   * stops the warnings, with where to undo it */
+  mistakeSummary: 'Listed by mistake?',
   silence: (kind: Hit['kind']) =>
     `Holding the button stops every list’s warnings about this ${kind === 'site' ? 'site' : 'address'} in this browser. To be warned again: Settings → Warning lists → “Warn again”.`,
   /** Settings: the fold under the lists' lead sentence, with what is checked against them */
@@ -40,7 +44,8 @@ export function useListHits(site: string | null | undefined, addresses: string[]
   return { hits, refresh: () => setN((x) => x + 1) }
 }
 
-/** The warnings for `hits`, each with where to report a false listing and a way to stop it here. */
+/** The warnings for `hits`, each with what such a listing means in a tip, and under "Listed by
+ * mistake?" where to report a false listing and a way to stop it here. */
 export function ListWarning(props: { hits: Hit[]; onAllowed: (h: Hit) => void }) {
   const app = useApp()
   if (!props.hits.length) return null
@@ -48,35 +53,36 @@ export function ListWarning(props: { hits: Hit[]; onAllowed: (h: Hit) => void })
     <div data-testid="listed-warnings">
       {props.hits.map((h) => (
         <div key={`${h.kind}${h.value}${h.entry}${h.list.name}`} data-testid="listed" data-kind={h.kind} data-value={h.value}>
-          <p class="error small">
-            The {h.kind === 'site' ? 'site' : 'address'} <code>{h.value}</code> is on the {h.list.name} warning list
+          {/* the listing on screen at the body's size, the list's date and who checked it in a tip */}
+          <p class="error">
+            <code>{h.value}</code> is on the <Term tip={`This copy of the list is from ${h.list.date}. Winterlock hasn’t checked this listing itself.`}>{h.list.name} warning list</Term>
             {h.entry !== h.value && (
               <>
                 , under <code>{h.entry}</code>
               </>
-            )}{' '}
-            (this copy of the list is from {h.list.date}). Winterlock hasn’t checked this listing itself.
-          </p>
-          <p class="small" data-testid="listed-why">
-            {h.kind === 'site' ? TEXTS.whySite : TEXTS.whyAddress}
-          </p>
-          <p class="small" data-testid="listed-report">
-            Listed by mistake? Only the list’s publisher can take it off: report it to{' '}
-            {h.list.dispute ? (
-              <a href={h.list.dispute} target="_blank" rel="noreferrer noopener">
-                {h.list.name}
-              </a>
-            ) : (
-              h.list.name
             )}
-            . Winterlock can leave the entry out of the copy it carries:{' '}
-            <a href={FALSE_LISTING_ISSUE} target="_blank" rel="noreferrer noopener">
-              open an issue for Winterlock
-            </a>
             .
           </p>
-          <details class="small" data-testid="listed-silence">
-            <summary>{TEXTS.silenceSummary(h.kind)}</summary>
+          <p class="t-small" data-testid="listed-why">
+            <Term tip={h.kind === 'site' ? TEXTS.whySite : TEXTS.whyAddress}>{h.kind === 'site' ? TEXTS.whySiteLabel : TEXTS.whyAddressLabel}</Term>
+          </p>
+          <details class="t-small" data-testid="listed-silence">
+            <summary>{TEXTS.mistakeSummary}</summary>
+            <p data-testid="listed-report">
+              Only the list’s publisher can take it off: report it to{' '}
+              {h.list.dispute ? (
+                <a href={h.list.dispute} target="_blank" rel="noreferrer noopener">
+                  {h.list.name}
+                </a>
+              ) : (
+                h.list.name
+              )}
+              . Winterlock can leave the entry out of the copy it carries:{' '}
+              <a href={FALSE_LISTING_ISSUE} target="_blank" rel="noreferrer noopener">
+                open an issue for Winterlock
+              </a>
+              .
+            </p>
             <p>{TEXTS.silence(h.kind)}</p>
             <div class="actions row">
               <HoldButton
@@ -106,12 +112,12 @@ function ListGate(props: { site: string | null; addresses: string[]; onReject: (
   if (!hits.length) return <>{props.children}</>
   return (
     <>
-      <Panel title="On a warning list" tone="warn" testid="listed-panel">
+      <Panel title="On a warning list" tone="danger" testid="listed-panel">
         <ListWarning hits={hits} onAllowed={refresh} />
         {!passed && (
           <div class="actions row">
             <HoldButton label="Hold to see the request anyway" tone="danger" testid="listed-continue" onDone={() => setPassed(true)} />
-            <button type="button" class="secondary" data-testid="dapp-reject" onClick={props.onReject}>
+            <button type="button" class="btn btn--secondary" data-testid="dapp-reject" onClick={props.onReject}>
               Reject
             </button>
           </div>
@@ -160,7 +166,7 @@ export function ListedNote(props: { site: string }) {
   const { hits } = useListHits(props.site, [])
   if (!hits?.length) return null
   return (
-    <span class="error small" data-testid="listed-note">
+    <span class="error t-small" data-testid="listed-note">
       {' '}
       On the {hits[0].list.name} warning list (this copy of the list is from {hits[0].list.date}).
     </span>
@@ -188,10 +194,10 @@ export function WarningListsSetting() {
       {lists && text && (
         <div data-testid="warning-lists-coverage" data-lists={lists.length} data-sites={String(lists.some((l) => l.domainCount > 0))} data-addresses={String(lists.some((l) => l.addressCount > 0))}>
           {/* one lead sentence (what the lists are for); what is checked against them, folded */}
-          <p class="small" data-testid="warning-lists-lead">
+          <p class="t-small" data-testid="warning-lists-lead">
             {text[0]}
           </p>
-          <details class="small" data-testid="warning-lists-more">
+          <details class="t-small" data-testid="warning-lists-more">
             <summary>{TEXTS.coverageSummary}</summary>
             <div class="spaced">
               <p>{text.slice(1, cut).join(' ')}</p>
@@ -203,7 +209,7 @@ export function WarningListsSetting() {
         </div>
       )}
       {lists?.map((l, i) => (
-        <p key={l.name + l.date} class="small" data-testid="warning-list" data-name={l.name} data-date={l.date} data-sites={l.domainCount} data-addresses={l.addressCount}>
+        <p key={l.name + l.date} class="t-small" data-testid="warning-list" data-name={l.name} data-date={l.date} data-sites={l.domainCount} data-addresses={l.addressCount}>
           <strong>{l.name}</strong>, this copy from {l.date}: {l.domainCount.toLocaleString('en-US')} {l.domainCount === 1 ? 'site' : 'sites'} and {l.addressCount.toLocaleString('en-US')} {l.addressCount === 1 ? 'address' : 'addresses'}
           {l.license ? `, ${l.license}` : ''}
           {l.source && (
@@ -221,13 +227,13 @@ export function WarningListsSetting() {
       ))}
       {allowed.length > 0 && (
         <>
-          <p class="small">Not warned about in this browser:</p>
+          <p class="t-small">Not warned about in this browser:</p>
           {allowed.map((x) => (
-            <p key={x.kind + x.value} class="small row" data-testid="allowed" data-value={x.value}>
+            <p key={x.kind + x.value} class="t-small row" data-testid="allowed" data-value={x.value}>
               <code>{x.value}</code>{' '}
               <button
                 type="button"
-                class="secondary"
+                class="btn btn--secondary"
                 data-testid="unallow"
                 onClick={async () => {
                   await unallow(app.env.db, x.kind, x.value)

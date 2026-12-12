@@ -72,7 +72,7 @@ test.describe('AdminOwner: a queue’s confirmations, checked here', () => {
     svc.add(safe, { ...fields, value: String(parseEther('0.02')) }, h2)
 
     // the queue: 1 of 2, three listed that don't count; the other one not decoded
-    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
     const one = p.locator(`[data-testid="queue-item"][data-hash="${h1}"]`)
     await expect(one.getByTestId('queue-count')).toHaveAttribute('data-valid', '1', { timeout: 60_000 })
     await expect(one.getByTestId('queue-count')).toContainText('1 of 2 signatures')
@@ -89,12 +89,15 @@ test.describe('AdminOwner: a queue’s confirmations, checked here', () => {
     await expect(two).toHaveAttribute('href', `#/safe/${SEPOLIA}/${safe}/tx/${h2}`)
     // the transfer that counts at its nonce, named on it
     await expect(two.getByTestId('queue-valid-pending')).toHaveAttribute('data-n', '1')
-    // a team Safe: named with its short address; no key tree here, so its panel with the Join link, no Details fold
-    await expect(p.locator('header.bar h1')).toHaveText(`Safe ${safe.slice(0, 6)}…${safe.slice(-4)}`)
+    // a team Safe's home: named with its short address; no key tree here, so its panel with the Join
+    // link, and no key tree line under its details
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await expect(p.locator('.screen-bar h1')).toHaveText(`Safe ${safe.slice(0, 6)}…${safe.slice(-4)}`)
     await expect(tid(p, 'tree-panel').getByTestId('go-join-safe')).toBeVisible()
-    await expect(tid(p, 'safe-details')).toHaveCount(0)
+    await expect(tid(p, 'safe-details').getByTestId('tree-state')).toHaveCount(0)
 
     // the transaction: each signature with what the checks found
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
     await one.click()
     await expect(tid(p, 'sig-count')).toHaveAttribute('data-valid', '1', { timeout: 60_000 })
     await expect(tid(p, 'sig-count')).toHaveAttribute('data-threshold', '2')
@@ -125,7 +128,7 @@ test.describe('AdminOwner: a queue’s confirmations, checked here', () => {
     await expect(tid(p, 'execute')).toHaveCount(0)
 
     // the one under another hash: not shown, nothing to sign
-    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
     await two.click()
     await expect(tid(p, 'hash-differs')).toBeVisible({ timeout: 60_000 })
     await expect(tid(p, 'tx')).not.toContainText('0.02')
@@ -138,7 +141,7 @@ test.describe('AdminOwner: a queue’s confirmations, checked here', () => {
     await expect(tid(p, 'forged-warning')).toHaveCount(0)
 
     // Hide (#88): only on the entry the app judged broken, kept in this browser, shown again on asking
-    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
     const entry = (h: string) => p.locator('li.entry').filter({ has: p.locator(`[data-testid="queue-item"][href$="/tx/${h}"]`) })
     await expect(one.getByTestId('queue-count')).toHaveAttribute('data-valid', '1', { timeout: 60_000 })
     await expect(entry(h1).getByTestId('queue-hide')).toHaveCount(0)

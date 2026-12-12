@@ -1,5 +1,5 @@
 // Find your Safes, on the owner's screen (lib/find-safes.ts): three ways, the relayer's first, each
-// run only on its click, each led by one line on what it gets, the rest under a fold. The answers
+// run only on its click, what each gets and finds under a fold over its button. The answers
 // make one list, under the button pressed last: each Safe once, with every way that found it, and
 // what the chain says of it (owners, threshold, ETH balance), read after the click; the member's
 // own Safes first, marked, with "Open" where the others have "Add". Each way's answer beyond its
@@ -28,7 +28,7 @@ import { type BookEntry, addressBook } from '../lib/recipients'
 import { relayerUrl } from '../lib/relayer'
 import { type RpcReason, plainErrors } from '../lib/rpc-errors'
 import { SAFE_SERVICE_ID, serviceOn } from '../lib/services'
-import { ErrorLine, Panel, Progress, ShortAddr, go, useAction } from '../ui'
+import { ErrorLine, Panel, Progress, ShortAddr, Term, go, useAction } from '../ui'
 import { Blockie } from './switcher'
 
 type Way = 'relayer' | 'service' | 'chain'
@@ -41,41 +41,45 @@ type Stop = RpcReason | 'capped'
 type Linked = readonly [string, string, string]
 
 const TEXTS = {
-  /** the only place the owner's address is named (find-intro) */
-  intro: (owner: string) => `Look for the Safes that list your owner, to add them here. Each way below gets your owner’s address, ${owner}, and your IP address, only when you click it.`,
+  /** the panel's one line (find-intro), and a term after it whose tip is the only place the
+   * owner's address is named */
+  intro: 'Look for the Safes that list your Winterlock signer, to add them here.',
+  onClick: 'Nothing is asked until you click',
+  privacy: (owner: string) => `Each way below gets your Winterlock signer’s address, ${owner}, and your IP address, only when you click it.`,
   /** each way's one line (find-relayer-says, find-service-says, find-chain-says) */
-  relayerGets: (host: string, chains: string) => `The relayer (${host}) gets your owner’s address, and answers for ${chains}.`,
-  serviceGets: (chains: string) => `Safe’s Transaction Service gets your owner’s address, and answers for ${chains}.`,
-  chainGets: (hosts: string) => `Your RPC endpoint (${hosts}) gets your owner’s address in searches of past blocks.`,
+  relayerGets: (host: string, chains: string) => `The relayer (${host}) gets your Winterlock signer’s address, and answers for ${chains}.`,
+  serviceGets: (chains: string) => `Safe’s Transaction Service gets your Winterlock signer’s address, and answers for ${chains}.`,
+  chainGets: (hosts: string) => `Your RPC endpoint (${hosts}) gets your Winterlock signer’s address in searches of past blocks.`,
   /** each way's button (find-relayer, find-service, find-chain), and its link after another way's
    * answer (other-way-relayer, other-way-service, other-way-chain) */
   ask: { relayer: 'Ask the relayer', service: 'Ask Safe’s service', chain: 'Search the chain' } satisfies Record<Way, string>,
   /** the same button once its way has answered (data-asked="yes"): the answer, kept while the
    * panel is open, may be minutes old */
   askAgain: { relayer: 'Ask the relayer again', service: 'Ask Safe’s service again', chain: 'Search the chain again' } satisfies Record<Way, string>,
-  /** the fold under each line (find-relayer-more, find-service-more, find-chain-more) */
-  more: 'What it finds',
-  relayerMore: 'The Safes it knows with your owner: those it set up your owner in, or queued or sent a transaction for. Each one is then checked on the chain through your RPC endpoint.',
-  serviceMore: 'The Safes it knows with your owner, whichever app made them. Each one is then checked on the chain through your RPC endpoint.',
+  /** the fold over each way's button (find-relayer-more, find-service-more, find-chain-more): who
+   * gets the address (find-relayer-says, …), then what it finds */
+  more: 'What it gets and finds',
+  relayerMore: 'The Safes it knows with your Winterlock signer: those it set up your Winterlock signer in, or queued or sent a transaction for. Each one is then checked on the chain through your RPC endpoint.',
+  serviceMore: 'The Safes it knows with your Winterlock signer, whichever app made them. Each one is then checked on the chain through your RPC endpoint.',
   chainMore:
-    'The Safes your owner joined from any device, and the Safes that added your owner. It looks back only as far as your endpoint keeps records: on a public endpoint, that can be only the last hours. It misses a Safe that had your owner from the start, and a Safe of the older version 1.3.0, unless your owner joined it.',
+    'The Safes your Winterlock signer joined from any device, and the Safes that added your Winterlock signer. It looks back only as far as your endpoint keeps records: on a public endpoint, that can be only the last hours. It misses a Safe that had your Winterlock signer from the start, and a Safe of the older version 1.3.0, unless your Winterlock signer joined it.',
   /** the label before a way's answer beyond its Safes (find-note): its none, its trouble, the
    * time the chain search covered. The answer follows with its first word in lower case. */
   answerFrom: { relayer: 'Answer from the relayer', service: 'Answer from Safe’s service', chain: 'Answer from the chain' } satisfies Record<Way, string>,
   /** where a way's answer found no Safe on a chain (relayer-none, service-none, chain-none) */
   relayerNone: (chain: string) =>
-    `It knows no Safe with your owner on ${chain}. It knows only the Safes it set up your owner in, or queued or sent a transaction for: a Safe made and used elsewhere may still list your owner.`,
-  serviceNone: (chain: string) => `It lists no Safe with your owner on ${chain}.`,
+    `It knows no Safe with your Winterlock signer on ${chain}. It knows only the Safes it set up your Winterlock signer in, or queued or sent a transaction for: a Safe made and used elsewhere may still list your Winterlock signer.`,
+  serviceNone: (chain: string) => `It lists no Safe with your Winterlock signer on ${chain}.`,
   chainNone: 'No Safe found.',
-  chainNoneWhole: 'No Safe found. No Safe on this chain ever added your owner.',
+  chainNoneWhole: 'No Safe found. No Safe on this chain ever added your Winterlock signer.',
   /** after every answer, before the links to the ways not asked yet (other-ways) */
   otherWays: (count: number) => (count === 2 ? 'The other two ways may know more.' : 'Another way may know more.'),
   /** the chain search, said once for its two searches (searched): `period` is whole, last or
    * recent */
   searched: (period: string) => `Searched ${period}.`,
-  searchedEach: (joined: string, added: string) => `Searched ${joined} for Safes your owner joined, and ${added} for Safes that added your owner.`,
-  searchedJoinedOnly: (period: string) => `Searched ${period} for Safes your owner joined, but not for Safes that added your owner.`,
-  searchedAddedOnly: (period: string) => `Searched ${period} for Safes that added your owner, but not for Safes your owner joined.`,
+  searchedEach: (joined: string, added: string) => `Searched ${joined} for Safes your Winterlock signer joined, and ${added} for Safes that added your Winterlock signer.`,
+  searchedJoinedOnly: (period: string) => `Searched ${period} for Safes your Winterlock signer joined, but not for Safes that added your Winterlock signer.`,
+  searchedAddedOnly: (period: string) => `Searched ${period} for Safes that added your Winterlock signer, but not for Safes your Winterlock signer joined.`,
   notSearched: 'Your RPC endpoint ran no search.',
   /** a time searched: all of it, a time from the blocks' own times, or neither known */
   whole: 'the whole chain',
@@ -100,15 +104,15 @@ const TEXTS = {
     address: ['If you know the address of a Safe that isn’t found here, enter it under ', 'Join a team’s Safe', '.'],
   } satisfies Record<string, Linked>,
   /** a found Safe (found-safe) */
-  anyoneAdds: 'Anyone can add your owner to a Safe of theirs without asking you. Add only a Safe you know.',
+  anyoneAdds: 'Anyone can add your Winterlock signer to a Safe of theirs without asking you. Add only a Safe you know.',
   wallet: 'Your Winterlock Wallet',
   foundBy: (sources: string) => `Found by ${sources}.`,
   source: { relayer: 'the relayer', service: 'Safe’s service', chain: 'the chain' } satisfies Record<Way, string>,
   /** what the chain's events say, after "the chain" */
-  onChain: { enrolled: 'your owner joined it', added: 'it added your owner', own: 'your own wallet' } as Partial<Record<How, string>>,
+  onChain: { enrolled: 'your Winterlock signer joined it', added: 'it added your Winterlock signer', own: 'your own wallet' } as Partial<Record<How, string>>,
   /** found-owners: followed by "you", address-book names and short addresses (ShortAddr), each
    * kept on one line, and a full stop */
-  signers: (threshold: number, count: number) => (count === 1 ? 'Needs its one owner to sign:' : `Needs ${threshold} of its ${count} owners to sign:`),
+  signers: (threshold: number, count: number) => (count === 1 ? 'Needs its one signer to sign:' : `Needs ${threshold} of its ${count} signers to sign:`),
   you: 'you',
   holds: (eth: string) => `Holds ${eth} ETH.`,
   add: 'Add',
@@ -271,11 +275,11 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
   const others = WAYS.filter((w) => w !== pressed && !asked(w) && askable(w))
   const otherWays = latest && !act.busy && others.length > 0 && (
     <div data-testid="other-ways" data-ways={others.join(' ')}>
-      <p class="small">{TEXTS.otherWays(others.length)}</p>
-      <p class="small">
+      <p class="t-small">{TEXTS.otherWays(others.length)}</p>
+      <p class="t-small">
         {others.map((w) => (
           <Fragment key={w}>
-            <button type="button" class="link" data-testid={`other-way-${w}`} disabled={act.busy} onClick={() => run(w)}>
+            <button type="button" class="btn btn--quiet" data-testid={`other-way-${w}`} disabled={act.busy} onClick={() => run(w)}>
               {TEXTS.ask[w]}
             </button>{' '}
           </Fragment>
@@ -289,7 +293,7 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
       {act.busy && <Progress step={act.step} started={act.started} />}
       <ErrorLine error={act.error} />
       {rows.some((r) => r.f.listed && !have(r)) && (
-        <p class="small" data-testid="find-anyone-adds">
+        <p class="t-small" data-testid="find-anyone-adds">
           {TEXTS.anyoneAdds}
         </p>
       )}
@@ -301,7 +305,7 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
         const last = latest?.chains.find((r) => r.chain.id === c.id)
         return (
           <div key={c.id} data-testid={`find-chain-${c.id}`} data-state={last ? (last.error ? 'error' : last.found.length ? 'found' : 'none') : undefined}>
-            <p class="small">
+            <p class="t-small">
               <strong>{c.name}</strong>
             </p>
             {here.map((r) => (
@@ -319,18 +323,18 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
   const short = `${props.owner.slice(0, 10)}…${props.owner.slice(-8)}`
   return (
     <Panel title="Find your Safes" testid="find-safes">
-      <p class="small" data-testid="find-intro">
-        {TEXTS.intro(short)}
+      <p class="t-small" data-testid="find-intro">
+        {TEXTS.intro} <Term tip={TEXTS.privacy(short)}>{TEXTS.onClick}</Term>.
       </p>
       <div class="actions">
         <WayLine testid="find-relayer" says={TEXTS.relayerGets(relayerHost, names)} more={TEXTS.relayerMore} />
-        <button type="button" class="secondary" data-testid="find-relayer" data-asked={asked('relayer') ? 'yes' : undefined} disabled={act.busy || !relayerHost} onClick={() => run('relayer')}>
+        <button type="button" class="btn btn--secondary" data-testid="find-relayer" data-asked={asked('relayer') ? 'yes' : undefined} disabled={act.busy || !relayerHost} onClick={() => run('relayer')}>
           {label('relayer')}
         </button>
         {pressed === 'relayer' && results}
       </div>
       {!served.length ? null : service === false ? (
-        <p class="small muted" data-testid="find-service-off">
+        <p class="t-small t-muted" data-testid="find-service-off">
           Safe’s Transaction Service is{' '}
           <a href={`#/settings/${SAFE_SERVICE_ID}`} data-testid="find-service-switch">
             switched off in Settings
@@ -340,7 +344,7 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
       ) : (
         <div class="actions">
           <WayLine testid="find-service" says={TEXTS.serviceGets(serviceNames)} more={TEXTS.serviceMore} />
-          <button type="button" class="secondary" data-testid="find-service" data-asked={asked('service') ? 'yes' : undefined} disabled={act.busy || service === null} onClick={() => run('service')}>
+          <button type="button" class="btn btn--secondary" data-testid="find-service" data-asked={asked('service') ? 'yes' : undefined} disabled={act.busy || service === null} onClick={() => run('service')}>
             {label('service')}
           </button>
           {pressed === 'service' && results}
@@ -348,7 +352,7 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
       )}
       <div class="actions">
         <WayLine testid="find-chain" says={TEXTS.chainGets(rpcHosts.join('; '))} more={TEXTS.chainMore} />
-        <button type="button" class="secondary" data-testid="find-chain" data-asked={asked('chain') ? 'yes' : undefined} disabled={act.busy} onClick={() => run('chain')}>
+        <button type="button" class="btn btn--secondary" data-testid="find-chain" data-asked={asked('chain') ? 'yes' : undefined} disabled={act.busy} onClick={() => run('chain')}>
           {label('chain')}
         </button>
         {pressed === 'chain' && results}
@@ -357,18 +361,16 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
   )
 }
 
-/** A way's one line on what it gets, and the rest under a fold. */
+/** Under a fold over a way's button: who gets the address, then what it finds. */
 function WayLine(props: { testid: string; says: string; more: string }) {
   return (
-    <div>
-      <p class="small" data-testid={`${props.testid}-says`}>
+    <details data-testid={`${props.testid}-more`}>
+      <summary class="t-small t-muted">{TEXTS.more}</summary>
+      <p class="t-small t-muted" data-testid={`${props.testid}-says`}>
         {props.says}
       </p>
-      <details data-testid={`${props.testid}-more`}>
-        <summary class="small muted">{TEXTS.more}</summary>
-        <p class="small muted">{props.more}</p>
-      </details>
-    </div>
+      <p class="t-small t-muted">{props.more}</p>
+    </details>
   )
 }
 
@@ -414,27 +416,27 @@ function FoundSafe(props: { row: Row; have: boolean; busy: boolean; nameOf: (o: 
           <code data-testid="found-address">{`${f.safe.slice(0, 10)}…${f.safe.slice(-8)}`}</code>
         </span>
         {have ? (
-          <a class="button secondary" href={`#/safe/${row.chain.id}/${f.safe}`} data-testid="found-open">
+          <a class="btn btn--secondary" href={`#/safe/${row.chain.id}/${f.safe}`} data-testid="found-open">
             {TEXTS.open}
           </a>
         ) : (
           f.listed && (
-            <button type="button" class="secondary" data-testid="found-add" disabled={props.busy} onClick={props.onAdd}>
+            <button type="button" class="btn btn--secondary" data-testid="found-add" disabled={props.busy} onClick={props.onAdd}>
               {TEXTS.add}
             </button>
           )
         )}
       </div>
       {have && (
-        <p class="small" data-testid="found-have">
+        <p class="t-small" data-testid="found-have">
           <strong>{TEXTS.have}</strong>
         </p>
       )}
-      <p class="small muted" data-testid="found-by">
+      <p class="t-small t-muted" data-testid="found-by">
         {TEXTS.foundBy(inWords(sources))}
       </p>
       {known && (
-        <p class="small" data-testid="found-owners">
+        <p class="t-small" data-testid="found-owners">
           {TEXTS.signers(f.threshold!, f.owners!.length)}{' '}
           {f.owners!.map((o, i) => (
             <Fragment key={o}>
@@ -446,12 +448,12 @@ function FoundSafe(props: { row: Row; have: boolean; busy: boolean; nameOf: (o: 
         </p>
       )}
       {f.listed && f.balance !== undefined && (
-        <p class="small" data-testid="found-balance">
+        <p class="t-small" data-testid="found-balance">
           {TEXTS.holds(fmtBalance(f.balance, 18))}
         </p>
       )}
       {!have && !f.listed && (
-        <p class="small muted" data-testid="found-not-offered">
+        <p class="t-small t-muted" data-testid="found-not-offered">
           {TEXTS.notOffered(f.problem ?? '')}
         </p>
       )}
@@ -470,7 +472,7 @@ function WayNote(props: { way: Way; r: ChainResult }) {
   const noneText = way === 'relayer' ? TEXTS.relayerNone(r.chain.name) : way === 'service' ? TEXTS.serviceNone(r.chain.name) : r.added?.complete ? TEXTS.chainNoneWhole : TEXTS.chainNone
   return (
     <div class="answer" data-testid="find-note" data-way={way} data-state={r.error ? 'error' : none ? 'none' : 'found'}>
-      <p class={r.error ? 'small error' : 'small'}>
+      <p class={r.error ? 't-small error' : 't-small'}>
         <strong>{TEXTS.answerFrom[way]}:</strong> {r.error && lowerFirst(r.error)}
         {none && <span data-testid={`${way}-none`}>{lowerFirst(noneText)}</span>}
         {search && (
@@ -518,12 +520,12 @@ function SearchPointers(props: { joined?: Searched; added?: Searched }) {
   if (!stops.length) return null
   const kinds = [...new Set(stops.map((s) => POINTER[s]).filter((k) => k !== null))]
   const lines: ComponentChildren[] = kinds.map((k) => (
-    <p key={k} class="small muted" data-testid={`search-pointer-${k}`}>
+    <p key={k} class="t-small t-muted" data-testid={`search-pointer-${k}`}>
       <WithLink text={TEXTS.pointer[k]} href="#/settings/networks" testid="search-settings" />
     </p>
   ))
   lines.push(
-    <p key="address" class="small muted" data-testid="search-pointer-address">
+    <p key="address" class="t-small t-muted" data-testid="search-pointer-address">
       <WithLink text={TEXTS.pointer.address} href="#/join" testid="search-join" />
     </p>,
   )

@@ -16,13 +16,13 @@ export const l2Short = (chain: string, whose: Whose) => `${chain} is an L2: ${wh
 
 /** The long text, under the wallet's Details and on a team Safe's screen on an L2. */
 export const l2Long = (chain: string, whose: Whose) =>
-  `${chain} is an L2. Winterlock protects who signs for ${whose === 'wallet' ? 'your wallet' : 'this Safe'}. It doesn’t protect the L2 itself: whoever holds the L2’s upgrade keys or its bridge’s keys can change its rules or take the funds in its bridge, whatever keys your owner uses.`
+  `${chain} is an L2. Winterlock protects who signs for ${whose === 'wallet' ? 'your wallet' : 'this Safe'}. It doesn’t protect the L2 itself: whoever holds the L2’s upgrade keys or its bridge’s keys can change its rules or take the funds in its bridge, whatever keys your Winterlock signer uses.`
 
 /** "A, B and C" */
 const and = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
 
-/** The welcome screen's line on the networks: Sepolia's as before while it is the only one. */
-export function networksLine(chains: ChainConfig[] = enabledChains()): string {
+/** Where the prototype runs: the welcome screen's tip on its test funds (screens/onboarding.tsx). */
+export function prototypeLine(chains: ChainConfig[] = enabledChains()): string {
   const where = chains.length === 1 ? `on the ${chains[0].name} test network` : `on test networks: ${and(chains.map((c) => c.name))}`
-  return `Research prototype ${where}. The contracts are not audited: use test funds only.`
+  return `Research prototype ${where}.`
 }

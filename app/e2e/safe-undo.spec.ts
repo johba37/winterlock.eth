@@ -160,7 +160,7 @@ test.describe('Putting a Safe’s settings back', () => {
     await tid(page, 'undo-guard').click()
     await expect(tid(page, 'undo-what')).toContainText('Removes the Safe’s guard', { timeout: 30_000 })
     await expect(tid(page, 'guard-line')).toHaveText('A guard can restrict what the Safe does, for example with limits or a delay. Removing it lifts whatever it enforced.')
-    await expect(tid(page, 'undo-hold')).toHaveText('Hold to sign and send', { timeout: 120_000 })
+    await expect(tid(page, 'undo-hold').locator('[data-s="rest"]')).toHaveText('Hold to sign and send', { timeout: 120_000 })
     await expect(tid(page, 'undo-hold-why')).toBeVisible()
     await expect(tid(page, 'undo-sign')).toHaveCount(0)
     await snap(page, '3-guard-hold')
@@ -210,7 +210,7 @@ test.describe('Putting a Safe’s settings back', () => {
     // the queue: four entries at one nonce, only one of which can be executed; the removals' tags
     // aren't red, the takeovers' are
     // the Safe's screen is open already: read again
-    await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
     await page.reload()
     await expect(tid(page, 'queue-competing')).toHaveAttribute('data-n', '4', { timeout: 60_000 })
     await expect(tid(page, 'queue-competing')).toHaveAttribute('data-nonce', String(nonce))
@@ -236,7 +236,7 @@ test.describe('Putting a Safe’s settings back', () => {
     // the panel says which key it uses: the keys line above it doesn't say it again
     await expect(tid(page, 'nonce-keys')).toHaveCount(0)
     await expect(tid(page, 'resign-panel')).toHaveAttribute('data-nonce', String(nonce))
-    await expect(tid(page, 'hold-resign')).toHaveText('Hold to sign and send')
+    await expect(tid(page, 'hold-resign').locator('[data-s="rest"]')).toHaveText('Hold to sign and send')
     await expect(tid(page, 'resign-sign')).toHaveCount(0)
     await expect(tid(page, 'reject')).toHaveCount(0)
     await tid(page, 'resign-keep').click()
@@ -262,7 +262,7 @@ test.describe('Putting a Safe’s settings back', () => {
     await expect(tid(page, 'competes')).toHaveCount(0)
     await expect(tid(page, 'nonce-keys')).toHaveCount(0)
     await expect(tid(page, 'keys-notice')).toHaveCount(1)
-    await tid(page, 'reject-panel').getByRole('button', { name: 'Keep it' }).click()
+    await tid(page, 'tx-foot').getByRole('button', { name: 'Keep it' }).click()
     await expect(tid(page, 'competes')).toBeVisible()
     await expect(tid(page, 'resign-offer')).toHaveAttribute('data-signed', 'false')
     await expect(tid(page, 'resign')).toHaveText('Sign a copy that pays the relayer…')
@@ -270,7 +270,7 @@ test.describe('Putting a Safe’s settings back', () => {
     await tid(page, 'resign').click()
     await expect(tid(page, 'resign-keys')).toHaveAttribute('data-left', '1', { timeout: 120_000 })
     await expect(tid(page, 'resign-keys')).toContainText(`second and last one-time key for nonce ${nonce}`)
-    await expect(tid(page, 'last-key-hold')).toHaveText('Hold to sign and send')
+    await expect(tid(page, 'last-key-hold').locator('[data-s="rest"]')).toHaveText('Hold to sign and send')
     await expect(tid(page, 'resign-sign')).toHaveCount(0)
     await snap(page, '6-queue-resign')
     await press(page, 'last-key-hold', 300)

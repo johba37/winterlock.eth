@@ -155,7 +155,7 @@ describe('the keys left at a nonce', () => {
     expect(await left(db, a.tree, 6)).toBe(0)
   })
 
-  it('a second browser of the same owner has keys of its own; its signatures in the queue don’t make this browser’s log stale, a copy’s do', async () => {
+  it('a second browser of the same signer has keys of its own; its signatures in the queue don’t make this browser’s log stale, a copy’s do', async () => {
     const core = directCore()
     const owner = randAddress()
     const safe = randAddress()
@@ -209,7 +209,7 @@ describe('the nonces offered', () => {
 
   it('refuses a used nonce, a gap, a cancel with nothing pending, a nonce outside the tree, no keys, no room', () => {
     const c = choicesFrom(6, [6, 8, 12], tree, [{ keyIndex: 2 }, { keyIndex: 3 }])
-    c.options.find((o) => o.nonce === 8)!.room = 'The relayer’s queue holds 2 proposals of yours at nonce 8, its most for one owner.'
+    c.options.find((o) => o.nonce === 8)!.room = 'The relayer’s queue holds 2 proposals of yours at nonce 8, its most for one signer.'
     expect(refusal(c, 5, 'replace')).toBe('Nonce 5 is used already (the Safe is at nonce 6).')
     expect(refusal(c, 7, 'replace')).toMatch(/^Nothing is pending at nonce 7, and it isn’t the next free one \(13\)/)
     expect(refusal(c, 13, 'cancel')).toBe('Nothing is pending at nonce 13: there is nothing to cancel.')
@@ -253,7 +253,7 @@ describe('room in the relayer’s queue for another proposal', () => {
     }
   }
 
-  it('the owner’s two proposals fill its share, whichever browser made them; a cancel of theirs doesn’t count', async () => {
+  it('the signer’s two proposals fill its share, whichever browser made them; a cancel of theirs doesn’t count', async () => {
     expect(await roomFor(queues([at(me, 1)]), safe, 4, me)).toBeNull()
     expect(await roomFor(queues([at(me, 1), at(me, 2)]), safe, 4, me)).toMatch(/2 proposals of yours at nonce 4/)
     expect(await roomFor(queues([at(me, 1), at(me, 2)]), safe, 4, other)).toBeNull()

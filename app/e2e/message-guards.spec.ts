@@ -111,7 +111,7 @@ test.describe('the message screen’s guards', () => {
     )
     await signatureNote.locator('summary').click()
     const hold = tid(page, 'dapp-sign-hold')
-    await expect(hold).toHaveText('Hold to sign anyway')
+    await expect(hold.locator('[data-s="rest"]')).toHaveText('Hold to sign anyway')
     // Reject is the black button, the hold the outlined one, as on an unlimited permit (#94, point 5)
     await expect(tid(page, 'dapp-buttons')).toHaveAttribute('data-hold', 'hash')
     await expect(hold).toHaveClass(/secondary/)
@@ -122,7 +122,7 @@ test.describe('the message screen’s guards', () => {
     await expect(tid(page, 'error')).toHaveCount(0)
     expect(await answer(page, h)).toBeNull()
     await expect(hold).toHaveAttribute('data-hint', 'yes')
-    await expect(hold).toHaveText('Keep it pressed for 1.5 seconds')
+    await expect(hold.locator('[data-s="rest"]')).toHaveText('Keep it pressed for 1.5 seconds')
     await snap(page, '1-hash-like-clicked')
     // held: it signs, and the chain stops it before the key is used (the Safe isn't there yet)
     await hold.hover()
@@ -170,7 +170,7 @@ test.describe('the message screen’s guards', () => {
     await expect(refusal.locator('h2')).toHaveText('Winterlock doesn’t sign this')
     // in plain words, with "your wallet" (#94, point 2)
     await expect(tid(page, 'dapp-refusal-reason')).toHaveText(
-      'It is a Safe transaction in the form of a message (SafeTx). If your wallet is an owner of another Safe, this signature could approve a transaction of that Safe. Winterlock signs transactions only as transactions.',
+      'It is a Safe transaction in the form of a message (SafeTx). If your wallet is a signer of another Safe, this signature could approve a transaction of that Safe. Winterlock signs transactions only as transactions.',
     )
     await expect(tid(page, 'dapp-refusal-next')).toHaveAttribute('data-told', 'yes')
     await expect(tid(page, 'dapp-refusal-next')).toContainText('Nothing was signed. Close it, and the site is told why.')

@@ -60,13 +60,13 @@ test.describe('the Safe switcher', () => {
     await expect(tid(p, 'admin-home')).toBeVisible()
     await expect(tid(p, 'make-own-first').getByTestId('make-own')).toBeVisible()
     await expect(tid(p, 'safe-switch')).toHaveAttribute('data-safe', '')
-    await expect(tid(p, 'switcher-uncreated')).toHaveText('Your wallet · Sepolia · not created yet', { timeout: 30_000 })
+    await expect(tid(p, 'switcher-uncreated')).toHaveText(/^Your wallet\s*Sepolia · not created yet/u, { timeout: 30_000 })
     await tid(p, 'safe-switch').click()
     const own = getAddress((await tid(p, 'menu-wallet').getAttribute('data-safe'))!)
-    const short = `${own.slice(0, 6)}…${own.slice(-4)}`
+    const short = `${own.slice(0, 8)}…${own.slice(-6)}`
     await expect(tid(p, 'switcher-address')).toHaveText(short)
     await expect(tid(p, 'menu-wallet')).toHaveAttribute('data-made', 'no')
-    await expect(tid(p, 'menu-uncreated')).toHaveText('Your wallet · Sepolia · not created yet')
+    await expect(tid(p, 'menu-uncreated')).toHaveText(/^Your wallet\s*Sepolia · not created yet/u)
     await expect(tid(p, 'menu-wallet')).toContainText(short)
     await expect(tid(p, 'safe-option')).toHaveCount(0)
     await shot(p, '1-no-safe-menu')
@@ -82,7 +82,7 @@ test.describe('the Safe switcher', () => {
     await expect(tid(p, 'safe')).toBeVisible({ timeout: 60_000 })
     await expect(tid(p, 'safe-address')).toHaveAttribute('data-value', own)
     await expect(tid(p, 'safe-switch')).toHaveAttribute('data-safe', own)
-    await expect(tid(p, 'switcher-uncreated')).toHaveText('Your wallet · Sepolia · not created yet')
+    await expect(tid(p, 'switcher-uncreated')).toHaveText(/^Your wallet\s*Sepolia · not created yet/u)
     await expect(tid(p, 'switcher-address')).toHaveText(short)
 
     // a team's Safe joined: the switcher names it as soon as the join is done, and opening it
@@ -122,7 +122,7 @@ test.describe('the Safe switcher', () => {
     await tid(p, 'safe-switch').click()
     await tid(p, 'menu-owner').click()
     await expect(tid(p, 'admin-home')).toBeVisible()
-    await expect(p.locator('header.bar h1')).toHaveText('Your owner and keys')
+    await expect(p.locator('.screen-bar__title')).toHaveText('Your Winterlock signer and keys')
     await expect(tid(p, 'joined-safe')).toHaveCount(2)
     // led by the member's Safes, each an entry as in the switcher
     await expect(p.locator('[data-testid="admin-home"] .panel').first()).toHaveAttribute('data-testid', 'your-safes')

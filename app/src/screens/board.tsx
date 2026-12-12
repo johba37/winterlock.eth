@@ -76,21 +76,21 @@ function VirtualBoardPanel(props: { t: VirtualTransport }) {
       </p>
       <Oled screen={screen} />
       <div class="vboard-buttons">
-        <button type="button" class="secondary" data-testid="vb-left" onClick={() => props.t.button(LEFT)} title="Left (←): back, no">
+        <button type="button" class="btn btn--secondary" data-testid="vb-left" onClick={() => props.t.button(LEFT)} title="Left (←): back, no">
           ◀ Left
         </button>
-        <button type="button" class="secondary" data-testid="vb-both" onClick={() => props.t.button(BOTH)} title="Both held (↓ or B): confirm">
+        <button type="button" class="btn btn--secondary" data-testid="vb-both" onClick={() => props.t.button(BOTH)} title="Both held (↓ or B): confirm">
           Both
         </button>
-        <button type="button" class="secondary" data-testid="vb-right" onClick={() => props.t.button(RIGHT)} title="Right (→): next, yes">
+        <button type="button" class="btn btn--secondary" data-testid="vb-right" onClick={() => props.t.button(RIGHT)} title="Right (→): next, yes">
           Right ▶
         </button>
       </div>
-      <p class="muted small">
+      <p class="t-muted t-small">
         Keys: ← and → for the buttons, ↓ or B for both held.{' '}
         <button
           type="button"
-          class="link"
+          class="btn btn--quiet"
           data-testid="vb-restart"
           disabled={busy}
           onClick={async () => {
@@ -136,7 +136,7 @@ export function BoardDock() {
           {line.text}
         </span>
         {vt && (
-          <button type="button" class="link" onClick={() => setOpen(!open)}>
+          <button type="button" class="btn btn--quiet" onClick={() => setOpen(!open)}>
             {open ? 'Hide' : 'Show the board'}
           </button>
         )}

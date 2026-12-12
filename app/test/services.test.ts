@@ -57,7 +57,7 @@ describe('outside services', () => {
     let q = queueHosts([sepolia], relayer, true)
     expect(q.two).toBe(true)
     expect(q.text).toBe(
-      'Proposals and confirmations go to two queues: first the relayer’s, at relayer.example/queue/…, which must record each signature before this browser gives it out; then a copy to Safe’s Transaction Service, at api.safe.global, for co-owners who use Safe’s app. Before it signs, this browser reads both and the chain for signatures it doesn’t know of.',
+      'Proposals and confirmations go to two queues: first the relayer’s, at relayer.example/queue/…, which must record each signature before this browser gives it out; then a copy to Safe’s Transaction Service, at api.safe.global, for co-signers who use Safe’s app. Before it signs, this browser reads both and the chain for signatures it doesn’t know of.',
     )
     expect(q.codes).toEqual(['relayer.example/queue/…', 'api.safe.global'])
     // still being read: on, as it is until switched off
@@ -65,7 +65,7 @@ describe('outside services', () => {
     // on, with the L2 test networks too, where Safe runs none
     q = queueHosts([sepolia, arb, op], relayer, true)
     expect(q.two).toBe(true)
-    expect(q.text).toContain('then a copy to Safe’s Transaction Service, at api.safe.global (on Sepolia), for co-owners')
+    expect(q.text).toContain('then a copy to Safe’s Transaction Service, at api.safe.global (on Sepolia), for co-signers')
     expect(q.text).toMatch(/ On Arbitrum Sepolia and OP Sepolia, Safe runs no Transaction Service: there the relayer’s queue is the only one\.$/)
     // on, but run on none of the chains: one queue, and why
     q = queueHosts([arb, op], relayer, true)

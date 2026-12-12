@@ -22,13 +22,14 @@ import { resumeWc } from './lib/wc-state'
 import { SafeScreen } from './screens/safe-home'
 import { TxScreen } from './screens/transaction'
 import { Send } from './screens/send'
+import { Receive } from './screens/receive'
 import { AdminHome } from './screens/admin'
 import { EmptySlot } from './screens/slots'
 import { OwnersScreen } from './screens/owners'
 import { MoveAdminKey } from './screens/admin-move'
 import { AdminJoin } from './screens/admin-join'
-import { ChooseAdminDevice, PairDevice, ReadAdminKey } from './screens/setup'
-import { HeaderExtra, Screen, panelBusy } from './ui'
+import { ChooseAdminDevice, PairDevice, ReadAdminKey, StartSetup } from './screens/setup'
+import { HeaderAlerts, HeaderExtra, Screen, panelBusy } from './ui'
 import { joinedSafes } from './lib/admin-join'
 import { type Chosen, currentSafe } from './lib/current'
 import { SafeSwitch } from './screens/switcher'
@@ -156,7 +157,7 @@ export function App() {
   if (!env || adminDevice === undefined)
     return (
       <Screen title="Winterlock">
-        <p class="muted">Opening…</p>
+        <p class="t-muted">Opening…</p>
       </Screen>
     )
 
@@ -182,13 +183,13 @@ export function App() {
   const kept = path === '/dapp' && adminDevice && left.current ? left.current.path : null
   return (
     <AppContext.Provider value={state}>
-      <HeaderExtra.Provider
+      <HeaderExtra.Provider value={adminDevice ? <SafeSwitch /> : null}>
+      <HeaderAlerts.Provider
         value={
           adminDevice ? (
             <>
               <AskBar />
               <RefusedBar />
-              <SafeSwitch />
             </>
           ) : null
         }
@@ -205,6 +206,7 @@ export function App() {
           </VaultGate>
           {dock && <BoardDock />}
         </div>
+      </HeaderAlerts.Provider>
       </HeaderExtra.Provider>
     </AppContext.Provider>
   )
@@ -228,6 +230,8 @@ function page(path: string, adminDevice: AdminDeviceRecord | null, earlierOwner 
     if (earlierOwner && p[0] === 'join') return <EarlierOwnerScreen title="Join a Safe" />
     if (earlierOwner && p[0] === 'slot') return <EarlierOwnerScreen title={`Take the key out of slot ${p[1] ?? ''}`} />
     if (earlierOwner && p[0] === 'admin-key') return <EarlierOwnerScreen title="Move your admin key" />
+    // the first screen after a setup that came from the welcome's "I have a Safe"
+    if (p[0] === 'join' && p[1] === 'first') return <AdminJoin key="first" first />
     if (p[0] === 'join') return <AdminJoin key={p.slice(1).join('/')} safe={p[1]} chain={p[2]} />
     // dapps reach a browser under an AdminOwner through the extension (lib/dapp-ext.ts)
     if (p[0] === 'dapp') return <DappAskScreen />
@@ -239,6 +243,8 @@ function page(path: string, adminDevice: AdminDeviceRecord | null, earlierOwner 
     if (p[0] === 'again-done' && Number(p[1]) > 0) return <AgainDone slot={Number(p[1])} />
     return <Home />
   }
+  if (p[0] === 'setup' && p[1] === 'start') return <StartSetup intent={p[2]} />
+  if (p[0] === 'setup' && p[1] === 'device') return <StartSetup device={p[2]} />
   // after a forgotten password's hold-to-delete (screens/lock.tsx), and the setup from 12 words it leads to
   if (p[0] === 'keys-deleted') return <KeysDeleted admin={p[1]} slot={Number(p[2]) || undefined} owner={p[3]} />
   if (p[0] === 'setup' && p[1] === 'words') return <ReadAdminKey words again={p[2] === 'again' ? againOf(p[3], p[4]) : undefined} />
@@ -261,18 +267,23 @@ function Home() {
   if (chosen === undefined)
     return (
       <Screen title="Winterlock">
-        <p class="muted">Opening…</p>
+        <p class="t-muted">Opening…</p>
       </Screen>
     )
   return chosen ? <SafeHome chain={chosen.chain} safe={chosen.safe} /> : <AdminHome />
 }
 
-/** A Safe's screen at the top, with the sites connected to it and WalletConnect under it. */
+/** A Safe's home, with the sites connected to it and WalletConnect in a row that opens. */
 function SafeHome(props: { chain: number; safe: `0x${string}` }) {
   return (
     <SafeScreen key={`${props.chain}/${props.safe}`} chain={props.chain} safe={props.safe}>
-      <ConnectedSites here={{ chain: props.chain, safe: props.safe }} />
-      <WalletConnectPanel />
+      <details class="disclosure" data-testid="home-sites">
+        <summary class="disclosure__summary">Sites and dapps</summary>
+        <div class="disclosure__body">
+          <ConnectedSites here={{ chain: props.chain, safe: props.safe }} />
+          <WalletConnectPanel />
+        </div>
+      </details>
     </SafeScreen>
   )
 }
@@ -294,5 +305,7 @@ function safePage(p: string[]) {
     )
   if (p[3] === 'owners') return <OwnersScreen key={`${chain}/${safe}/owners`} chain={chain} safe={safe} />
   if (p[3] === 'batch') return <BatchScreen key={`${chain}/${safe}/batch`} chain={chain} safe={safe} />
+  if (p[3] === 'receive') return <Receive key={`${chain}/${safe}/receive/${p[4] ?? ''}`} chain={chain} safe={safe} move={p[4] === 'move'} />
+  if (p[3] === 'waiting') return <SafeScreen key={`${chain}/${safe}/waiting`} chain={chain} safe={safe} view="waiting" />
   return <SafeHome key={`${chain}/${safe}`} chain={chain} safe={safe} />
 }

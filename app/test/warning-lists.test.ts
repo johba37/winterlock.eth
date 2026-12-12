@@ -93,7 +93,7 @@ describe('the addresses a decoded transaction names', () => {
   const safe = randAddress()
   const [to, token, spender, owner, other] = [randAddress(), randAddress(), randAddress(), randAddress(), randAddress()]
 
-  it('payees, tokens, spenders, a batch’s calls, a new owner; nothing for a cancel or the Safe’s own settings', () => {
+  it('payees, tokens, spenders, a batch’s calls, a new signer; nothing for a cancel or the Safe’s own settings', () => {
     const transfer = { to: token, value: 0n, data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [to, 1n] }) }
     const approve = { to: token, value: 0n, data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'approve', args: [spender, 1n] }) }
     expect(targetsOf(decode(safeTx({ to, value: 1n, nonce: 0n }), safe).decoded)).toEqual([to])

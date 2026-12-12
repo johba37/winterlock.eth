@@ -1,10 +1,12 @@
 // Small shared pieces of the screens.
 
 import { type ComponentChildren, createContext } from 'preact'
-import { useContext, useEffect, useRef, useState } from 'preact/hooks'
+import { useContext, useEffect, useId, useRef, useState } from 'preact/hooks'
 import qrcode from 'qrcode-generator'
 import { type Rounding, amountAttrs, exactUnits, feeUnits, outUnits, roundUnits } from './lib/amounts'
 import { short } from './lib/chain'
+import { addressGroups } from './lib/recipients'
+import icons from '../../design/icons.svg'
 
 export function go(path: string) {
   location.hash = path
@@ -13,76 +15,307 @@ export function go(path: string) {
 /** What the app puts under each screen's title: the Safe switcher once the browser has an owner. */
 export const HeaderExtra = createContext<ComponentChildren>(null)
 
-/** A screen: its title bar (a back arrow to `back`), and its body. `data`: data-* attributes for the
- * screen's element, as tests read them. */
-export function Screen(props: { title: string; back?: string; children: ComponentChildren; testid?: string; data?: Record<string, string> }) {
-  const extra = useContext(HeaderExtra)
-  const data = Object.fromEntries(Object.entries(props.data ?? {}).map(([k, v]) => [`data-${k}`, v]))
-  return (
-    <main class="screen" data-testid={props.testid} {...data}>
-      <div class="top">
-        <header class="bar">
-          {props.back !== undefined ? (
-            <a class="back" href={`#${props.back}`} aria-label="Back">
-              ‹
-            </a>
-          ) : (
-            <Mark />
-          )}
-          <h1>{props.title}</h1>
-        </header>
-        {extra}
-      </div>
-      <div class="body">{props.children}</div>
-    </main>
-  )
-}
+/** What the app puts in each screen's bar, under its row and over the switcher: a site's request
+ * waiting, and the requests refused. Never in the row, also where the switcher takes the title's
+ * place. */
+export const HeaderAlerts = createContext<ComponentChildren>(null)
 
-/** The Permanent Way mark (docs/brand/mark.svg). */
-export function Mark() {
+/** The sprite of the design system's icons (design/icons.svg): `<use href={icon('state-yes')}>`. */
+export const icon = (id: string) => `${icons}#${id}`
+
+/** A state's glyph from the sprite, beside its word (design/README.md, "Icons"). */
+export function Glyph(props: { id: 'state-yes' | 'state-part' | 'state-no' | 'state-unknown' }) {
   return (
-    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
-      <path class="ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z" />
-      <path class="lamp" d="M17.33 13.8H21.53L20.07 18.2H15.87Z" />
+    <svg class="state-mark__glyph" aria-hidden="true" focusable="false">
+      <use href={icon(props.id)} />
     </svg>
   )
 }
 
-export function Panel(props: { title?: string; children: ComponentChildren; tone?: 'warn' | 'ok' | 'plain'; testid?: string }) {
+/** The chevron at the end of a row that opens, and the back control's (icons.svg: nav-next, nav-back). */
+export function Chevron(props: { back?: boolean; class?: string }) {
   return (
-    <section class={`panel ${props.tone ?? 'plain'}`} data-testid={props.testid}>
-      {props.title && <h2>{props.title}</h2>}
+    <svg class={props.class ?? 'list-row__chevron'} aria-hidden="true" focusable="false">
+      <use href={icon(props.back ? 'nav-back' : 'nav-next')} />
+    </svg>
+  )
+}
+
+/** Where a flow of three or more screens stands (design/components.css, "Step bar"): its name for
+ * screen readers, its steps' names, and the step at hand, `at` (the steps before it are done; `at`
+ * past the last step: all done). */
+export interface StepSpec {
+  label: string
+  steps: string[]
+  at: number
+}
+
+/** The step bar, first in the screen's body: a band a step, done amber, the step at hand violet
+ * with an amber outline, to come violet; under the bands only the step at hand's count and name.
+ * Every step's name is in the list for screen readers. */
+export function StepBar(props: StepSpec) {
+  const n = props.steps.length
+  const now = Math.min(props.at, n - 1)
+  return (
+    <div class="step-bar" data-testid="step-bar" data-at={props.at}>
+      <ol class="step-bar__bands" aria-label={props.label}>
+        {props.steps.map((s, i) => {
+          const state = i < props.at ? 'done' : i === props.at ? 'now' : 'next'
+          return (
+            <li key={i} class="step-bar__band" data-state={state} aria-current={state === 'now' ? 'step' : undefined}>
+              <span class="sr-only">
+                {state === 'done' ? 'Done: ' : state === 'next' ? 'Next: ' : ''}
+                {s}
+              </span>
+            </li>
+          )
+        })}
+      </ol>
+      <p class="step-bar__title" aria-hidden="true">
+        <span class="step-bar__count">
+          {now + 1} of {n} ·
+        </span>{' '}
+        {props.steps[now]}
+      </p>
+    </div>
+  )
+}
+
+/** Where a screen's step bar comes from when a part inside it decides the steps (useSteps). */
+const StepSlot = createContext<((s: StepSpec | null) => void) | null>(null)
+
+/** The step bar of the screen this part is in, set from the part: for a step whose steps depend on
+ * what it has read. Gone when the part goes. */
+export function useSteps(spec: StepSpec | null, deps: unknown[]) {
+  const set = useContext(StepSlot)
+  useEffect(() => {
+    set?.(spec)
+  }, deps)
+  useEffect(() => () => set?.(null), [])
+}
+
+/** The last call on a request or a signing screen, pinned to the bottom while the details scroll
+ * (design/components.css, "The screen's foot"). Only there. */
+export function ScreenFoot(props: { children: ComponentChildren; testid?: string }) {
+  return (
+    <div class="screen-foot stratum--conifer stratum--grain" data-testid={props.testid}>
+      {props.children}
+    </div>
+  )
+}
+
+/** A screen: the sticky screen bar on sky (the mark or a back control, the title) with the
+ * switcher under it, then the body, with the step bar of a flow first in it. `switcher`: the
+ * switcher takes the title's place in the bar, as on the home; the title is still there for screen
+ * readers. `data`: data-* attributes for the screen's element, as tests read them. */
+export function Screen(props: { title: string; back?: string; children: ComponentChildren; testid?: string; switcher?: boolean; steps?: StepSpec | null; data?: Record<string, string> }) {
+  const extra = useContext(HeaderExtra)
+  const alerts = useContext(HeaderAlerts)
+  const inBar = !!props.switcher && !!extra
+  const [nested, setNested] = useState<StepSpec | null>(null)
+  const steps = props.steps ?? nested
+  const data = Object.fromEntries(Object.entries(props.data ?? {}).map(([k, v]) => [`data-${k}`, v]))
+  return (
+    <StepSlot.Provider value={setNested}>
+    <main class="screen" data-testid={props.testid} {...data}>
+      <div class="screen-bar screen-bar--sticky stratum--sky">
+        <header class="screen-bar__row">
+          {props.back !== undefined ? (
+            <a class="screen-bar__back" href={`#${props.back}`} aria-label="Back">
+              <Chevron back class="screen-bar__icon" />
+            </a>
+          ) : (
+            <Mark />
+          )}
+          {inBar ? (
+            <>
+              <h1 class="sr-only">{props.title}</h1>
+              {extra}
+            </>
+          ) : (
+            <div class="screen-bar__heading">
+              <h1 class="screen-bar__title">{props.title}</h1>
+            </div>
+          )}
+        </header>
+        {alerts}
+        {!inBar && extra}
+      </div>
+      <div class="body">
+        {steps && <StepBar {...steps} />}
+        {props.children}
+      </div>
+    </main>
+    </StepSlot.Provider>
+  )
+}
+
+/** The # mark (design/components.css, "The # mark"): two bars and the slanted strokes, one cell of light. */
+export function Mark() {
+  return (
+    <svg class="screen-bar__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+      <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z" />
+      <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z" />
+    </svg>
+  )
+}
+
+/** A section of a screen: ruled above, a heading at the panel's size. A caution is a pending note,
+ * a failure or a security warning a danger note, a success a protected one. */
+export function Panel(props: { title?: string; children: ComponentChildren; tone?: 'warn' | 'danger' | 'ok' | 'plain'; testid?: string }) {
+  const note = { warn: ' note note--pending', danger: ' note note--danger', ok: ' note note--protected', plain: '' }[props.tone ?? 'plain']
+  return (
+    <section class={`panel${note}`} data-testid={props.testid}>
+      {props.title && <h2 class="panel__title">{props.title}</h2>}
       {props.children}
     </section>
   )
 }
 
-export function Addr(props: { value: string; label?: string; testid?: string; full?: boolean }) {
-  const [copied, setCopied] = useState(false)
-  const v = props.value
+/** The classes of what a transaction does and to whom (design/components.css, "A transaction's
+ * summary"): `lead`, the summary at the top of a signing screen, on dusk from edge to edge; any
+ * other, a summary in a list or nested in another, plain. */
+export const summaryClass = (lead?: boolean) => (lead ? 'tx-summary tx-summary--lead stratum stratum--dusk stratum--panel stratum--flush stratum--bleed' : 'tx-summary')
+
+/** Copies `text`; true for 1.6 s after it worked (the button's done state). */
+export function useCopy(text: string): [boolean, () => Promise<void>] {
+  const [done, setDone] = useState(false)
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(v)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
+      await navigator.clipboard.writeText(text)
+      setDone(true)
+      setTimeout(() => setDone(false), 1600)
     } catch {
       /* no clipboard: the text is selectable */
     }
   }
+  return [done, copy]
+}
+
+/** A Copy button with its done state, said in a polite live region. */
+export function CopyButton(props: { text: string; testid?: string; label?: string }) {
+  const [done, copy] = useCopy(props.text)
+  return (
+    <>
+      <button type="button" class={`btn btn--secondary addr__copy${done ? ' is-done' : ''}`} data-testid={props.testid} onClick={copy}>
+        <span class="btn__labels">
+          <span data-s="rest">{props.label ?? 'Copy'}</span>
+          <span data-s="done">Copied</span>
+        </span>
+      </button>
+      <span class="sr-only" aria-live="polite">
+        {done ? 'Copied' : ''}
+      </span>
+    </>
+  )
+}
+
+/** An address with a Copy button: `full`, whole in blocks of four (AddrBlocks), where the member
+ * acts on it; else cut short with both ends (ShortAddr). */
+export function Addr(props: { value: string; label?: ComponentChildren; testid?: string; full?: boolean }) {
+  const v = props.value
   return (
     <div class="addr">
-      {props.label && <span class="label">{props.label}</span>}
-      <code data-testid={props.testid} data-value={v} class={props.full ? 'full' : ''}>
-        {props.full ? v : `${v.slice(0, 8)}…${v.slice(-6)}`}
-      </code>
-      <button type="button" class="link" onClick={copy}>
-        {copied ? 'Copied' : 'Copy'}
-      </button>
+      {props.label && <span class="addr__label">{props.label}</span>}
+      <div class="addr__row">
+        {props.full ? (
+          <AddrBlocks value={v} testid={props.testid} />
+        ) : (
+          <span class="addr__value" data-testid={props.testid} data-value={v}>
+            <ShortAddr value={v} />
+          </span>
+        )}
+        <CopyButton text={v} />
+      </div>
     </div>
   )
 }
 
-export function Qr(props: { text: string; size?: number }) {
+/** An address whole, where the member acts on it (design/components.css, "Addresses"): DM Mono in
+ * blocks of four, five a line, the first and last eight characters after 0x stressed. Its text is
+ * the address itself. */
+export function AddrBlocks(props: { value: string; testid?: string }) {
+  const groups = addressGroups(props.value)
+  return (
+    <p class="addr-blocks" data-testid={props.testid} data-value={props.value}>
+      {groups.map((g, i) => (
+        <span key={g.at} class={g.bold ? 'addr-blocks__group addr-blocks__group--end' : 'addr-blocks__group'}>
+          {i === 0 && <span class="addr-blocks__prefix">0x</span>}
+          {g.text}
+        </span>
+      ))}
+    </p>
+  )
+}
+
+/** A name over its address, never in its place: an ENS name or the address book's. */
+export function Named(props: { name: string; address: string; testid?: string }) {
+  return (
+    <span class="named" data-testid={props.testid} data-address={props.address}>
+      <span class="named__name">{props.name}</span>
+      <span class="named__addr">
+        <ShortAddr value={props.address} />
+      </span>
+    </span>
+  )
+}
+
+/** A word with its explanation in a tip (design/components.css, "Terms"; visuals/kit.js places it in
+ * the panel): a dotted underline that opens one or two sentences on hover, focus or a tap, closed by
+ * Escape. Its label is a button: never inside a link, a button or a summary. `class`: the label's
+ * own classes beside term__label, as a state chip's, whose word the underline then runs under. */
+export function Term(props: { tip: ComponentChildren; children: ComponentChildren; testid?: string; class?: string }) {
+  const id = useId()
+  return (
+    <span class="term" data-testid={props.testid}>
+      <button type="button" class={props.class ? `term__label ${props.class}` : 'term__label'} aria-describedby={id}>
+        {props.children}
+      </button>
+      <span class="term__tip" role="tooltip" id={id}>
+        {props.tip}
+      </span>
+    </span>
+  )
+}
+
+/** A round action of an account's home (design/components.css, "Wallet home"): its disc and icon
+ * over its word, on the hero's sky: the primary's disc amber, another's filled with snow. A link
+ * with `href`, else a button. */
+export function RoundAction(props: { icon: 'action-send' | 'action-receive'; label: string; href?: string; onClick?: () => void; primary?: boolean; disabled?: boolean; testid?: string }) {
+  const cls = `wallet-action ${props.primary ? 'wallet-action--primary' : 'wallet-action--filled'}`
+  const inner = (
+    <>
+      <span class="wallet-action__disc">
+        <svg class="wallet-action__icon" aria-hidden="true" focusable="false">
+          <use href={icon(props.icon)} />
+        </svg>
+      </span>
+      {props.label}
+    </>
+  )
+  return props.href && !props.disabled ? (
+    <a class={cls} href={props.href} data-testid={props.testid}>
+      {inner}
+    </a>
+  ) : (
+    <button type="button" class={cls} data-testid={props.testid} disabled={props.disabled} onClick={props.onClick}>
+      {inner}
+    </button>
+  )
+}
+
+/** A setting on or off that takes effect at once (design/components.css, "Switch"). */
+export function Switch(props: { checked: boolean; onChange: (on: boolean) => void; children: ComponentChildren; testid?: string }) {
+  return (
+    <label class="switch">
+      <input class="switch__input" type="checkbox" role="switch" data-testid={props.testid} data-on={String(props.checked)} checked={props.checked} onChange={(e) => props.onChange((e.target as HTMLInputElement).checked)} />
+      {props.children}
+    </label>
+  )
+}
+
+/** A QR code on the QR frame's white stage, in the frame's ink. */
+export function Qr(props: { text: string; label?: string; children?: ComponentChildren }) {
   const q = qrcode(0, 'M')
   q.addData(props.text)
   q.make()
@@ -90,10 +323,16 @@ export function Qr(props: { text: string; size?: number }) {
   const cells: string[] = []
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) cells.push(`M${c + 4} ${r + 4}h1v1h-1z`)
   return (
-    <svg class="qr" viewBox={`0 0 ${n + 8} ${n + 8}`} width={props.size ?? 200} height={props.size ?? 200} role="img" aria-label={props.text}>
-      <rect width={n + 8} height={n + 8} fill="#fff" />
-      <path d={cells.join('')} fill="#000" />
-    </svg>
+    <div class="qr-frame">
+      <div class="qr-frame__inner">
+        <div class="qr-frame__stage">
+          <svg class="qr-frame__svg" viewBox={`0 0 ${n + 8} ${n + 8}`} role="img" aria-label={props.label ?? props.text} shape-rendering="crispEdges">
+            <path d={cells.join('')} />
+          </svg>
+        </div>
+        {props.children && <div class="qr-frame__aside">{props.children}</div>}
+      </div>
+    </div>
   )
 }
 
@@ -103,6 +342,7 @@ export interface StepState {
   total?: number
 }
 
+/** Signer bands while something works (V-36), or filling as it goes (V-39), with its words. */
 export function Progress(props: { step: StepState | null; started?: number; onCancel?: () => void }) {
   const [, tick] = useState(0)
   useEffect(() => {
@@ -113,19 +353,24 @@ export function Progress(props: { step: StepState | null; started?: number; onCa
   const { label, done, total } = props.step
   const pct = total ? Math.round((100 * (done ?? 0)) / total) : undefined
   const secs = props.started ? Math.floor((Date.now() - props.started) / 1000) : undefined
+  const lit = pct === undefined ? 0 : Math.round((pct / 100) * BANDS)
   return (
     <div class="progress" role="status" aria-live="polite" data-testid="progress">
-      <p>
-        {label}
-        {pct !== undefined ? ` (${pct}%)` : '…'}
+      <p class="progress__line">
+        <span class={`bands bands--small ${pct === undefined ? 'bands--loading' : 'bands--fill'}`} aria-hidden="true">
+          {Array.from({ length: BANDS }, (_, i) => (
+            <span key={i} class="band" data-state={i < lit ? 'signed' : undefined} />
+          ))}
+        </span>
+        <span>
+          {label}
+          {pct !== undefined ? ` (${pct}%)` : '…'}
+        </span>
       </p>
-      <div class={`track ${pct === undefined ? 'busy' : ''}`}>
-        <div class="fill" style={{ width: pct !== undefined ? `${pct}%` : undefined }} />
-      </div>
-      {secs !== undefined && secs > 1 && <p class="muted small">{secs} s</p>}
+      {secs !== undefined && secs > 1 && <p class="t-muted t-small">{secs} s</p>}
       {props.onCancel && (
         <div class="actions row">
-          <button type="button" class="secondary" data-testid="cancel" onClick={props.onCancel}>
+          <button type="button" class="btn btn--secondary" data-testid="cancel" onClick={props.onCancel}>
             Cancel
           </button>
         </div>
@@ -133,6 +378,9 @@ export function Progress(props: { step: StepState | null; started?: number; onCa
     </div>
   )
 }
+
+/** How many bands a progress line has. */
+const BANDS = 5
 
 /** Runs an action with progress and an error line. The action gets an AbortSignal: cancel()
  * aborts it (a board then gets CANCEL). */
@@ -199,7 +447,8 @@ export function Explorer(props: { base: string; tx?: string; address?: string })
   )
 }
 
-/** How long "hold to continue" is held, in milliseconds. */
+/** How long "hold to continue" is held, in milliseconds: the design system's --duration-hold, which
+ * the fill takes (design/tokens.css). */
 export const HOLD_MS = 1500
 
 /** The sentences #81 added here, in one place (wl-market reads them). */
@@ -212,45 +461,38 @@ export const TEXTS = {
 /**
  * A button that acts only after it is held down for HOLD_MS: for going on past a warning, where a
  * single click is too easy. Pointer or keyboard (Space or Enter held); letting go early cancels,
- * and the label then says how long to hold (#81). Its label says what it does ("Hold to send
+ * and the label then says how long to hold (#81). While held it carries .is-holding, and the light
+ * fills it (design/components.css, "Hold to confirm"). Its label says what it does ("Hold to send
  * anyway"); `data-testid` is on the button.
  */
 export function HoldButton(props: { label: string; onDone: () => void; disabled?: boolean; testid?: string; tone?: 'danger' | 'secondary' }) {
-  const [p, setP] = useState(0)
+  const [holding, setHolding] = useState(false)
   // let go before the hold was done: the label says how long to hold, until the next press
   const [hint, setHint] = useState(false)
-  const t = useRef<{ start: number; raf: number } | null>(null)
+  const t = useRef<ReturnType<typeof setTimeout> | null>(null)
   const stop = () => {
     if (t.current) {
-      cancelAnimationFrame(t.current.raf)
+      clearTimeout(t.current)
       setHint(true)
     }
     t.current = null
-    setP(0)
+    setHolding(false)
   }
   const start = () => {
     if (props.disabled || t.current) return
     setHint(false)
-    const begin = performance.now()
-    const tick = () => {
-      if (!t.current) return
-      const f = Math.min(1, (performance.now() - begin) / HOLD_MS)
-      setP(f)
-      if (f >= 1) {
-        t.current = null
-        setP(0)
-        props.onDone()
-        return
-      }
-      t.current.raf = requestAnimationFrame(tick)
-    }
-    t.current = { start: begin, raf: requestAnimationFrame(tick) }
+    setHolding(true)
+    t.current = setTimeout(() => {
+      t.current = null
+      setHolding(false)
+      props.onDone()
+    }, HOLD_MS)
   }
   useEffect(() => stop, [])
   return (
     <button
       type="button"
-      class={`hold ${props.tone ?? ''}`}
+      class={`btn ${props.tone === 'danger' ? 'btn--danger' : props.tone === 'secondary' ? 'btn--secondary' : 'btn--primary'} btn--hold${holding ? ' is-holding' : ''}`}
       data-testid={props.testid}
       data-hint={hint ? 'yes' : undefined}
       disabled={props.disabled}
@@ -268,9 +510,11 @@ export function HoldButton(props: { label: string; onDone: () => void; disabled?
       onKeyUp={(e) => (e.key === ' ' || e.key === 'Enter') && stop()}
       onClick={(e) => e.preventDefault()}
     >
-      <span class="hold-fill" style={{ width: `${p * 100}%` }} />
-      <span class="hold-label" aria-live="polite">
-        {hint ? TEXTS.holdHint(String(HOLD_MS / 1000)) : props.label}
+      <span class="btn__labels">
+        <span data-s="rest" aria-live="polite">
+          {hint ? TEXTS.holdHint(String(HOLD_MS / 1000)) : props.label}
+        </span>
+        <span data-s="hold">Keep holding</span>
       </span>
     </button>
   )
@@ -299,11 +543,12 @@ export function Amount(props: { value: bigint; decimals: number; unit: string; r
   )
 }
 
-/** An address cut short, whole in its title: "0x47550C…308cEb", kept on one line (#82). */
+/** An address cut short, whole in its title: "0x47550C…308cEb", both ends stressed, kept on one
+ * line (#82; design/components.css, "Addresses"). Never fewer than six characters at each end. */
 export function ShortAddr(props: { value: string }) {
   return (
-    <code class="nowrap" title={props.value} data-address={props.value}>
-      {props.value.slice(0, 8)}…{props.value.slice(-6)}
+    <code class="addr-short" title={props.value} data-address={props.value}>
+      <span class="addr-short__end">{props.value.slice(0, 8)}</span>…<span class="addr-short__end">{props.value.slice(-6)}</span>
     </code>
   )
 }

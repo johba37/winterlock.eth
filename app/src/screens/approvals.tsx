@@ -39,7 +39,7 @@ import { registry, registryName, registryOwner } from '../lib/erc7730'
 import { tokenInfo } from '../lib/flows'
 import { type RecipientCheck, addressBook, checkRecipient, howAlike } from '../lib/recipients'
 import { type Call, fmtOut, parseUnits } from '../lib/safe'
-import { ShortAddr } from '../ui'
+import { ShortAddr, summaryClass } from '../ui'
 import { TEXTS as READABLE_TEXTS } from './readable'
 import { Compare } from './recipients'
 import { useListHits } from './warning-lists'
@@ -194,7 +194,7 @@ function SpenderNotes(props: { a: Address; s: Spender | null; role: Role }) {
   const { role } = props
   if (s.away)
     return (
-      <p class="error small" data-testid="spender-away">
+      <p class="error t-small" data-testid="spender-away">
         {TEXTS.away(role, s.away)}
       </p>
     )
@@ -216,7 +216,7 @@ function SpenderNotes(props: { a: Address; s: Spender | null; role: Role }) {
   const what = words[code] ?? TEXTS.contract
   const label = role === 'spender' ? 'Spender' : 'Operator'
   return (
-    <div class="small" data-testid="spender" data-address={props.a} data-source={source} data-code={code}>
+    <div class="t-small" data-testid="spender" data-address={props.a} data-source={source} data-code={code}>
       {c.lookAlikes.map((x) => (
         <div key={x.address} class="error" data-testid="spender-look-alike" data-address={x.address}>
           <p>{TEXTS.lookAlike(role, x.label, howAlike(x))}</p>
@@ -250,7 +250,7 @@ function amountText(amount: bigint, token: Address, tokens: Tokens, kind: Amount
 /** The token's address after its symbol, short, the whole of it on hover (#76, #81). */
 function TokenNote(props: { token: Address }) {
   return (
-    <span class="muted small">
+    <span class="t-muted t-small">
       {' '}
       (token <ShortAddr value={props.token} />)
     </span>
@@ -259,27 +259,30 @@ function TokenNote(props: { token: Address }) {
 
 /** What an approval call lets its spender do, for the decoder's 'allowance' and 'approval' kinds.
  * `wallet`: the Safe is the member's own, "your wallet". With `chain` and `safe`, the spender is
- * checked and named under the summary (SpenderNotes). */
-export function ApprovalLine(props: { approval: Approval; tokens: Tokens; wallet?: boolean; chain?: number; safe?: Address }) {
+ * checked and named under the summary (SpenderNotes). `lead`: Describe's. */
+export function ApprovalLine(props: { approval: Approval; tokens: Tokens; wallet?: boolean; chain?: number; safe?: Address; lead?: boolean }) {
   const a = props.approval
   const it = props.wallet ? 'your wallet' : 'the Safe'
   const spender = a.kind === 'all' ? a.operator : a.spender
   const s = useSpender(props.chain, props.safe, spender)
   const notes = props.chain !== undefined && <SpenderNotes a={spender} s={s} role={a.kind === 'all' ? 'operator' : 'spender'} />
+  const cls = summaryClass(props.lead)
   if (a.kind === 'all')
     return (
       <>
-        <p data-testid="tx-summary" data-approval="all" data-unlimited={a.approved ? 'yes' : 'no'}>
-          {a.approved ? (
-            <>
-              Allow <Who a={a.operator} s={s} /> to transfer every item of the collection <code>{a.collection}</code> {TEXTS.holds(it)} (setApprovalForAll)
-            </>
-          ) : (
-            <>
-              Withdraw the approval of <Who a={a.operator} s={s} /> for every item of the collection <code>{a.collection}</code> (setApprovalForAll)
-            </>
-          )}
-        </p>
+        <div class={cls} data-testid="tx-summary" data-approval="all" data-unlimited={a.approved ? 'yes' : 'no'}>
+          <p>
+            {a.approved ? (
+              <>
+                Allow <Who a={a.operator} s={s} /> to transfer every item of the collection <code>{a.collection}</code> {TEXTS.holds(it)} (setApprovalForAll)
+              </>
+            ) : (
+              <>
+                Withdraw the approval of <Who a={a.operator} s={s} /> for every item of the collection <code>{a.collection}</code> (setApprovalForAll)
+              </>
+            )}
+          </p>
+        </div>
         {notes}
       </>
     )
@@ -291,36 +294,40 @@ export function ApprovalLine(props: { approval: Approval; tokens: Tokens; wallet
   if (a.kind === 'permit2')
     return (
       <>
-        <p data-testid="tx-summary" data-approval="permit2" data-unlimited={unlimited} data-unlimited-by={by}>
-          Allow {who} to take {amount} {TEXTS.from(it)} through Permit2, {a.expiration === 0n ? 'only within the block that sets it (expiration 0)' : `until ${when(a.expiration)}`} (Permit2’s approve)
-          <TokenNote token={a.token} />
-        </p>
+        <div class={cls} data-testid="tx-summary" data-approval="permit2" data-unlimited={unlimited} data-unlimited-by={by}>
+          <p>
+            Allow {who} to take {amount} {TEXTS.from(it)} through Permit2, {a.expiration === 0n ? 'only within the block that sets it (expiration 0)' : `until ${when(a.expiration)}`} (Permit2’s approve)
+            <TokenNote token={a.token} />
+          </p>
+        </div>
         {notes}
       </>
     )
   return (
     <>
-      <p data-testid="tx-summary" data-approval={a.how} data-unlimited={unlimited} data-unlimited-by={by}>
-        {a.how === 'approve' &&
-          (a.amount === 0n ? (
-            <>Set the allowance of {who} to 0: it may take none of the token</>
-          ) : (
+      <div class={cls} data-testid="tx-summary" data-approval={a.how} data-unlimited={unlimited} data-unlimited-by={by}>
+        <p>
+          {a.how === 'approve' &&
+            (a.amount === 0n ? (
+              <>Set the allowance of {who} to 0: it may take none of the token</>
+            ) : (
+              <>
+                Allow {who} to take {amount} {TEXTS.from(it)}
+              </>
+            ))}
+          {a.how === 'increase' && (
             <>
-              Allow {who} to take {amount} {TEXTS.from(it)}
+              Allow {who} to take {amount} more {TEXTS.from(it)} (increaseAllowance)
             </>
-          ))}
-        {a.how === 'increase' && (
-          <>
-            Allow {who} to take {amount} more {TEXTS.from(it)} (increaseAllowance)
-          </>
-        )}
-        {a.how === 'decrease' && (
-          <>
-            Lower the allowance of {who} by {amount} (decreaseAllowance)
-          </>
-        )}
-        <TokenNote token={a.token} />
-      </p>
+          )}
+          {a.how === 'decrease' && (
+            <>
+              Lower the allowance of {who} by {amount} (decreaseAllowance)
+            </>
+          )}
+          <TokenNote token={a.token} />
+        </p>
+      </div>
       {notes}
     </>
   )
@@ -336,7 +343,7 @@ export function ApprovalWarnings(props: { call: Call; tokens: Tokens; wallet?: b
   return (
     <>
       {approvalWarnings(a, props.wallet ? 'your wallet' : 'the Safe', suppliesIn(props.tokens)).map((w) => (
-        <p key={w} class="error small" data-testid="approval-warning">
+        <p key={w} class="error t-small" data-testid="approval-warning">
           {w}
         </p>
       ))}
@@ -385,7 +392,7 @@ export function ApprovalEdit(props: { call: Call; original: Call; tokens: Tokens
   return (
     <div data-testid="approval-edit" data-changed={changed ? 'yes' : 'no'}>
       {changed && editable(asked) && (
-        <p class="small" data-testid="approval-changed">
+        <p class="t-small" data-testid="approval-changed">
           You changed the amount. The{' '}
           {approvalUnlimited(asked, suppliesIn(props.tokens)) === 'max' ? 'request asked for an unlimited amount' : `request asked for ${amountText(asked.amount, asked.token, props.tokens, amountKind(asked))}`}.
         </p>
@@ -394,35 +401,35 @@ export function ApprovalEdit(props: { call: Call; original: Call; tokens: Tokens
         <form class="actions" onSubmit={apply}>
           <label>
             The amount {t ? `in ${t.symbol}` : 'in the token’s smallest units'}
-            <input data-testid="approval-amount-input" inputMode="decimal" autocomplete="off" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} placeholder="0" />
+            <input class="input" data-testid="approval-amount-input" inputMode="decimal" autocomplete="off" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} placeholder="0" />
           </label>
           {error && (
-            <p class="error small" data-testid="approval-edit-error">
+            <p class="error t-small" data-testid="approval-edit-error">
               {error}
             </p>
           )}
           <div class="actions row">
-            <button type="submit" data-testid="approval-apply" disabled={props.disabled}>
+            <button class="btn btn--primary" type="submit" data-testid="approval-apply" disabled={props.disabled}>
               Use this amount
             </button>
-            <button type="button" class="secondary" onClick={() => setOpen(false)}>
+            <button type="button" class="btn btn--secondary" onClick={() => setOpen(false)}>
               Cancel
             </button>
           </div>
         </form>
       ) : (
         <div class="actions row">
-          <button type="button" class="secondary" data-testid="approval-change" disabled={props.disabled} onClick={() => setOpen(true)}>
+          <button type="button" class="btn btn--secondary" data-testid="approval-change" disabled={props.disabled} onClick={() => setOpen(true)}>
             Change the amount
           </button>
           {changed && (
-            <button type="button" class="link" data-testid="approval-reset" disabled={props.disabled} onClick={() => props.onEdit(props.original)}>
+            <button type="button" class="btn btn--quiet" data-testid="approval-reset" disabled={props.disabled} onClick={() => props.onEdit(props.original)}>
               {TEXTS.reset}
             </button>
           )}
         </div>
       )}
-      <p class="muted small" data-testid="approval-edit-note">
+      <p class="t-muted t-small" data-testid="approval-edit-note">
         {TEXTS.editNote(props.who ?? 'site')}
       </p>
     </div>
@@ -479,14 +486,14 @@ export function usePermitReads(chain: number, safe: Address, p: Permit | undefin
 function PermitDates(props: { allowance?: string; signature: bigint | 'any'; who: string }) {
   const any = props.signature === 'any'
   return (
-    <div class="small" data-testid="permit-dates">
+    <div class="t-small" data-testid="permit-dates">
       {props.allowance !== undefined && (
         <p>
-          <span class="muted">{TEXTS.allowanceEnds}:</span> <strong data-testid="permit-allowance-ends">{props.allowance}</strong>
+          <span class="t-muted">{TEXTS.allowanceEnds}:</span> <strong data-testid="permit-allowance-ends">{props.allowance}</strong>
         </p>
       )}
       <p>
-        <span class="muted">{TEXTS.signatureUntil(props.who)}:</span>{' '}
+        <span class="t-muted">{TEXTS.signatureUntil(props.who)}:</span>{' '}
         <strong data-testid="permit-signature-until" style={any ? undefined : { whiteSpace: 'nowrap' }}>
           {props.signature === 'any' ? TEXTS.anyTime : TEXTS.until(when(props.signature))}
         </strong>
@@ -514,7 +521,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
   // more than the Safe holds now, where that was read: one line, no hold (#89)
   const aboveHeld = (amount: bigint, token: Address, kind: AmountKind) =>
     moreThanHeld(amount, kind, held[token.toLowerCase()], supplyOf(token)) && (
-      <span class="small" style={{ display: 'block' }} data-testid="permit-above-held" data-token={token}>
+      <span class="t-small" style={{ display: 'block' }} data-testid="permit-above-held" data-token={token}>
         {APPROVAL_TEXTS.aboveHeld(it)}
       </span>
     )
@@ -558,7 +565,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
           <p>
             <strong>A permit for Permit2.</strong> It allows {who} to take {TEXTS.from(it)} through Permit2:
           </p>
-          <ul class="small">
+          <ul class="t-small">
             {p.details.map((d, i) => (
               <li key={i} data-testid="permit-detail">
                 <strong>{amountText(d.amount, d.token, tokens, 'permit2')}</strong>
@@ -577,7 +584,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
           <p>
             <strong>A transfer permit for Permit2.</strong> It allows {who} to take {TEXTS.from(it)} once:
           </p>
-          <ul class="small">
+          <ul class="t-small">
             {p.permitted.map((x, i) => (
               <li key={i} data-testid="permit-detail">
                 up to <strong>{amountText(x.amount, x.token, tokens, 'token')}</strong>
@@ -588,21 +595,21 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
           </ul>
           {notes}
           <PermitDates allowance={TEXTS.oneTransfer} signature={p.deadline} who={props.who ?? 'site'} />
-          {p.witness && <p class="small">With more data ({p.witness}), which the spender’s contract checks: it is in the typed data below.</p>}
+          {p.witness && <p class="t-small">With more data ({p.witness}), which the spender’s contract checks: it is in the typed data below.</p>}
         </>
       )}
       {warnings.map((w) => (
-        <p key={w} class="error small" data-testid="permit-warning">
+        <p key={w} class="error t-small" data-testid="permit-warning">
           {w}
         </p>
       ))}
       {/* one line before the buttons, the rest in the signature's fold (PermitFacts, #92 point 3) */}
       {unlimited ? (
-        <p class="small" data-testid="permit-no-change">
+        <p class="t-small" data-testid="permit-no-change">
           {TEXTS.noChange(props.who ?? 'site')}
         </p>
       ) : (
-        <p class="muted small" data-testid="permit-line">
+        <p class="t-muted t-small" data-testid="permit-line">
           {TEXTS.permitIs}
         </p>
       )}

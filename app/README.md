@@ -6,7 +6,7 @@ The signer without a terminal: a browser app, and a Chromium extension, for memb
 
 ## What it does
 
-- **Set up this browser:** choose where the admin key lives: an offline phone (the Android admin app), the board, or this browser itself (12 new words, three of them checked). The app reads the admin key and shows the owner it gives, makes this browser's device key, and asks the admin key to put it into a slot (an admin operation, signed on the admin device). Browsers that share an admin key share its list of admin operations through the relayer, which keeps one operation per number (#28).
+- **Set up this browser:** the welcome offers three ways in: "Create a new wallet", "I have a wallet" and "I have a Safe". Each keeps the admin key in this browser, from 12 new words (written down with their numbers, then three of them checked, each picked from four of the person's own words), and leads on to the Winterlock Wallet, to its address to move funds in from the other wallet, or to joining the Safe. Under More options the admin key lives on an offline phone (the Android admin app) or the board, or 12 words come into this browser from elsewhere. The app reads the admin key and shows the owner it gives, makes this browser's device key, and asks the admin key to put it into a slot (an admin operation, signed on the admin device). Browsers that share an admin key share its list of admin operations through the relayer, which keeps one operation per number (#28).
 - **Join a Safe:** shows the owner address and the steps for the Safe's owners in Safe's app; once the owner is among the Safe's owners, the relayer sets the owner up on that chain and enrols this browser's key tree for the Safe (height 10: 1,024 one-time keys, two per nonce, for 512 transactions), in one transaction.
 - **The Winterlock Wallet:** each owner's own 1-of-1 Safe, at an address known before it exists (`src/lib/solo.ts`). It can be funded there first; the first transfer has the relayer create it.
 - **Transactions:** the Safe's queue from Safe's Transaction Service, decoded (ETH, ERC-20 transfers, anything else marked raw); confirm; propose an ETH or ERC-20 transfer; reject a pending one (a cancel at its nonce, 0 ETH from the Safe to itself, as Safe's app makes it; confirmed instead if it exists already), signed with the nonce's other one-time key. Once confirmed, the relayer sends it, and the Safe pays it back through Safe's refund fields, at a price quoted before anyone signs. ETH or tokens to a Winterlock owner contract are refused before anything is signed: it can't receive ETH or move tokens.
@@ -35,6 +35,22 @@ npm run dev         # http://localhost:5173
 ```
 
 The core's bindings are in `core-wasm/`, a separate crate, so `core/` stays `no_std` and free of wasm-bindgen. The virtual board's are in `hardware/board-signer/wasm/` for the same reason.
+
+## Play: the screens in named states
+
+For design work: the app as the extension's side panel, in a normal tab, next to a bar that picks a named state (the welcome's three choices, the 12 words and their check, more options, your signer's three slots, the home with a transfer waiting, that transfer on the screen of what waits and on its own screen to sign, the Winterlock Wallet before it exists, its Receive screen and the step to move funds in, a site asking to connect, a phishing warning, a site's transaction to check) or jumps to a screen.
+
+```sh
+cd app
+npm ci
+npm run play        # http://127.0.0.1:5190 (another port: npm run play -- --port 5191)
+```
+
+It needs no WebAssembly (no `npm run wasm`): the core's workers run a stand-in, `src/play/core.ts`, that answers the screens' reads with fixed values. The chain, the relayer and Safe's service are the unit tests' stand-ins (`test/chain-stand-in.ts`, `test/queue-stand-in.ts`), in the page's memory; any other network address is refused, and the console names it. Each pick of a state empties the page's storage and seeds the state again; what you do in the panel stays until the next pick. If the panel locks, its password is `play password`. Signing, building key trees and the admin phone's QR codes don't work here.
+
+It is the real app, so an edit to a screen or to `src/styles.css` shows at once. Development only: the page is served by `vite.play.config.ts` and exists nowhere else, so `npm run build` and `npm run extension` don't contain it.
+
+**To add a state**, add an entry to `STATES` in `src/play/states.ts`: its route, a `seed` that writes this browser's storage and the stand-ins' data (the sample data and the seeds are in `src/play/world.ts`), and a `then` for what only a click or a site's request reaches. `test/play.test.ts` checks the states' data against the app's reads.
 
 ## Test
 

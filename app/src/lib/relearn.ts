@@ -291,7 +291,7 @@ export async function lookOn(src: Source, core: Core, owner: Address, key: KeyRe
       const unsettled: ChainLook = scan.refused
         ? { chain, kind: 'unsure', why: `The endpoint refused to search blocks before ${scan.lowest}: ${scan.refused}` }
         : scan.lowest === 0n
-          ? { chain, kind: 'unsure', why: `The endpoint shows no update of your owner’s admin key up to block ${block}: it may not keep logs that old.` }
+          ? { chain, kind: 'unsure', why: `The endpoint shows no update of your Winterlock signer’s admin key up to block ${block}: it may not keep logs that old.` }
           : { chain, kind: 'more', block, counter, from: scan.lowest }
       if (!records) return unsettled
       const recs = await records()
@@ -303,8 +303,8 @@ export async function lookOn(src: Source, core: Core, owner: Address, key: KeyRe
       return { chain, kind: 'unsure', why: [unsettled.why, ...(why.length ? why : [none])].join(' ') }
     }
     const l = scan.log
-    if (!sameKey(l.key, key)) return { chain, kind: 'unsure', why: `The latest update of your owner’s admin key up to block ${block} (operation ${l.number}) names another key than its admin key there.` }
-    if (l.number > counter) return { chain, kind: 'unsure', why: `The update of your owner’s admin key at block ${l.block} has number ${l.number}, past the ${counter} operations the chain counts at block ${block}.` }
+    if (!sameKey(l.key, key)) return { chain, kind: 'unsure', why: `The latest update of your Winterlock signer’s admin key up to block ${block} (operation ${l.number}) names another key than its admin key there.` }
+    if (l.number > counter) return { chain, kind: 'unsure', why: `The update of your Winterlock signer’s admin key at block ${l.block} has number ${l.number}, past the ${counter} operations the chain counts at block ${block}.` }
     return { chain, kind: 'found', block, number: l.number, reset: l.reset, at: l.block }
   } catch (e) {
     return { chain, kind: 'unsure', why: short(e) }

@@ -9,7 +9,7 @@ import { short } from '../lib/chain'
 import { parseAddress } from '../lib/flows'
 import { type TokenAt, TEXTS as WALLET_TEXTS, suggestToken } from '../lib/recipient-wallets'
 import { type BookEntry, NAME_MAX, type RecipientCheck, TEXTS as CHECK_TEXTS, addressBook, addressGroups, bookLookAlikes, howAlike, putBookEntry, removeBookEntry } from '../lib/recipients'
-import { ErrorLine, HoldButton, Panel } from '../ui'
+import { AddrBlocks, ErrorLine, HoldButton, Panel } from '../ui'
 
 export const TEXTS = {
   /** a first transfer, when no red warning is shown */
@@ -33,7 +33,7 @@ export const TEXTS = {
   pendingTo: (nonces: number[], wallet: boolean) => {
     const at = [...new Set(nonces)]
     const where = at.length === 1 ? `nonce ${at[0]}` : `nonces ${at.slice(0, -1).join(', ')} and ${at[at.length - 1]}`
-    const owner = wallet ? 'your owner' : 'an owner'
+    const owner = wallet ? 'your Winterlock signer' : 'a signer'
     return nonces.length === 1 ? `The transaction pending at ${where}, signed by ${owner}, also pays this address.` : `${nonces.length} transactions pending at ${where}, each signed by ${owner}, also pay this address.`
   },
 }
@@ -70,20 +70,16 @@ export function GroupedAddress(props: { address: string; other?: string }) {
 
 /** A transfer's recipient under the address field: grouped as the look-alike warning speaks of it. */
 export function RecipientAddress(props: { address: string; testid?: string }) {
-  return (
-    <p class="owner-address" data-testid={props.testid} data-value={getAddress(props.address)}>
-      <GroupedAddress address={props.address} />
-    </p>
-  )
+  return <AddrBlocks value={getAddress(props.address)} testid={props.testid} />
 }
 
 /** Two addresses one under the other, grouped, in lower case, their differences marked (a spender's
  * look-alike too, screens/approvals.tsx). */
 export function Compare(props: { a: string; aLabel: string; b: string; bLabel: string }) {
   return (
-    <div class="small" data-testid="look-alike-compare">
+    <div class="t-small" data-testid="look-alike-compare">
       {/* where the case changes from the address under the field: said first (#98) */}
-      <div class="muted" data-testid="case-note">
+      <div class="t-muted" data-testid="case-note">
         {TEXTS.caseNote}
       </div>
       <div>
@@ -109,7 +105,7 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
   const [error, setError] = useState<string | null>(null)
   if (!c)
     return props.away ? (
-      <p class="error small" data-testid="recipient-checks-away">
+      <p class="error t-small" data-testid="recipient-checks-away">
         The recipient checks couldn’t run: {props.away}. Compare the address yourself.
       </p>
     ) : null
@@ -131,8 +127,8 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
   const contractCase = props.what === 'tokens' ? 'tokens' : props.ethTaken ? 'eth-taken' : 'eth'
   const bookOffer = (
     <div class="actions row" data-testid="book-offer">
-      <input data-testid="book-name" autocomplete="off" maxLength={NAME_MAX} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="Name (optional)" />
-      <button type="button" class="secondary" data-testid="book-add" onClick={add}>
+      <input class="input" data-testid="book-name" autocomplete="off" maxLength={NAME_MAX} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="Name (optional)" />
+      <button type="button" class="btn btn--secondary" data-testid="book-add" onClick={add}>
         Add to address book
       </button>
     </div>
@@ -141,59 +137,59 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
   return (
     <div data-testid="recipient-checks">
       {c.lookAlikes.map((k) => (
-        <div key={k.address} class="error small" data-testid="look-alike" data-address={k.address} data-lead={k.lead} data-trail={k.trail} data-differ={k.differ}>
+        <div key={k.address} class="error t-small" data-testid="look-alike" data-address={k.address} data-lead={k.lead} data-trail={k.trail} data-differ={k.differ}>
           <p>{CHECK_TEXTS.lookAlike(k.label, howAlike(k))}</p>
           <Compare a={c.to} aLabel="Recipient" b={k.address} bLabel="Known" />
         </div>
       ))}
       {c.known && c.known.kind !== 'sent' && (
-        <p class="small" data-testid="recipient-known" data-kind={c.known.kind}>
+        <p class="t-small" data-testid="recipient-known" data-kind={c.known.kind}>
           This address is {c.known.label}.
         </p>
       )}
       {c.unrecognised && (
         <div data-testid="recipient-contract" data-what={props.what} data-case={contractCase}>
-          <p class="error small">
+          <p class="error t-small">
             {TEXTS.contract} {contractCase === 'tokens' ? TEXTS.contractTokens : contractCase === 'eth-taken' ? TEXTS.contractEthTaken : TEXTS.contractEth}
           </p>
           {/* a token's contract (lib/recipient-wallets.ts, tokenAt): the member may have meant to send the token */}
           {c.token && (
-            <p class="small" data-testid="recipient-token" data-symbol={c.token.symbol ?? ''} data-app-knows={String(c.token.appKnows)} data-held={String(c.token.held > 0n)}>
+            <p class="t-small" data-testid="recipient-token" data-symbol={c.token.symbol ?? ''} data-app-knows={String(c.token.appKnows)} data-held={String(c.token.held > 0n)}>
               {WALLET_TEXTS.tokenContract(c.token)}
               {suggestToken(c.token) && ` ${WALLET_TEXTS.chooseToken(c.token)}`}
             </p>
           )}
-          <details class="small" data-testid="recipient-contract-kinds">
+          <details class="t-small" data-testid="recipient-contract-kinds">
             <summary>{TEXTS.kindsSummary}</summary>
             <p>{TEXTS.kinds}</p>
           </details>
         </div>
       )}
       {c.codeAway && (
-        <p class="error small" data-testid="recipient-code-away">
+        <p class="error t-small" data-testid="recipient-code-away">
           Whether the recipient is a contract couldn’t be read: {c.codeAway}.
         </p>
       )}
       {c.historyAway && (
-        <p class="error small" data-testid="recipient-history-away">
+        <p class="error t-small" data-testid="recipient-history-away">
           {props.wallet ? 'Your wallet’s' : 'This Safe’s'} executed transfers in the relayer’s queue weren’t read ({c.historyAway}), so the look-alike check compared fewer addresses.
         </p>
       )}
       {c.firstTime &&
         (added ? (
-          <p class="small" data-testid="book-added" data-name={added.name}>
+          <p class="t-small" data-testid="book-added" data-name={added.name}>
             Added to your address book{added.name ? ` as “${added.name}”` : ''}.
           </p>
         ) : (
           <>
             {/* a pending transaction an owner signed pays it already: that note says enough (#93) */}
             {!red && !props.pending?.length && (
-              <p class="small" data-testid="first-time">
+              <p class="t-small" data-testid="first-time">
                 {TEXTS.firstTime}
               </p>
             )}
             {!!props.pending?.length && (
-              <p class="small" data-testid="recipient-pending" data-n={props.pending.length} data-nonces={[...new Set(props.pending)].join(' ')}>
+              <p class="t-small" data-testid="recipient-pending" data-n={props.pending.length} data-nonces={[...new Set(props.pending)].join(' ')}>
                 {TEXTS.pendingTo(props.pending, !!props.wallet)}
               </p>
             )}
@@ -201,9 +197,9 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
                 doesn't do, so the offer doesn't read as vouching for it under its warning */}
             {offerBook && (
               <details data-testid="book-offer-fold" data-what={c.unrecognised ? 'contract' : 'address'}>
-                <summary class="small">{c.unrecognised ? TEXTS.bookContractSummary : TEXTS.bookSummary}</summary>
+                <summary class="t-small">{c.unrecognised ? TEXTS.bookContractSummary : TEXTS.bookSummary}</summary>
                 <div class="spaced">
-                  {c.unrecognised && <p class="small">{TEXTS.bookContract}</p>}
+                  {c.unrecognised && <p class="t-small">{TEXTS.bookContract}</p>}
                   {bookOffer}
                 </div>
               </details>
@@ -219,7 +215,7 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
  * a button that switches the form to that token. */
 export function TokenInstead(props: { token: TokenAt; onSwitch: () => void }) {
   return (
-    <button type="button" class="secondary" data-testid="send-token-instead" data-token={props.token.address} data-app-knows={String(props.token.appKnows)} onClick={props.onSwitch}>
+    <button type="button" class="btn btn--secondary" data-testid="send-token-instead" data-token={props.token.address} data-app-knows={String(props.token.appKnows)} onClick={props.onSwitch}>
       {WALLET_TEXTS.sendInstead(props.token)}
     </button>
   )
@@ -282,10 +278,10 @@ export function AddressBookSetting() {
 
   return (
     <Panel title="Address book" testid="address-book">
-      <p class="small">Addresses you send to, with names you give them. The New transfer screen suggests them, and warns when a recipient only looks like one of them. They stay in this browser.</p>
-      {book?.length === 0 && <p class="muted small">None yet.</p>}
+      <p class="t-small">Addresses you send to, with names you give them. The New transfer screen suggests them, and warns when a recipient only looks like one of them. They stay in this browser.</p>
+      {book?.length === 0 && <p class="t-muted t-small">None yet.</p>}
       {book?.map((e) => (
-        <div key={e.address} class="small book-entry" data-testid="book-entry" data-address={e.address}>
+        <div key={e.address} class="t-small book-entry" data-testid="book-entry" data-address={e.address}>
           <p>
             {e.name && (
               <>
@@ -297,7 +293,7 @@ export function AddressBookSetting() {
           </p>
           <button
             type="button"
-            class="secondary"
+            class="btn btn--secondary"
             data-testid="book-remove"
             onClick={async () => {
               await removeBookEntry(app.env.db, e.address)
@@ -309,7 +305,7 @@ export function AddressBookSetting() {
         </div>
       ))}
       <form class="actions" onSubmit={add}>
-        <input
+        <input class="input"
           data-testid="book-address-input"
           autocomplete="off"
           spellcheck={false}
@@ -320,10 +316,10 @@ export function AddressBookSetting() {
           }}
           placeholder="0x…"
         />
-        <input data-testid="book-name-input" autocomplete="off" maxLength={NAME_MAX} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="Name (optional)" />
+        <input class="input" data-testid="book-name-input" autocomplete="off" maxLength={NAME_MAX} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="Name (optional)" />
         {/* the warning above the hold that answers it */}
         {alike?.found.map((k) => (
-          <div key={k.address} class="error small" data-testid="book-look-alike" data-address={k.address} data-lead={k.lead} data-trail={k.trail} data-differ={k.differ}>
+          <div key={k.address} class="error t-small" data-testid="book-look-alike" data-address={k.address} data-lead={k.lead} data-trail={k.trail} data-differ={k.differ}>
             <p>{CHECK_TEXTS.bookLookAlike(k.label, howAlike(k))}</p>
             <Compare a={alike.to} aLabel="New" b={k.address} bLabel="Known" />
           </div>
@@ -331,7 +327,7 @@ export function AddressBookSetting() {
         {alike ? (
           <HoldButton label="Hold to add it anyway" tone="danger" testid="book-save-anyway" onDone={() => put(true)} />
         ) : (
-          <button type="submit" class="secondary" data-testid="book-save">
+          <button type="submit" class="btn btn--secondary" data-testid="book-save">
             Add to address book
           </button>
         )}

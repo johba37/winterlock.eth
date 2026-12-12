@@ -82,7 +82,7 @@ describe('stale-log check', () => {
     expect(await staleLogCheck(db, core, tree, src(service, {}))).toEqual({ signatures: 0, executions: 0 })
   })
 
-  it('ignores other owners, other devices and other trees', async () => {
+  it('ignores other signers, other devices and other trees', async () => {
     const { db } = await freshDb()
     const a = await deviceWithTree(db)
     // the same member's other device, and another tree of this device (another salt), same Safe
@@ -98,7 +98,7 @@ describe('stale-log check', () => {
     await expect(staleLogCheck(db, a.core, a.tree, src(service))).resolves.toEqual({ signatures: 0, executions: 0 })
   })
 
-  it('reads the owner from the signature, not the queue’s label: a label can’t hide this tree’s signature', async () => {
+  it('reads the signer from the signature, not the queue’s label: a label can’t hide this tree’s signature', async () => {
     const { db } = await freshDb()
     const { core, device, tree } = await deviceWithTree(db)
     const copy = await copyDb(db)

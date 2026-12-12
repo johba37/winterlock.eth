@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <!-- Alpenglow icons: one sprite, used as <svg aria-hidden="true" focusable="false"><use href="icons.svg#ID"/></svg>
+       beside a word, never alone. Each symbol sits on a 24 px grid and draws in currentColor only, so it takes its
+       word's colour. Flat and hard-edged: square-cut ends, mitred corners, no gradient. The rules: design/README.md, "Icons". -->
+
+  <!-- States (components.css, "State marks"): yes, proved or protected; partly or pending; no, exposed or failed;
+       not published or not known. -->
+  <symbol id="state-yes" viewBox="0 0 24 24">
+    <path d="M5 12.5 9.5 17 19 7" fill="none" stroke="currentColor" stroke-width="3"/>
+  </symbol>
+  <symbol id="state-part" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/>
+    <path d="M12 4.5a7.5 7.5 0 0 0 0 15Z" fill="currentColor"/>
+  </symbol>
+  <symbol id="state-no" viewBox="0 0 24 24">
+    <path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5" fill="none" stroke="currentColor" stroke-width="3"/>
+  </symbol>
+  <symbol id="state-unknown" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3.4 2.49"/>
+  </symbol>
+
+  <!-- Navigation (extension): back to the screen before, in the screen bar's back control; the row chevron of a
+       row or a toggle that opens something (list rows that open, the switcher). -->
+  <symbol id="nav-back" viewBox="0 0 24 24">
+    <path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="3"/>
+  </symbol>
+  <symbol id="nav-next" viewBox="0 0 24 24">
+    <path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="3"/>
+  </symbol>
+
+  <!-- Actions (extension): the wallet home's round actions (components.css, 30), each over its word: send, an
+       arrow up and away; receive, an arrow down and in. -->
+  <symbol id="action-send" viewBox="0 0 24 24">
+    <path d="M12 20V8M5.5 13l6.5-6.5 6.5 6.5" fill="none" stroke="currentColor" stroke-width="3"/>
+  </symbol>
+  <symbol id="action-receive" viewBox="0 0 24 24">
+    <path d="M12 4v12M5.5 11l6.5 6.5 6.5-6.5" fill="none" stroke="currentColor" stroke-width="3"/>
+  </symbol>
+</svg>

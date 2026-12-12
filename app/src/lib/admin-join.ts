@@ -148,7 +148,7 @@ export async function askToJoin(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe
     if (problem) throw new Error(problem)
   }
   const s = create ? { nonce: 0, owners: [getAddress(dev.owner)] } : await safeState(ctx, safe)
-  if (!s.owners.some((o) => isAddressEqual(o, dev.owner))) throw new Error('The Safe doesn’t list your owner yet.')
+  if (!s.owners.some((o) => isAddressEqual(o, dev.owner))) throw new Error('The Safe doesn’t list your Winterlock signer yet.')
   let tree = (await myTrees(env.db, dev, chain, safe)).at(-1)
   if (!tree) {
     const start = s.nonce
@@ -199,7 +199,7 @@ export async function askToJoin(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe
     await putSetting(env.db, key, enroll)
   }
 
-  step('Reading your owner on this chain')
+  step('Reading your Winterlock signer on this chain')
   // this browser's operations, with those its owner's other browsers handed to the relayer (#28):
   // one paired before this one may not be on this chain yet. The setup carries them as a hand-in
   // does (carryFor): this browser's only while the owner below each is the one it was planned on,
@@ -210,7 +210,7 @@ export async function askToJoin(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe
   if (c.stopped && c.stopped.number <= dev.setting) throw c.stopped
   if (c.st.counter + operations.length < dev.setting) throw new Error(`This browser lacks the signed admin operations ${c.st.counter + operations.length + 1} to ${dev.setting}, which this chain hasn’t applied yet.`)
 
-  step(create ? 'Asking the relayer to create your Winterlock Wallet and set up your owner on it' : 'Asking the relayer to set up your owner on this Safe')
+  step(create ? 'Asking the relayer to create your Winterlock Wallet and set up your Winterlock signer on it' : 'Asking the relayer to set up your Winterlock signer on this Safe')
   const setup = await askSetup(url, { chainId: chain, safe, firstAdmin: dev.firstAdmin, ownerCode: await ownerCodeOf(env.core), operations, enroll, ...(create ? { safeCreation: soloCreation(getAddress(dev.owner)) } : {}) })
   await putSetting(env.db, pendingKey(chain, safe), { id: setup.id, relayer: url })
   return setup

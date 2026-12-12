@@ -30,7 +30,7 @@ describe('the admin device’s frames (the firmware’s vectors)', () => {
     expect(() => setupPayload(new Uint8Array(31))).toThrow()
   })
 
-  it('reads an admin device’s status: level 4, flag bit 2, the adopted owner', () => {
+  it('reads an admin device’s status: level 4, flag bit 2, the adopted signer', () => {
     const p = b(frames.answers.status.payload)
     expect(parseStatus(p)).toMatchObject({ protocol: 4, admin: true, adopted: { number: 77 } })
     // the flags byte follows the level, the version's length and text, the state and busy
@@ -44,7 +44,7 @@ describe('the admin device’s frames (the firmware’s vectors)', () => {
 })
 
 describe('the admin device’s answers for fixed 12 words (admin.json)', () => {
-  it('gives the admin key and its owner, as the phone’s setup code does', async () => {
+  it('gives the admin key and its signer, as the phone’s setup code does', async () => {
     const k = await readAdminKey(b(admin.info))
     expect(k.key.toLowerCase()).toBe(`0x${admin.adminKey}`)
     expect(k.owner.toLowerCase()).toBe(`0x${admin.owner}`)

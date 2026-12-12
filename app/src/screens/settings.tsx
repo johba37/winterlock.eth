@@ -14,7 +14,7 @@ import { queueHosts } from '../lib/queues'
 import { DEFAULT_RELAYER, putRelayerUrl, relayerUrl } from '../lib/relayer'
 import { CONNECTED_SITES, type OutsideService, PRIVACY_PAGE, SAFE_SERVICE_ID, SERVICES, serviceOn, setServiceOn } from '../lib/services'
 import { holdsTreeBeforeRule } from '../lib/stale'
-import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
+import { ErrorLine, Panel, Progress, Screen, Switch, Term, useAction } from '../ui'
 import { LockSettings } from './lock'
 import { BrowserStorage } from './browser-storage'
 import { AddressBookSetting } from './recipients'
@@ -169,12 +169,12 @@ export function Settings(props: { at?: string }) {
             <dd>
               {/* the endpoint with Change beside it; what its test found under them (#96) */}
               <div class="rpc-line">
-                <span class="small">
-                  {chainOn(c) ? <span class="tag green">on</span> : <span class="tag">off for now</span>} RPC{' '}
+                <span class="t-small">
+                  {chainOn(c) ? <span class="state-mark state-mark--chip state-mark--protected">on</span> : <span class="state-mark state-mark--chip">off for now</span>} RPC{' '}
                   <code data-testid={`rpc-host-${c.id}`}>{urls[c.id] ? safeUrl(urls[c.id]) : '…'}</code>
                 </span>
                 {editing === c.id ? null : (
-                  <button type="button" class="link" data-testid={`rpc-edit-${c.id}`} onClick={() => setEditing(c.id)}>
+                  <button type="button" class="btn btn--quiet" data-testid={`rpc-edit-${c.id}`} onClick={() => setEditing(c.id)}>
                     Change
                   </button>
                 )}
@@ -187,25 +187,25 @@ export function Settings(props: { at?: string }) {
                     save(c.id, draft)
                   }}
                 >
-                  <input type="url" data-testid={`rpc-input-${c.id}`} autocomplete="off" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} placeholder="https://…" />
+                  <input class="input" type="url" data-testid={`rpc-input-${c.id}`} autocomplete="off" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} placeholder="https://…" />
                   <div class="actions row">
-                    <button type="submit" data-testid={`rpc-save-${c.id}`}>
+                    <button class="btn btn--primary" type="submit" data-testid={`rpc-save-${c.id}`}>
                       Save
                     </button>
-                    <button type="button" class="secondary" onClick={() => save(c.id, null)}>
+                    <button type="button" class="btn btn--secondary" onClick={() => save(c.id, null)}>
                       {TEXTS.useDefault}
                     </button>
                   </div>
                 </form>
               )}
               {runs[c.id] ? (
-                <p class="small rpc-result" data-testid={`rpc-runs-${c.id}`} data-runs={runs[c.id]}>
+                <p class="t-small rpc-result" data-testid={`rpc-runs-${c.id}`} data-runs={runs[c.id]}>
                   {runsText(runs[c.id])}
                 </p>
               ) : (
                 inUse && (
-                  <p class="small rpc-more">
-                    <button type="button" class="link" data-testid={`rpc-test-${c.id}`} onClick={() => testEndpoint(c.id)}>
+                  <p class="t-small rpc-more">
+                    <button type="button" class="btn btn--quiet" data-testid={`rpc-test-${c.id}`} onClick={() => testEndpoint(c.id)}>
                       {TEXTS.runsTest}
                     </button>
                   </p>
@@ -213,19 +213,19 @@ export function Settings(props: { at?: string }) {
               )}
               {/* the member's own endpoint can't, or didn't answer: the public default, tested on a click (#96) */}
               {(runs[c.id] === 'no' || runs[c.id] === 'unknown') && urls[c.id] && !sameEndpoint(urls[c.id], c.defaultRpc) && !defaults[c.id] && (
-                <p class="small rpc-more">
-                  <button type="button" class="link" data-testid={`rpc-test-default-${c.id}`} onClick={() => testDefault(c)}>
+                <p class="t-small rpc-more">
+                  <button type="button" class="btn btn--quiet" data-testid={`rpc-test-default-${c.id}`} onClick={() => testDefault(c)}>
                     {TEXTS.defaultTest(host(c.defaultRpc))}
                   </button>
                 </p>
               )}
               {defaults[c.id] && (runs[c.id] === 'no' || runs[c.id] === 'unknown') && (
-                <p class="small rpc-more" data-testid={`rpc-default-${c.id}`} data-runs={defaults[c.id]}>
+                <p class="t-small rpc-more" data-testid={`rpc-default-${c.id}`} data-runs={defaults[c.id]}>
                   {defaultText(defaults[c.id], host(c.defaultRpc), runs[c.id] === 'no')}
                   {defaults[c.id] !== 'checking' && defaults[c.id] !== 'no' && defaults[c.id] !== 'unknown' && editing !== c.id && (
                     <>
                       {' '}
-                      <button type="button" class="link" data-testid={`rpc-use-default-${c.id}`} onClick={() => save(c.id, null)} disabled={act.busy}>
+                      <button type="button" class="btn btn--quiet" data-testid={`rpc-use-default-${c.id}`} onClick={() => save(c.id, null)} disabled={act.busy}>
                         {TEXTS.useDefault}
                       </button>
                     </>
@@ -235,10 +235,11 @@ export function Settings(props: { at?: string }) {
             </dd>
           </div>
         ))}
-        <p class="muted small" data-testid="rpc-runs-means">
-          {TEXTS.runsMeans}
+        <p class="t-muted t-small" data-testid="rpc-runs-means">
+          <Term tip={TEXTS.runsMeans}>Why run it ahead of time?</Term>
+          {' · '}
+          <Term tip="An RPC URL may hold an API key: the app shows only its host.">Only its host shows</Term>
         </p>
-        <p class="muted small">An RPC URL may hold an API key: the app shows only its host.</p>
         <ErrorLine error={act.error} />
         <Progress step={act.step} />
       </Panel>
@@ -287,8 +288,8 @@ function withCode(text: string, codes: string[]) {
 function QueueHosts(props: { relayer: string; safeService: boolean | undefined }) {
   const q = queueHosts(enabledChains(), props.relayer, props.safeService)
   return (
-    <p class="small" data-testid="queue-hosts" data-queues={q.two ? 'two' : 'one'}>
-      {withCode(q.text, q.codes)}
+    <p class="t-small" data-testid="queue-hosts" data-queues={q.two ? 'two' : 'one'}>
+      <Term tip={withCode(q.text, q.codes)}>{q.two ? 'Signatures go to two queues' : 'Signatures go to its queue'}</Term>
     </p>
   )
 }
@@ -315,10 +316,11 @@ function RelayerSetting(props: { safeService: boolean | undefined }) {
   }
   return (
     <Panel title="Relayer" testid="relayer-panel">
-      <p class="small">
-        It sets up your owner on a chain and sends transactions; the Safe pays it back. It also keeps your admin operations, which a browser reads before it pairs. <code data-testid="relayer-url">{url}</code>{' '}
+      <p class="t-small">
+        <Term tip="It sets up your Winterlock signer on a chain and sends transactions; the Safe pays it back. It also keeps your admin operations, which a browser reads before it pairs.">What it does</Term>:{' '}
+        <code data-testid="relayer-url">{url}</code>{' '}
         {!editing && (
-          <button type="button" class="link" data-testid="relayer-edit" onClick={() => (setDraft(url), setEditing(true))}>
+          <button type="button" class="btn btn--quiet" data-testid="relayer-edit" onClick={() => (setDraft(url), setEditing(true))}>
             Change
           </button>
         )}
@@ -332,12 +334,12 @@ function RelayerSetting(props: { safeService: boolean | undefined }) {
             save(draft)
           }}
         >
-          <input type="url" data-testid="relayer-input" autocomplete="off" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} />
+          <input class="input" type="url" data-testid="relayer-input" autocomplete="off" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} />
           <div class="actions row">
-            <button type="submit" data-testid="relayer-save">
+            <button class="btn btn--primary" type="submit" data-testid="relayer-save">
               Save
             </button>
-            <button type="button" class="secondary" onClick={() => save(null)}>
+            <button type="button" class="btn btn--secondary" onClick={() => save(null)}>
               Use the default
             </button>
           </div>
@@ -409,27 +411,26 @@ function OutsideServices(props: { at?: string; ready: boolean; onFlip?: (id: str
     return (
       <div key={s.id} class="service" data-testid={`service-${s.id}`} data-on={String(isOn)}>
         <h3>{s.name}</h3>
-        <p class="small" data-testid={`service-gets-${s.id}`}>
+        <p class="t-small" data-testid={`service-gets-${s.id}`}>
           {s.switchable && !isOn && s.getsOff ? s.getsOff : s.gets}
         </p>
         {s.switchable && on[s.id] !== undefined && (
           <div class="switch-row">
-            <label class="switch">
-              <input type="checkbox" role="switch" data-testid={`service-switch-${s.id}`} data-on={String(isOn)} checked={isOn} onChange={(e) => flip(s, (e.target as HTMLInputElement).checked)} />
+            <Switch testid={`service-switch-${s.id}`} checked={isOn} onChange={(on) => flip(s, on)}>
               Use {s.name}
-            </label>
-            <span class="saved small" role="status" data-testid={`service-saved-${s.id}`}>
+            </Switch>
+            <span class="saved t-small" role="status" data-testid={`service-saved-${s.id}`}>
               {saved === s.id ? 'Saved' : ''}
             </span>
           </div>
         )}
         {s.instead && (
-          <p class="small muted">
+          <p class="t-small t-muted">
             {s.instead}
             {s.chosenAt && (
               <>
                 {' '}
-                <button type="button" class="link" data-testid={`service-to-${s.chosenAt.at}`} onClick={() => reveal(s.chosenAt!.at)}>
+                <button type="button" class="btn btn--quiet" data-testid={`service-to-${s.chosenAt.at}`} onClick={() => reveal(s.chosenAt!.at)}>
                   {s.chosenAt.label}
                 </button>
               </>
@@ -437,11 +438,11 @@ function OutsideServices(props: { at?: string; ready: boolean; onFlip?: (id: str
           </p>
         )}
         {s.switchable && !isOn && s.whenOff && (
-          <p class="small" data-testid={`service-off-${s.id}`}>
+          <p class="t-small" data-testid={`service-off-${s.id}`}>
             While it is off: {whenOff(s)}
           </p>
         )}
-        <details class="small" data-testid={`service-more-${s.id}`} onToggle={s.defaultKeeps ? readRelayer : undefined}>
+        <details class="t-small" data-testid={`service-more-${s.id}`} onToggle={s.defaultKeeps ? readRelayer : undefined}>
           <summary aria-label={`More about ${s.name}`}>More</summary>
           {s.defaultKeeps ? (
             // the relayer's: what it does, then what the default one keeps, each a list; another
@@ -471,10 +472,13 @@ function OutsideServices(props: { at?: string; ready: boolean; onFlip?: (id: str
   }
   return (
     <Panel title="Outside services" testid="services-panel">
-      <p class="small" data-testid="services-intro">
-        These are all the services outside this browser that Winterlock sends anything to, and what the sites you connect get. Each service sees your IP address when it is asked.
+      <p class="t-small" data-testid="services-intro">
+        Everything Winterlock sends outside this browser.{' '}
+        <Term tip="These are all the services outside this browser that Winterlock sends anything to, and what the sites you connect get. Each service sees your IP address when it is asked.">
+          Each sees your IP address
+        </Term>
       </p>
-      <p class="small" data-testid="services-privacy">
+      <p class="t-small" data-testid="services-privacy">
         This list, and what stays in this browser, is also on the{' '}
         <a href={PRIVACY_PAGE} target="_blank" rel="noopener noreferrer" data-testid="privacy-link">
           privacy page
@@ -483,7 +487,7 @@ function OutsideServices(props: { at?: string; ready: boolean; onFlip?: (id: str
       </p>
       {SERVICES.map(entry)}
       {entry(CONNECTED_SITES)}
-      <p class="small muted" data-testid="services-besides">
+      <p class="t-small t-muted" data-testid="services-besides">
         Besides them, your board or phone gets requests over USB or QR codes, not over the internet, and links to a block explorer or to Safe’s app open only when you click them.
       </p>
       <ErrorLine error={error} />

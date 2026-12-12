@@ -1,13 +1,21 @@
 // Setting up this browser under an AdminOwner (the design "Owner state machine"): the admin key
 // lives on an admin device (an offline phone or the board), or in this browser to try Winterlock
 // without one; this browser makes its own device key, and the admin key puts it into one of the
-// owner's slots. Three screens:
+// owner's slots. The screens:
 //
-//   /setup        where the admin key is. /setup/again/<slot>/<owner>: so, after a forgotten
-//                 password's delete when a phone or a board held the admin key; on to /setup/key/again/…
+//   /setup/start/{create|wallet|safe}
+//                 the welcome's three choices: the admin key in this browser, from 12 new words,
+//                 and what follows the pairing (the wallet; the wallet's address to move funds in;
+//                 joining a Safe)
+//   /setup/device/{phone|board|browser}
+//                 one of the welcome's More options, which open in place: where the admin key is
+//   /setup        the same choices on a screen of their own. /setup/again/<slot>/<owner>: so, after a
+//                 forgotten password's delete when a phone or a board held the admin key; on to
+//                 /setup/key/again/…
 //   /setup/key    the admin key read: the admin device's setup code, or in this browser 12 words
-//                 made and checked, or entered; and the owner, whose first and last 8 characters
-//                 the member notes. /setup/words: the same, in this browser, at the 12 words entered.
+//                 made and checked (each of three positions picked from four of the words), or
+//                 entered; and the owner, whose first and last 8 characters the member notes.
+//                 /setup/words: the same, in this browser, at the 12 words entered.
 //                 /setup/words/again[/<slot>/<owner>]: so, after a forgotten password's delete
 //                 (screens/lock.tsx), with the deleted record's slot and owner: the owner the words
 //                 give is compared with it, and the slot goes on to the pairing. Without them in the
@@ -38,9 +46,11 @@ import { persist } from '../lib/platform'
 import { enabledChains } from '../lib/chains'
 import { ADMIN_KEYS, type AdminDevice, type AdminDeviceRecord, type Hex, type KeyRef, type OpRecord, ops, putOp, putSetting, setting, writeStrict } from '../lib/db'
 import { RelayerError, relayerOps, relayerUrl } from '../lib/relayer'
+import { addOwnSafe } from '../lib/admin-join'
+import { type WordQuestion, wordCheck } from '../lib/word-check'
 import { againNote, clearAgain } from '../lib/again'
 import { shortAddress } from '../lib/wallet-view'
-import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
+import { ErrorLine, Panel, Progress, Screen, type StepSpec, Term, go, useAction, useSteps } from '../ui'
 import { CodeReader } from './reader'
 import { SignOperation, StopsSigning } from './admin-sign'
 import { MovedHere } from './relearn'
@@ -48,12 +58,18 @@ import { SlotTwice } from './slots'
 
 const PENDING = 'adminSetup'
 
+/** What the welcome's choice leads to once this browser is paired: the member's Winterlock Wallet;
+ * the same, then its address to move funds in from another wallet; or joining a Safe they have. */
+export type Intent = 'create' | 'wallet' | 'safe'
+
+const isIntent = (x: unknown): x is Intent => x === 'create' || x === 'wallet' || x === 'safe'
+
 /** The sentences of the setup again after a forgotten password's delete (`again`), in one place. */
 const TEXTS = {
   wordsAgain: 'Type your 12 words to set this browser up again.',
   wordsAgainSubmit: 'Set this browser up again',
-  ownerSame: 'This is the owner this browser had before you deleted its keys.',
-  ownerDiffers: (before: string) => `This isn’t the owner this browser had before you deleted its keys (${shortAddress(before)}).`,
+  ownerSame: 'This is the Winterlock signer this browser had before you deleted its keys.',
+  ownerDiffers: (before: string) => `This isn’t the Winterlock signer this browser had before you deleted its keys (${shortAddress(before)}).`,
   /** after ownerDiffers, for 12 words entered here */
   ownerDiffersWords: 'Check that these are the right 12 words.',
 }
@@ -68,6 +84,7 @@ const againPath = (a?: Again) => (a?.slot && a.owner ? `/${a.slot}/${a.owner}` :
 
 interface PendingSetup {
   adminDevice: AdminDevice
+  intent?: Intent
   firstAdmin?: KeyRef
   owner?: Hex
   /** with the admin key in this browser: its 12 words' seed */
@@ -95,6 +112,54 @@ async function restartPending(db: IDBDatabase, fresh: PendingSetup): Promise<voi
   await putSetting(db, PENDING, { ...fresh, ...(device ? { device } : {}) } satisfies PendingSetup)
 }
 
+/** Where a setup stands: the password, the admin key (12 words made here, or read), their check
+ * (only for words made here), the pairing, and what follows it. */
+type SetupAt = 'password' | 'key' | 'check' | 'pair' | 'last'
+
+const LAST: Record<Intent | 'none', string> = {
+  create: 'Your Winterlock Wallet',
+  wallet: 'Move your funds in',
+  safe: 'Join your Safe',
+  none: 'Your wallet or a team’s Safe',
+}
+
+/** The setup's step bar, its step at hand `at`. */
+export function setupSteps(at: SetupAt, o: { intent?: Intent; newWords: boolean }): StepSpec {
+  const steps: [SetupAt, string][] = [
+    ['password', 'Choose a password'],
+    ['key', o.newWords ? 'Your 12 words' : 'Your admin key'],
+    ...(o.newWords ? [['check', 'Check your words'] as [SetupAt, string]] : []),
+    ['pair', 'Pair this browser'],
+    ['last', LAST[o.intent ?? 'none']],
+  ]
+  return { label: 'Setting up this browser', at: steps.findIndex(([k]) => k === at), steps: steps.map(([, name]) => name) }
+}
+
+/** The step bar for the password, before a setup: from the path the welcome chose. */
+export function passwordSteps(path: string): StepSpec {
+  const intent = path.split('/')[3]
+  return setupSteps('password', isIntent(intent) ? { intent, newWords: true } : { newWords: false })
+}
+
+const isDevice = (x: unknown): x is AdminDevice => x === 'phone' || x === 'board' || x === 'browser'
+
+/** The welcome's choice (#/setup/start/{intent}): the admin key in this browser, from 12 new words,
+ * then what the choice leads to; or one of its More options (#/setup/device/{device}): where the
+ * admin key is. Written once the password is set, as the setup under way is sealed with it. */
+export function StartSetup(props: { intent?: string; device?: string }) {
+  const { env } = useApp()
+  useEffect(() => {
+    const intent = isIntent(props.intent) ? props.intent : undefined
+    const fresh: PendingSetup = isDevice(props.device) ? { adminDevice: props.device } : { adminDevice: 'browser', ...(intent ? { intent } : {}) }
+    restartPending(env.db, fresh).then(() => location.replace('#/setup/key'))
+  }, [])
+  return (
+    <Screen title="Your admin key" back="/" testid="setup-start">
+      <p class="t-muted">Opening…</p>
+    </Screen>
+  )
+}
+
 /** An address with its first and last 8 characters set apart, as the admin device shows it. */
 export function OwnerAddress(props: { address: string; testid?: string }) {
   const p = addressParts(props.address)
@@ -110,6 +175,52 @@ export function OwnerAddress(props: { address: string; testid?: string }) {
 
 // --- 1: where the admin key is ---
 
+/** Where the admin key lives: the question, the three places, and what keeping it in this browser
+ * risks. The welcome's More options opens them in place; the screen of their own (/setup) shows them
+ * after a forgotten password's delete and on the way back from the admin key's screen. Laid out by
+ * the column they stand in. */
+export function AdminDeviceChoices(props: { onChoose(d: AdminDevice): void; disabled?: boolean }) {
+  return (
+    <>
+      <p>
+        Where does your{' '}
+        <Term tip="Your 12 words give one admin key. It only manages keys: it puts this browser’s key into your Winterlock signer and can take it out again. It never signs for your wallet or your Safes.">
+          admin key
+        </Term>{' '}
+        live?{' '}
+        <Term tip="Keep it on a device that stays offline: then it can take this browser’s key out again if this browser is lost or taken over. With a phone or the board, this browser makes its own key and never sees your words.">
+          Offline is safest.
+        </Term>
+      </p>
+      <div class="actions" data-testid="admin-choices">
+        <button type="button" class="btn btn--secondary" data-testid="admin-phone" disabled={props.disabled} onClick={() => props.onChoose('phone')}>
+          An old phone with the Winterlock admin app
+        </button>
+        <button type="button" class="btn btn--secondary" data-testid="admin-board" disabled={props.disabled} onClick={() => props.onChoose('board')}>
+          The Winterlock board, over USB
+        </button>
+        <button type="button" class="btn btn--secondary" data-testid="admin-browser" disabled={props.disabled} onClick={() => props.onChoose('browser')}>
+          In this browser, to try Winterlock
+        </button>
+      </div>
+      <p class="t-small" data-testid="admin-move-later">
+        <Term tip="You can start in this browser and move your admin key to a phone or the board later: the device makes new words for it.">Start here, move it later</Term>
+        {' · '}
+        <Term tip="The phone and this browser talk through QR codes: one code to the phone, an animated code back. The board talks over its USB cable and needs firmware 0.4.0 or newer. It keeps nothing but your 12 words, and shows each operation before it signs.">
+          How the phone and the board connect
+        </Term>
+      </p>
+      <p class="t-small" data-testid="admin-browser-note">
+        In this browser, your admin key sits beside this browser’s key: whatever takes over this browser can spend from your wallet and Safes, and{' '}
+        <Term tip="That locks your words out. Your password encrypts both keys in this browser’s files; it doesn’t stop malware on this computer or anything that takes over this browser. Your 12 words are the way back if this browser’s data is lost.">
+          replace your admin key
+        </Term>
+        .
+      </p>
+    </>
+  )
+}
+
 /** `again`: after a forgotten password's delete, the deleted record's slot and owner, carried on. */
 export function ChooseAdminDevice(props: { again?: Again } = {}) {
   const { env } = useApp()
@@ -118,33 +229,8 @@ export function ChooseAdminDevice(props: { again?: Again } = {}) {
     go(props.again ? `/setup/key/again${againPath(props.again)}` : '/setup/key')
   }
   return (
-    <Screen title="Your admin key" back="/" testid="setup-choose">
-      <Panel>
-        <p>
-          <strong>Your 12 words give one admin key.</strong> It only manages keys: it puts this browser’s key into your owner and can take it out again. It never signs for your wallet or your Safes.
-        </p>
-        <p class="muted small">Keep it on a device that stays offline: then it can take this browser’s key out again if this browser is lost or taken over. With a phone or the board, this browser makes its own key and never sees your words.</p>
-      </Panel>
-      <div class="actions">
-        <button type="button" data-testid="admin-browser" onClick={() => choose('browser')}>
-          In this browser, to try Winterlock
-        </button>
-        <button type="button" class="secondary" data-testid="admin-phone" onClick={() => choose('phone')}>
-          An old phone with the Winterlock admin app
-        </button>
-        <button type="button" class="secondary" data-testid="admin-board" onClick={() => choose('board')}>
-          The Winterlock board, over USB
-        </button>
-      </div>
-      <p class="small" data-testid="admin-move-later">
-        You can start in this browser and move your admin key to a phone or the board later: the device makes new words for it.
-      </p>
-      <p class="muted small">
-        The phone and this browser talk through QR codes: one code to the phone, an animated code back. The board talks over its USB cable and needs firmware 0.4.0 or newer. It keeps nothing but your 12 words, and shows each operation before it signs.
-      </p>
-      <p class="muted small" data-testid="admin-browser-note">
-        In this browser, your admin key and this browser’s key are in one place. Anything that takes over this browser can spend from your wallet and your Safes, and can also replace your admin key, which locks your words out. Your password encrypts both in this browser’s files; it doesn’t stop malware on this computer or anything that takes over this browser. Your 12 words are the way back if this browser’s data is lost.
-      </p>
+    <Screen title="More options" back="/" testid="setup-choose" steps={setupSteps('key', { newWords: false })}>
+      <AdminDeviceChoices onChoose={choose} />
     </Screen>
   )
 }
@@ -193,7 +279,7 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
     setBusy(true)
     readAdminKey(text)
       .then((r) => {
-        if (!r.ownerMatches) throw new Error('The owner in this setup code doesn’t follow from its admin key: don’t use it.')
+        if (!r.ownerMatches) throw new Error('The signer in this setup code doesn’t follow from its admin key: don’t use it.')
         const key = { verifier: r.verifier, key: r.key }
         setMovedHere(false)
         setRead({ firstAdmin: key, owner: getAddress(r.owner), deviceKey: key })
@@ -204,8 +290,12 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
   }
 
   const [device, setDevice] = useState<AdminDevice | null>(props.words ? 'browser' : null)
+  const [intent, setIntent] = useState<Intent | undefined>(undefined)
   useEffect(() => {
-    if (!props.words) pending(env.db).then((p) => setDevice(p?.adminDevice ?? 'phone'))
+    pending(env.db).then((p) => {
+      setIntent(p?.intent)
+      if (!props.words) setDevice(p?.adminDevice ?? 'phone')
+    })
   }, [])
 
   // set up again after the delete: the owner the admin key gives, against the deleted record's
@@ -214,6 +304,7 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
   async function next() {
     await restartPending(env.db, {
       adminDevice: device ?? 'phone',
+      ...(intent ? { intent } : {}),
       firstAdmin: read!.firstAdmin,
       owner: read!.owner,
       adminSeed: read!.adminSeed,
@@ -245,24 +336,36 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
       !ownOwner && (
         <Panel title="Did your admin key move to these words?" tone="warn" testid="moved-offer">
           <p data-testid="moved-offer-says">
-            This board was recovered from its 12 words. Did your owner’s admin key move to these words before, to this board or to another device? Then the board relearns that owner first. If not, these words make an owner of their own,
+            This board was recovered from its 12 words. Did your Winterlock signer’s admin key move to these words before, to this board or to another device? Then the board relearns that signer first. If not, these words make a signer of their own,
             this one:
           </p>
           <OwnerAddress address={read!.owner} testid="moved-own-owner" />
           <div class="actions">
-            <button type="button" data-testid="moved-yes" onClick={() => setMovedHere(true)}>
+            <button class="btn btn--primary" type="button" data-testid="moved-yes" onClick={() => setMovedHere(true)}>
               My admin key moved to these words
             </button>
-            <button type="button" class="secondary" data-testid="moved-no" onClick={() => setOwnOwner(true)}>
-              No: set up the owner these words make
+            <button type="button" class="btn btn--secondary" data-testid="moved-no" onClick={() => setOwnOwner(true)}>
+              No: set up the signer these words make
             </button>
           </div>
         </Panel>
       )
     ))
 
+  // the step bar: the pairing comes next once the signer is read; before, the admin device's own
+  // step (in this browser, BrowserKey's stage decides)
+  const steps = read
+    ? setupSteps('pair', { intent, newWords: device === 'browser' && !read.wordsMovedIn })
+    : device && device !== 'browser'
+      ? setupSteps('key', { intent, newWords: false })
+      : null
   return (
-    <Screen title={device === 'browser' ? 'Your admin key' : 'Read your admin key'} back={again ? (props.words ? `/keys-deleted/browser${againPath(again)}` : `/setup/again${againPath(again)}`) : '/setup'} testid="setup-key">
+    <Screen
+      title={device === 'browser' ? 'Your admin key' : 'Read your admin key'}
+      back={again ? (props.words ? `/keys-deleted/browser${againPath(again)}` : `/setup/again${againPath(again)}`) : intent ? '/' : '/setup'}
+      testid="setup-key"
+      steps={steps}
+    >
       {moved}
       {!read && device === 'board' && (
         <>
@@ -270,7 +373,7 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
           <ErrorLine error={error} />
         </>
       )}
-      {!read && device === 'browser' && <BrowserKey onRead={setRead} enter={props.words} again={!!again} />}
+      {!read && device === 'browser' && <BrowserKey intent={intent} onRead={setRead} enter={props.words} again={!!again} />}
       {!read && device === 'phone' ? (
         <>
           <Panel>
@@ -281,11 +384,11 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
         </>
       ) : !read || moved ? null : (
         <>
-          <Panel title="Your owner" tone={same === false ? 'warn' : 'ok'} testid="owner-read">
+          <Panel title="Your Winterlock signer" tone={same === false ? 'warn' : 'ok'} testid="owner-read">
             <OwnerAddress address={read.owner} />
             {read.moved !== undefined && (
               <p data-testid="owner-moved">
-                The {device === 'phone' ? 'admin app' : 'board'} became this owner’s admin key with operation {read.moved}: it signs for this owner only.
+                The {device === 'phone' ? 'admin app' : 'board'} became this signer’s admin key with operation {read.moved}: it signs for this signer only.
               </p>
             )}
             {same !== null && (
@@ -296,39 +399,40 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
             {same ? null : device === 'browser' && !read.wordsMovedIn ? (
               // the trial path: no other owners yet, so the comparison waits behind a click
               <details data-testid="owner-compare">
-                <summary class="small">For joining a team’s Safe later</summary>
-                <p>When the owners of a team’s Safe add your owner, compare the first 8 and the last 8 characters, in bold above, with the address their wallet shows.</p>
+                <summary class="t-small">For joining a team’s Safe later</summary>
+                <p>When the signers of a team’s Safe add your Winterlock signer, compare the first 8 and the last 8 characters, in bold above, with the address their wallet shows.</p>
               </details>
             ) : (
               <p>
-                <strong>Write down the first 8 and the last 8 characters</strong> in bold.{device === 'browser' || (device === 'phone' && read.moved !== undefined) ? '' : ` The ${device === 'board' ? 'board' : 'phone'} shows the same.`} When your Safe’s other owners add your owner, compare these 16 characters with the address their wallet shows.
+                <strong>Write down the first 8 and the last 8 characters</strong> in bold.{device === 'browser' || (device === 'phone' && read.moved !== undefined) ? '' : ` The ${device === 'board' ? 'board' : 'phone'} shows the same.`} When your Safe’s other signers add your Winterlock signer, compare these 16 characters with the address their wallet shows.
               </p>
             )}
             {!same && (
-              <>
-                <p class="small" data-testid="owner-what">
-                  Your owner is the address that signs with your keys: the only owner of your Winterlock Wallet, and the owner a team adds to its Safe.
-                </p>
-                <p class="muted small">
-                  {read.moved !== undefined
-                    ? `The same address on every chain: it follows from your owner’s first admin key, not from the ${deviceName}’s words.`
-                    : 'The same address on every chain: it follows from your words alone.'}
-                </p>
-              </>
+              <p class="t-small" data-testid="owner-what">
+                <Term
+                  tip={`Your Winterlock signer is the address that signs with your keys: the only signer of your Winterlock Wallet, and the signer a team adds to its Safe. ${
+                    read.moved !== undefined
+                      ? `The same address on every chain: it follows from your Winterlock signer’s first admin key, not from the ${deviceName}’s words.`
+                      : 'The same address on every chain: it follows from your words alone.'
+                  }`}
+                >
+                  What this address is
+                </Term>
+              </p>
             )}
           </Panel>
           <div class="actions">
-            <button type="button" data-testid="key-next" onClick={next}>
+            <button class="btn btn--primary" type="button" data-testid="key-next" onClick={next}>
               {/* the trial path folds the 16 characters away: nothing to have written down */}
               {same || (device === 'browser' && !read.wordsMovedIn) ? 'Continue' : 'I wrote them down'}
             </button>
             {mayHaveMoved && (
-              <button type="button" class="secondary" data-testid="moved-yes" onClick={() => setMovedHere(true)}>
+              <button type="button" class="btn btn--secondary" data-testid="moved-yes" onClick={() => setMovedHere(true)}>
                 My admin key moved to these words
               </button>
             )}
             {device === 'phone' && (
-              <button type="button" class="secondary" data-testid="key-read-again" onClick={() => setRead(null)}>
+              <button type="button" class="btn btn--secondary" data-testid="key-read-again" onClick={() => setRead(null)}>
                 Read another code
               </button>
             )}
@@ -339,34 +443,31 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
   )
 }
 
-/** Three positions of 12, for the check of a written copy. */
-function randomPositions12(): number[] {
-  const out = new Set<number>()
-  const r = new Uint32Array(1)
-  while (out.size < 3) {
-    crypto.getRandomValues(r)
-    out.add((r[0] % 12) + 1)
-  }
-  return [...out].sort((a, b) => a - b)
-}
-
-/** The admin key in this browser: 12 new words, shown once and three of them checked, or the 12
- * words of an owner this member has, moved here; then the admin key, read as the board's setup
- * payload is. The words live in a member session (a worker of their own), which ends when this
- * screen does. The words belong in one place (one browser profile, one phone or one board): the
- * same words in two places can sign two operations under one number, so moving them here asks the
- * member to say they are nowhere else; the extension can't check that. */
-function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSeed: Hex; wordsMovedIn?: boolean }): void; enter?: boolean; again?: boolean }) {
+/** The admin key in this browser: 12 new words, shown once and three of them checked (each picked
+ * from four of the member's own words, so the check covers their order), or the 12 words of a
+ * signer this member has, moved here; then the admin key, read as the board's setup payload is.
+ * With a choice from the welcome (`intent`), the words are made at once; `enter`: at the 12 words
+ * entered (/setup/words), and `again`, after a forgotten password's delete. The words live in a
+ * member session (a worker of their own), which ends when this screen does; the check's choices are
+ * made from the copy shown. The words belong in one place (one browser profile, one phone or one
+ * board): the same words in two places can sign two operations under one number, so moving them
+ * here asks the member to say they are nowhere else; the extension can't check that. */
+function BrowserKey(props: { intent?: Intent; onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSeed: Hex; wordsMovedIn?: boolean }): void; enter?: boolean; again?: boolean }) {
   const [stage, setStage] = useState<'choose' | 'show' | 'check' | 'enter'>(props.enter ? 'enter' : 'choose')
   const [words, setWords] = useState<string[]>([])
-  const [positions, setPositions] = useState<number[]>([])
-  const [answers, setAnswers] = useState<string[]>(['', '', ''])
+  const [questions, setQuestions] = useState<WordQuestion[]>([])
+  const [picks, setPicks] = useState<string[]>([])
   const [text, setText] = useState('')
   const [nowhereElse, setNowhereElse] = useState(false)
   const [wrong, setWrong] = useState<string | null>(null)
   const session = useRef<MemberSession | null>(null)
   const act = useAction()
   useEffect(() => () => session.current?.end(), [])
+  // the welcome's choices make new words: at once
+  useEffect(() => {
+    if (props.intent) void makeWords()
+  }, [])
+  useSteps(setupSteps(stage === 'check' ? 'check' : 'key', { intent: props.intent, newWords: stage === 'show' || stage === 'check' || !!props.intent }), [stage])
 
   function fresh() {
     session.current?.end()
@@ -382,8 +483,8 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
     }
   }
   function hide() {
-    setPositions(randomPositions12())
-    setAnswers(['', '', ''])
+    setQuestions(wordCheck(words))
+    setPicks([])
     setWrong(null)
     setStage('check')
   }
@@ -392,7 +493,7 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
       const s = session.current!
       step('Making your admin key from your words')
       const k = await readAdminKey(await s.call<Uint8Array>('adminInfo'))
-      if (!k.ownerMatches) throw new Error('The owner doesn’t follow from this admin key: don’t use it.')
+      if (!k.ownerMatches) throw new Error('The signer doesn’t follow from this admin key: don’t use it.')
       const seed = bytesToHex(await s.call<Uint8Array>('adminSeed')) as Hex
       return { firstAdmin: { verifier: k.verifier, key: k.key }, owner: getAddress(k.owner) as Hex, adminSeed: seed, ...(wordsMovedIn ? { wordsMovedIn } : {}) }
     })
@@ -404,9 +505,9 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
   async function check(e: Event) {
     e.preventDefault()
     const s = session.current!
-    for (let i = 0; i < 3; i++) {
-      if (!(await s.call<boolean>('checkWord', { position: positions[i], answer: answers[i] }))) {
-        setWrong(`Word ${positions[i]} doesn’t match your words. Check your written copy.`)
+    for (const [i, q] of questions.entries()) {
+      if (!(await s.call<boolean>('checkWord', { position: q.position, answer: picks[i] ?? '' }))) {
+        setWrong(`That isn’t word #${q.position}. Look at your words again.`)
         return
       }
     }
@@ -432,17 +533,30 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
   if (stage === 'show')
     return (
       <>
-        <Panel tone="warn">
-          <p>Write these 12 words down, in order, on paper. You’ll need three of them in a moment. They are the only way back to your owner if this browser’s data is lost.</p>
-          <ol class="words" data-testid="admin-words" data-value={words.join(' ')}>
-            {words.map((w, i) => (
-              <li key={i}>{w}</li>
-            ))}
-          </ol>
+        <Panel testid="admin-words-card">
+          <p>
+            <strong>Write your 12 words down, with their numbers:</strong> they’re your{' '}
+            <Term
+              tip={`They decide which browsers can sign. Try Winterlock with it in this browser, and move it to an old phone or the Winterlock board whenever you like: the device makes new words for it. ${props.intent === 'safe' ? 'Your Safe' : 'Your wallet'}, its address and its funds stay as they are.`}
+            >
+              admin key
+            </Term>
+            .
+          </p>
+          <div class="word-grid">
+            <ol class="word-grid__list" data-testid="admin-words" data-value={words.join(' ')}>
+              {words.map((w, i) => (
+                <li key={i} class="word-grid__item">
+                  <span class="word-grid__num">{String(i + 1).padStart(2, '0')}</span>
+                  <span class="word-grid__word">{w}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
         </Panel>
         <div class="actions">
-          <button type="button" data-testid="admin-words-written" onClick={hide}>
-            I wrote them down: hide them
+          <button class="btn btn--primary" type="button" data-testid="admin-words-written" onClick={hide}>
+            I wrote them down
           </button>
         </div>
       </>
@@ -450,33 +564,40 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
   if (stage === 'check')
     return (
       <form class="panel" onSubmit={check} data-testid="admin-words-check">
-        <p>The words are hidden. Type these from your written copy.</p>
-        {positions.map((p, i) => (
-          <label key={p}>
-            Word {p}
-            <input
-              data-testid={`check-word-${i}`}
-              data-position={p}
-              autocomplete="off"
-              autocapitalize="none"
-              spellcheck={false}
-              value={answers[i]}
-              onInput={(e) => {
-                const a = [...answers]
-                a[i] = (e.target as HTMLInputElement).value
-                setAnswers(a)
-              }}
-            />
-          </label>
+        <p>
+          Your words are hidden. <Term tip="Your 12 words are the way back to your Winterlock signer if this browser’s data is lost.">Pick each one from your written copy.</Term>
+        </p>
+        {questions.map((q, i) => (
+          <fieldset key={q.position} class="choice-group choice-group--across" data-testid={`check-word-${i}`} data-position={q.position} disabled={!!wrong}>
+            <legend class="field__label">Word #{q.position}</legend>
+            {q.choices.map((c) => (
+              <label key={c} class="choice">
+                <input
+                  type="radio"
+                  name={`check-word-${q.position}`}
+                  value={c}
+                  data-testid="check-choice"
+                  checked={picks[i] === c}
+                  onChange={() => {
+                    const p = [...picks]
+                    p[i] = c
+                    setPicks(p)
+                  }}
+                />
+                <span class="mono">{c}</span>
+              </label>
+            ))}
+          </fieldset>
         ))}
         <ErrorLine error={wrong ?? act.error} />
         <div class="actions row">
-          <button type="submit" data-testid="check-submit">
-            Check
-          </button>
-          {wrong && (
-            <button type="button" class="secondary" onClick={() => setStage('show')}>
-              Show the words again
+          {wrong ? (
+            <button type="button" class="btn btn--primary" data-testid="check-show-again" onClick={() => setStage('show')}>
+              Show my words again
+            </button>
+          ) : (
+            <button class="btn btn--primary" type="submit" data-testid="check-submit" disabled={questions.some((_, i) => !picks[i])}>
+              Check
             </button>
           )}
         </div>
@@ -489,24 +610,27 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
           // this browser's keys were deleted a moment ago: the words come back to it
           <p data-testid="admin-words-again">{TEXTS.wordsAgain}</p>
         ) : (
-          <p>Only if no other place holds these words: the browser that held them lost its data, or Winterlock was removed from it.</p>
+          <p>
+            Only if{' '}
+            <Term tip="The same words in two places can sign two different operations under one number, and then your chains can differ.">no other place holds these words</Term>: the
+            browser that held them lost its data, or Winterlock was removed from it.
+          </p>
         )}
         <label>
           Your 12 words
-          <textarea data-testid="admin-phrase-input" rows={3} autocomplete="off" autocapitalize="none" spellcheck={false} value={text} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} />
+          <textarea class="input" data-testid="admin-phrase-input" rows={3} autocomplete="off" autocapitalize="none" spellcheck={false} value={text} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} />
         </label>
         <label class="check">
           <input type="checkbox" data-testid="admin-words-nowhere-else" checked={nowhereElse} onChange={(e) => setNowhereElse((e.target as HTMLInputElement).checked)} />
           These words are in no other browser, and on no phone or board.
         </label>
-        <p class="muted small">The same words in two places can sign two different operations under one number, and then your chains can differ.</p>
         <ErrorLine error={wrong ?? act.error} />
         <div class="actions row">
-          <button type="submit" data-testid="admin-phrase-submit" disabled={!text.trim() || !nowhereElse}>
+          <button class="btn btn--primary" type="submit" data-testid="admin-phrase-submit" disabled={!text.trim() || !nowhereElse}>
             {props.again ? TEXTS.wordsAgainSubmit : 'Move them here'}
           </button>
           {!(props.again && props.enter) && (
-            <button type="button" class="secondary" onClick={() => setStage('choose')}>
+            <button type="button" class="btn btn--secondary" onClick={() => setStage('choose')}>
               Back
             </button>
           )}
@@ -516,14 +640,14 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
   return (
     <>
       <Panel>
-        <p>Your admin key comes from 12 words. Make new ones, or move the 12 words of an owner you have to this browser: then this browser pairs as one more of its devices.</p>
+        <p>Your admin key comes from 12 words. Make new ones, or move the 12 words of a signer you have to this browser: then this browser pairs as one more of its devices.</p>
       </Panel>
       <ErrorLine error={act.error} />
       <div class="actions">
-        <button type="button" data-testid="browser-new" onClick={makeWords}>
+        <button class="btn btn--primary" type="button" data-testid="browser-new" onClick={makeWords}>
           Make my 12 words
         </button>
-        <button type="button" class="secondary" data-testid="browser-have" onClick={() => setStage('enter')}>
+        <button type="button" class="btn btn--secondary" data-testid="browser-have" onClick={() => setStage('enter')}>
           Move my 12 words to this browser
         </button>
       </div>
@@ -562,7 +686,7 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
     const r = await act.run(async () => {
       const c = link.need()
       const k = await readAdminKey(await c.adminInfo())
-      if (!k.ownerMatches) throw new Error('The owner the board names doesn’t follow from its admin key: don’t use it.')
+      if (!k.ownerMatches) throw new Error('The signer the board names doesn’t follow from its admin key: don’t use it.')
       const st = await c.status()
       return { firstAdmin: { verifier: k.verifier, key: k.key }, owner: getAddress(k.owner) as Hex, adopted: st.adopted, recovered: st.recovered }
     })
@@ -595,14 +719,14 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
           <p>Connect the board by its USB cable, in an up-to-date Chrome, Edge or Brave on a computer.</p>
         </Panel>
         <div class="actions">
-          <button type="button" data-testid="connect-usb" disabled={!serialSupported() || act.busy} onClick={() => connectTo('serial')}>
+          <button class="btn btn--primary" type="button" data-testid="connect-usb" disabled={!serialSupported() || act.busy} onClick={() => connectTo('serial')}>
             Connect the board
           </button>
-          <label class="small row-label">
+          <label class="t-small row-label">
             <input type="checkbox" checked={all} onChange={(e) => setAll((e.target as HTMLInputElement).checked)} /> Show all serial ports (if your board’s USB chip isn’t listed)
           </label>
           {__VIRTUAL_BOARD__ && (
-            <button type="button" class="secondary" data-testid="connect-virtual" disabled={act.busy} onClick={() => connectTo('virtual')}>
+            <button type="button" class="btn btn--secondary" data-testid="connect-virtual" disabled={act.busy} onClick={() => connectTo('virtual')}>
               Use the virtual board (development)
             </button>
           )}
@@ -610,7 +734,7 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
         <ErrorLine error={act.error} />
       </>
     )
-  if (!st) return <p class="muted">Reading the board…</p>
+  if (!st) return <p class="t-muted">Reading the board…</p>
   // below level 5 a board computes another owner's address and refuses this version's slot requests
   const old = st.protocol < SLOT_EXPECT_LEVEL
   return (
@@ -634,7 +758,7 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
         </p>
       )}
       {!old && st.state === 'damaged' && (st.admin || !st.key) && (
-        <p>It signs nothing: its storage is damaged, or it holds an earlier owner’s admin key. Erase it from its menu (hold both buttons), then recover your 12 words on it.</p>
+        <p>It signs nothing: its storage is damaged, or it holds an earlier signer’s admin key. Erase it from its menu (hold both buttons), then recover your 12 words on it.</p>
       )}
       {!old && st.state === 'unlocked' && !st.admin && (
         <p data-testid="board-member">This board is set up as a member’s board, with 24 words. To use it as your admin device, erase it from its menu (hold both buttons), then set it up again here.</p>
@@ -647,18 +771,18 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
         <div class="actions">
           {!old && st.state === 'blank' && (
             <>
-              <button type="button" data-testid="board-setup" onClick={() => begin('setup')}>
+              <button class="btn btn--primary" type="button" data-testid="board-setup" onClick={() => begin('setup')}>
                 Set it up as my admin device
               </button>
               {!props.fresh && (
-                <button type="button" class="secondary" data-testid="board-recover" onClick={() => begin('recover')}>
+                <button type="button" class="btn btn--secondary" data-testid="board-recover" onClick={() => begin('recover')}>
                   Recover my 12 words on it
                 </button>
               )}
             </>
           )}
           {!old && st.state === 'unlocked' && st.admin && act.error && (
-            <button type="button" onClick={readKey}>
+            <button class="btn btn--primary" type="button" onClick={readKey}>
               Read it again
             </button>
           )}
@@ -712,8 +836,11 @@ export function PairDevice(props: { again?: number } = {}) {
    * at once, by the same code as its button, the first time only: once this browser's list holds
    * an operation of this owner, it goes as on the other paths */
   const [auto, setAuto] = useState(false)
+  /** the setup's step bar: the pairing is the step at hand */
+  const [steps, setSteps] = useState<StepSpec | null>(null)
 
   useEffect(() => {
+    pending(env.db).then((cur) => cur && setSteps(setupSteps('pair', { intent: cur.intent, newWords: cur.adminDevice === 'browser' && !cur.wordsMovedIn })))
     start()
   }, [])
 
@@ -740,7 +867,7 @@ export function PairDevice(props: { again?: number } = {}) {
         seed.fill(0)
       }
       await putSetting(env.db, PENDING, cur)
-      step('Reading your owner on each chain, and its operations at the relayer')
+      step('Reading your Winterlock signer on each chain, and its operations at the relayer')
       const planned = await plan(env, cur)
       if ('full' in planned) {
         setFull(planned.full)
@@ -815,7 +942,7 @@ export function PairDevice(props: { again?: number } = {}) {
         whose = await whoseNumber(env, chain, owner, rec, p.firstAdmin!)
       } catch (e) {
         if (e instanceof Stopped) {
-          setClash(e.carried ? e.message : `${e.message} Pair again: it is planned on your owner as it is now.`)
+          setClash(e.carried ? e.message : `${e.message} Pair again: it is planned on your Winterlock signer as it is now.`)
           return
         }
         if (e instanceof UsedUp) {
@@ -832,8 +959,8 @@ export function PairDevice(props: { again?: number } = {}) {
       if (whose.kind === 'other') {
         setClash(
           whose.unsure
-            ? `Number ${number} of your owner is used up, and operation ${number} didn’t do this. This browser is not paired. Pair it again: it gets the next number.`
-            : `Operation ${number} of your owner is another operation. This browser’s operation ${number} is never used. Pair it again: it gets the next number.`,
+            ? `Number ${number} of your Winterlock signer is used up, and operation ${number} didn’t do this. This browser is not paired. Pair it again: it gets the next number.`
+            : `Operation ${number} of your Winterlock signer is another operation. This browser’s operation ${number} is never used. Pair it again: it gets the next number.`,
         )
         return
       }
@@ -844,7 +971,7 @@ export function PairDevice(props: { again?: number } = {}) {
       // the operation under its number is this one; it puts this browser's key in only if the slot
       // holds what it expects when it applies (`outcome`), and the record stands only once the walk
       // shows the key there
-      step('Reading your owner on each chain, and its operations at the relayer')
+      step('Reading your Winterlock signer on each chain, and its operations at the relayer')
       const now = await ownerNow(env, owner)
       const out = outcomeOn(now.remote, now.states, rec, p.firstAdmin!)
       const again = 'This browser is not paired. Pair again: it takes the next number and a slot that is empty now.'
@@ -855,7 +982,7 @@ export function PairDevice(props: { again?: number } = {}) {
       const mineIn = ownerSlots(now.list, now.states).some((s) => s.key?.key.toLowerCase() === p.device!.publicKey.toLowerCase())
       if (!mineIn) {
         if (!walkTo(now.states, p.firstAdmin!, now.list, number).reaches) {
-          setWaiting({ number, rec, why: `Your owner’s operations below number ${number} can’t all be read yet.` })
+          setWaiting({ number, rec, why: `Your Winterlock signer’s operations below number ${number} can’t all be read yet.` })
           return
         }
         setClash(`Slot ${p.slot} doesn’t hold this browser’s key. ${again}`)
@@ -865,7 +992,7 @@ export function PairDevice(props: { again?: number } = {}) {
     // a key replaced (#39): it stops signing only once each chain has applied this operation, so
     // the relayer sends it now on every chain where the owner is; the home screen shows how far
     if (p.replaces && rec?.call) {
-      step('The relayer sends it on each chain where your owner is')
+      step('The relayer sends it on each chain where your Winterlock signer is')
       await applyEverywhere(env, getAddress(p.owner!), number).catch(() => {})
     }
     const dev: AdminDeviceRecord = {
@@ -893,23 +1020,28 @@ export function PairDevice(props: { again?: number } = {}) {
     const old = props.again ?? (n && n.owner.toLowerCase() === p.owner!.toLowerCase() ? n.slot : undefined)
     if (old && old !== p.slot) return go(`/again-done/${old}`)
     await clearAgain(env.db)
-    go('/')
+    // on to what the welcome's choice leads to: the wallet, its address to move funds in, or
+    // joining a Safe; else the home
+    if (p.intent === 'create' || p.intent === 'wallet') {
+      const o = await addOwnSafe(env.db, getAddress(p.owner!))
+      go(`/safe/${o.chain}/${o.safe}${p.intent === 'wallet' ? '/receive/move' : ''}`)
+    } else go(p.intent === 'safe' ? '/join/first' : '/')
   }
 
   return (
-    <Screen title="Pair this browser" back="/setup/key" testid="setup-pair">
+    <Screen title="Pair this browser" back="/setup/key" testid="setup-pair" steps={steps}>
       <Progress step={act.step} started={act.started} />
       <ErrorLine error={act.error} />
       {full && (
         <Panel title="All three slots hold keys" tone="warn" testid="slots-full">
           <p>
-            Your owner has three slots for browsers’ keys, and each holds one. If one of them is a browser you lost or no longer use, this browser’s key can take its place. Each browser of yours shows its slot on its home screen.
+            Your Winterlock signer has three slots for browsers’ keys, and each holds one. If one of them is a browser you lost or no longer use, this browser’s key can take its place. Each browser of yours shows its slot on its home screen.
           </p>
           <StopsSigning />
           <div class="actions">
             {full.map((s) => (
               <div class="actions" key={s.slot}>
-                <button type="button" class="secondary" data-testid={`replace-slot-${s.slot}`} data-key={s.key?.key} onClick={() => start(s)}>
+                <button type="button" class="btn btn--secondary" data-testid={`replace-slot-${s.slot}`} data-key={s.key?.key} onClick={() => start(s)}>
                   Replace the key in slot {s.slot}
                   {s.key || s.setting ? ` (${[s.key ? shortKey(s.key) : '', s.setting ? `operation ${s.setting}` : ''].filter(Boolean).join(', ')})` : ''}
                 </button>
@@ -922,12 +1054,12 @@ export function PairDevice(props: { again?: number } = {}) {
       {waiting && p && !clash && (
         <Panel title={`Operation ${waiting.number}: signed, and waiting for the relayer`} tone="warn" testid="pair-waiting">
           <p>
-            Your admin key signed operation {waiting.number}: it puts this browser’s key into slot {p.slot}. This browser is paired once the relayer holds the operation, where your owner’s other browsers read it before they pick a number.
+            Your admin key signed operation {waiting.number}: it puts this browser’s key into slot {p.slot}. This browser is paired once the relayer holds the operation, where your Winterlock signer’s other browsers read it before they pick a number.
           </p>
-          <p class="muted small" data-testid="pair-waiting-why">
+          <p class="t-muted t-small" data-testid="pair-waiting-why">
             {waiting.why}
           </p>
-          <button type="button" data-testid="pair-ask-again" onClick={() => act.run((step) => handInThenRecord(p, waiting.number, waiting.rec, step))}>
+          <button class="btn btn--primary" type="button" data-testid="pair-ask-again" onClick={() => act.run((step) => handInThenRecord(p, waiting.number, waiting.rec, step))}>
             Ask the relayer again
           </button>
         </Panel>
@@ -945,13 +1077,13 @@ export function PairDevice(props: { again?: number } = {}) {
           what={
             auto ? (
               <p data-testid="pair-auto" data-number={op.number} data-slot={p.slot}>
-                Your admin key is in this browser, so it signs at once: it puts this browser’s key into slot {p.slot} of your owner.
+                Your admin key is in this browser, so it signs at once: it puts this browser’s key into slot {p.slot} of your Winterlock signer.
               </p>
             ) : (
               <>
-                <p>Your admin key in this browser signs this operation, and nothing else: it puts this browser’s key into slot {p.slot} of your owner:</p>
+                <p>Your admin key in this browser signs this operation, and nothing else: it puts this browser’s key into slot {p.slot} of your Winterlock signer:</p>
                 <OwnerAddress address={p.owner!} testid="browser-sign-owner" />
-                <p class="muted small">An admin operation counts on every chain where your owner is; this one has number {op.number}.</p>
+                <p class="t-muted t-small">An admin operation counts on every chain where your Winterlock signer is; this one has number {op.number}.</p>
               </>
             )
           }
@@ -977,7 +1109,7 @@ export function PairDevice(props: { again?: number } = {}) {
       {clash && (
         <Panel title="Pair this browser again" testid="pair-clash">
           <p>{clash}</p>
-          <button type="button" data-testid="pair-again" onClick={() => start()}>
+          <button class="btn btn--primary" type="button" data-testid="pair-again" onClick={() => start()}>
             Pair again
           </button>
         </Panel>
@@ -985,12 +1117,12 @@ export function PairDevice(props: { again?: number } = {}) {
       {p && op && !clash && !waiting && (
         <>
           {unread && (
-            <p class="muted small" data-testid="relayer-unread">
-              The relayer’s list of your admin operations wasn’t read: {unread} This number counts only this browser’s operations and your owner on each chain, so pair no other browser until this one has joined a Safe.
+            <p class="t-muted t-small" data-testid="relayer-unread">
+              The relayer’s list of your admin operations wasn’t read: {unread} This number counts only this browser’s operations and your Winterlock signer on each chain, so pair no other browser until this one has joined a Safe.
             </p>
           )}
           {!auto && (
-            <p class="muted small" data-testid="pair-one-at-a-time">
+            <p class="t-muted t-small" data-testid="pair-one-at-a-time">
               Pair one browser at a time, and join a Safe with this one before you pair the next: two browsers that pair at the same moment ask your admin key for the same number.
             </p>
           )}

@@ -117,7 +117,7 @@ describe('the takeover rule: a site, the queue, the Safe’s screen', () => {
     for (const [name, data] of Object.entries(ALLOWED)) {
       const r = takeoverRefusal(tx({ data }), SAFE, 'dapp', null)
       expect(r?.rule, name).toBe('self')
-      expect(r?.text).toMatch(/for a site or dapp: owners and threshold change on the Safe’s Owners screen, and modules, guards and the fallback handler are put back on the Safe’s screen\.$/)
+      expect(r?.text).toMatch(/for a site or dapp: signers and threshold change on the Safe’s Signers screen, and modules, guards and the fallback handler are put back on the Safe’s screen\.$/)
       expect(takeoverRefusal(batchTx([{ to: OTHER, value: 1n, data: '0x' }, { to: SAFE, value: 0n, data }], 3n), SAFE, 'dapp', null)?.rule, name).toBe('batch-self')
       expect(selfCallRefusal({ to: SAFE, value: 0n, data }, SAFE, false)).not.toBeNull()
     }
@@ -156,12 +156,12 @@ describe('the takeover rule: a site, the queue, the Safe’s screen', () => {
     it(`from the ${origin}: anything else to the Safe itself is refused, with what it sets`, () => {
       const text = (data: Hex) => takeoverRefusal(tx({ data }), SAFE, origin, null)?.text
       const tail = SIGNED_SELF_CALLS
-      expect(text(enableModule)).toBe(`It calls the Safe itself (enableModule). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. ${tail}`)
+      expect(text(enableModule)).toBe(`It calls the Safe itself (enableModule). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add a signer. ${tail}`)
       expect(text(call('setGuard', STRANGER))).toMatch(new RegExp(`^It calls the Safe itself \\(setGuard to ${STRANGER}\\)\\.`))
       expect(text(call('setModuleGuard', STRANGER))).toMatch(new RegExp(`^It calls the Safe itself \\(setModuleGuard to ${STRANGER}\\)\\.`))
       expect(text(call('setFallbackHandler', STRANGER))).toMatch(new RegExp(`^It calls the Safe itself \\(setFallbackHandler to ${STRANGER}\\)\\.`))
       expect(text(call('setFallbackHandler', zeroAddress))).toBe(
-        `It calls the Safe itself (setFallbackHandler to none). Without a fallback handler the Safe answers no message checks (EIP-1271), so sites can’t check its signatures. A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. ${tail}`,
+        `It calls the Safe itself (setFallbackHandler to none). Without a fallback handler the Safe answers no message checks (EIP-1271), so sites can’t check its signatures. A call to the Safe itself can enable a module, set a guard or a fallback handler, or add a signer. ${tail}`,
       )
       // with ETH, or another encoding: not the call that puts the setting back
       expect(takeoverRefusal(tx({ data: guardOff, value: 1n }), SAFE, origin, null)?.rule).toBe('self')
@@ -169,7 +169,7 @@ describe('the takeover rule: a site, the queue, the Safe’s screen', () => {
       const batch = takeoverRefusal(batchTx([{ to: SAFE, value: 0n, data: disable }, { to: SAFE, value: 0n, data: call('setFallbackHandler', STRANGER) }], 3n), SAFE, origin, null)
       expect(batch?.rule).toBe('batch-self')
       expect(batch?.text).toBe(
-        `Call 2 of the batch calls the Safe itself (setFallbackHandler to ${STRANGER}). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. ${tail}`,
+        `Call 2 of the batch calls the Safe itself (setFallbackHandler to ${STRANGER}). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add a signer. ${tail}`,
       )
       expect(takeoverRefusal(batchTx([{ to: SAFE, value: 0n, data: enableModule }], 3n), SAFE, origin, null)?.rule).toBe('batch-self')
     })
@@ -416,7 +416,7 @@ describe('the Safe’s screen', () => {
     ] as [Hex, Chain][]) {
       const { env, dev, asked } = await browser(c)
       // it gets as far as this browser's key on the Safe: the test's owner isn't one of its owners
-      await expect(signUndo(env, dev, 11155111, SAFE, tx({ data, gasPrice: 5n, refundReceiver: FEE }), step)).rejects.toThrow(`Your owner ${OWNER} isn’t an owner of this Safe.`)
+      await expect(signUndo(env, dev, 11155111, SAFE, tx({ data, gasPrice: 5n, refundReceiver: FEE }), step)).rejects.toThrow(`Your Winterlock signer ${OWNER} isn’t a signer of this Safe.`)
       expect(asked).toContain('https://relayer.test/')
     }
   })

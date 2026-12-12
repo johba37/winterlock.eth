@@ -50,7 +50,7 @@ const TEXTS = {
   dismiss: 'Dismiss',
 }
 
-const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
+const short = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`
 
 const OLD_TYPED = ['eth_signTypedData', 'eth_signTypedData_v1', 'eth_signTypedData_v3']
 
@@ -82,7 +82,7 @@ export function RefusedBar() {
   if (!list.length) return null
   const owner = app.adminDevice ? getAddress(app.adminDevice.owner) : null
   return (
-    <div class="batchbars">
+    <div class="alerts">
       {list.map((r) => {
         const wallet = !!owner && isSoloSafe(r.safe, owner)
         const who: Who = r.via ? 'dapp' : 'site'
@@ -92,8 +92,7 @@ export function RefusedBar() {
         return (
           <div
             key={r.id}
-            class="batchbar quiet"
-            style={{ display: 'grid', gap: '0.35rem', textAlign: 'left' }}
+            class="note note--danger"
             data-testid="dapp-refused"
             data-origin={r.origin}
             data-safe={r.safe}
@@ -102,22 +101,20 @@ export function RefusedBar() {
             data-code={r.code}
             data-count={r.count}
           >
-            <p>
-              <strong>{TEXTS.title(who)}</strong>
-            </p>
-            <p class="small" data-testid="dapp-refused-asked" title={r.self?.what}>
+            <p class="note__title">{TEXTS.title(who)}</p>
+            <p class="t-small" data-testid="dapp-refused-asked" title={r.self?.what}>
               {TEXTS.asked(r.via ? printable(r.via, 80) : r.origin, !!r.via, safe, what)} {TEXTS.nothing}
               {r.count > 1 && <> {TEXTS.times(r.count, r.at)}</>}
             </p>
             {/* the reason folded, closed at first: each refusal its own; Dismiss beside it */}
-            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-              <details data-testid="dapp-refused-fold" style={{ flex: 1 }}>
-                <summary class="small">{TEXTS.whyFold}</summary>
-                <p class="small" data-testid="dapp-refused-why" data-why={whyKind}>
+            <div class="row">
+              <details data-testid="dapp-refused-fold">
+                <summary class="t-small">{TEXTS.whyFold}</summary>
+                <p class="t-small" data-testid="dapp-refused-why" data-why={whyKind}>
                   {whyText}
                 </p>
               </details>
-              <button type="button" class="secondary small" style={{ flex: 'none' }} data-testid="dapp-refused-dismiss" onClick={() => dismissRefused(r.id)}>
+              <button type="button" class="btn btn--secondary" data-testid="dapp-refused-dismiss" onClick={() => dismissRefused(r.id)}>
                 {TEXTS.dismiss}
               </button>
             </div>

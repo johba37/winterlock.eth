@@ -65,9 +65,9 @@ export const OWNER_DOMAINS: Hex[] = [
  * site's Safe as the member knows it, `it`: "your wallet" or "this Safe" (#94 point 2). */
 const SAFE_TYPES: { [primaryType: string]: (it: string) => string } = {
   SafeTx: (it) =>
-    `It is a Safe transaction in the form of a message (SafeTx). If ${it} is an owner of another Safe, this signature could approve a transaction of that Safe. Winterlock signs transactions only as transactions.`,
-  SafeMessage: (it) => `It is a Safe’s own kind of message (SafeMessage). If ${it} is an owner of another Safe, this signature could count as that Safe’s signature of a message.`,
-  SafeOp: (it) => `It is an operation of Safe’s 4337 module in the form of a message (SafeOp). If ${it} is an owner of another Safe, this signature could approve an operation of that Safe.`,
+    `It is a Safe transaction in the form of a message (SafeTx). If ${it} is a signer of another Safe, this signature could approve a transaction of that Safe. Winterlock signs transactions only as transactions.`,
+  SafeMessage: (it) => `It is a Safe’s own kind of message (SafeMessage). If ${it} is a signer of another Safe, this signature could count as that Safe’s signature of a message.`,
+  SafeOp: (it) => `It is an operation of Safe’s 4337 module in the form of a message (SafeOp). If ${it} is a signer of another Safe, this signature could approve an operation of that Safe.`,
 }
 
 /** The refusal of typed data addressed to one of the member's own accounts (#81), in plain words.
@@ -85,13 +85,13 @@ export const TEXTS = {
 /** The site's own Safe, then the member's other accounts, as the refusal names them. */
 const SITE_SAFE = { wallet: ['your wallet', 'your wallet’s'], safe: ['this Safe', 'this Safe’s'] } as const
 const OTHER_ACCOUNT: Record<'owner' | 'wallet' | 'joined', readonly [string, string]> = {
-  owner: ['your owner', 'your owner’s'],
+  owner: ['your Winterlock signer contract', 'your Winterlock signer contract’s'],
   wallet: ['your Winterlock Wallet', 'your Winterlock Wallet’s'],
   joined: ['one of your Safes', 'that Safe’s'],
 }
 const HASH_SIGNED = 'These 32 bytes are the hash of a transaction this browser signed or holds for one of your Safes. Winterlock doesn’t sign such a hash as a message.'
-const DIGEST_SIGNED = 'These 32 bytes are a hash this browser’s key signed for your owner contract. Winterlock doesn’t sign such a hash as a message.'
-const OWNER_FORM = 'These bytes have the form of your owner contract’s own messages (a change of keys, a key tree or a Safe message). Winterlock signs those only on its own screens.'
+const DIGEST_SIGNED = 'These 32 bytes are a hash this browser’s key signed for your Winterlock signer contract. Winterlock doesn’t sign such a hash as a message.'
+const OWNER_FORM = 'These bytes have the form of your Winterlock signer contract’s own messages (a change of keys, a key tree or a Safe message). Winterlock signs those only on its own screens.'
 
 /** The member's own accounts, each with what it is: the site's Safe, the owner contract, the
  * member's own Safe and the Safes they joined (on any chain: the addresses are the same on every

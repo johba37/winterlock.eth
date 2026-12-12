@@ -25,14 +25,21 @@ export function plainWallet(own: boolean, threshold: number | undefined): boolea
   return own && threshold === 1
 }
 
-/** Whether the "Waiting for signatures" panel shows: always in the full layout; in the short one
- * only while something is pending, or a queue didn't answer. */
-export function showQueue(plain: boolean, pending: number, queueAway: boolean): boolean {
-  return !plain || pending > 0 || queueAway
+/** Whether the home shows the row of what waits ("2 waiting · Review"): while something is pending,
+ * or a queue didn't answer. */
+export function showWaiting(pending: number, queueAway: boolean): boolean {
+  return pending > 0 || queueAway
 }
 
-/** An address in short, as the switcher shows it: 0x53fB…01e8. */
-export const shortAddress = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
+/** Whether this browser's one-time keys for a Safe run low, so the home shows its key tree: a
+ * tenth of the tree's nonces left, or 16, whichever is more. */
+export function keysLow(left: number, capacity: number): boolean {
+  return left <= Math.max(16, Math.floor(capacity / 10))
+}
+
+/** An address in short, as the switcher shows it: 0x53fB19…E701e8. Six characters at each end at
+ * least: address poisoning makes look-alikes with the same four. */
+export const shortAddress = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`
 
 /** A Safe's name in the title, the switcher and the address label: the member's own Safe is their
  * Winterlock Wallet; a team Safe is "Safe" with its short address, so that several of them don't

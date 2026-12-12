@@ -57,13 +57,13 @@ export const SERVICES: OutsideService[] = [
     name: 'Ethereum node (RPC)',
     gets: 'Gets the addresses the app reads and each transaction before you sign it, whenever the app reads the chain.',
     more: [
-      'The app reads your owner and your Safes through it: addresses, balances, nonces, events, the tokens they hold, and what a site you connect asks to read.',
+      'The app reads your Winterlock signer and your Safes through it: addresses, balances, nonces, events, the tokens they hold, and what a site you connect asks to read.',
       'On a chain with ENS, the app looks up through it, and through it only, the names of the addresses a transaction or message shows, so the node learns those addresses before you sign, also when you then don’t.',
       'Before you sign or confirm a transaction, the app has the node run it on the chain’s current state, to list the balance changes it would make, so the node sees that transaction before you sign it, also when you then don’t.',
       // the Networks test (settings.tsx, runsAhead): the chains in use only, others when asked; the
       // public default, where the member chose another endpoint, only when asked too
       'When Settings opens, the endpoints of the chains you use also get one test call that carries nothing of yours, to see whether they can run a transaction ahead of time.',
-      'When you click “Search the chain” under Find your Safes, the app searches past blocks through it for your owner’s address.',
+      'When you click “Search the chain” under Find your Safes, the app searches past blocks through it for your Winterlock signer’s address.',
       `By default it is a public node: ${enabledChains()
         .map((c) => `${host(c.defaultRpc)} on ${c.name}`)
         .join('; ')}.`,
@@ -78,15 +78,15 @@ export const SERVICES: OutsideService[] = [
     name: 'The relayer',
     gets: 'Gets each transaction and admin operation as you sign it, with its signatures; most of its queue can be read by anyone.',
     more: [
-      'It sets your owner up in your Safes, quotes its fee, and sends your Safes’ transactions to the chain.',
-      'For that it gets your Safes’ and your owner’s addresses, your owner’s admin operations, and the transactions you approve with their signatures, and keeps them in its queue, so that co-owners can confirm, no one-time key signs twice, and a browser of yours can read your admin operations before it pairs.',
+      'It sets your Winterlock signer up in your Safes, quotes its fee, and sends your Safes’ transactions to the chain.',
+      'For that it gets your Safes’ and your Winterlock signer’s addresses, your Winterlock signer’s admin operations, and the transactions you approve with their signatures, and keeps them in its queue, so that co-signers can confirm, no one-time key signs twice, and a browser of yours can read your admin operations before it pairs.',
       'The app also asks it for your Safes’ pending transactions when it reads their queues.',
-      'When you click “Ask the relayer” under Find your Safes, it gets your owner’s address and answers with the Safes it knows for it.',
+      'When you click “Ask the relayer” under Find your Safes, it gets your Winterlock signer’s address and answers with the Safes it knows for it.',
     ],
     defaultKeeps: [
       'It keeps these records while the service runs, and its backups keep a copy for 14 days; most of its queue can be read by anyone, and what it sends is public on the chain.',
       'It uses your IP address only to limit how often one address may call it, in memory, and doesn’t store it; the web server in front of it keeps no logs.',
-      'When the relayer or its node fails on a request, the relayer’s log can hold the request’s URL (which can name a Safe, an owner or a transaction), for about eight weeks. When the relayer itself fails, its operator gets an alert through Telegram, which can include the same URL.',
+      'When the relayer or its node fails on a request, the relayer’s log can hold the request’s URL (which can name a Safe, a signer or a transaction), for about eight weeks. When the relayer itself fails, its operator gets an alert through Telegram, which can include the same URL.',
     ],
     switchable: false,
     defaultOn: true,
@@ -96,18 +96,18 @@ export const SERVICES: OutsideService[] = [
   {
     id: SAFE_SERVICE_ID,
     name: 'Safe’s Transaction Service',
-    gets: 'Gets your Safes’ addresses when the app reads their queues, and a copy of each proposal and confirmation you sign in a Safe that needs more than one owner’s signature.',
+    gets: 'Gets your Safes’ addresses when the app reads their queues, and a copy of each proposal and confirmation you sign in a Safe that needs more than one signer’s signature.',
     getsOff: 'Off: this browser sends it nothing until you switch it on again.',
     more: [
       'It is run by Safe, at api.safe.global.',
       'The app asks it for a Safe’s pending transactions when it reads the Safe’s queue.',
-      'For a Safe that needs more than one owner’s signature, it keeps a copy of your proposals and confirmations, with their signatures (the relayer’s queue gets them first), for co-owners who use Safe’s app.',
-      'When you click “Ask Safe’s service” under Find your Safes, it is asked which Safes have your owner as an owner, so it gets your owner’s address even if you sent it no proposal or confirmation.',
+      'For a Safe that needs more than one signer’s signature, it keeps a copy of your proposals and confirmations, with their signatures (the relayer’s queue gets them first), for co-signers who use Safe’s app.',
+      'When you click “Ask Safe’s service” under Find your Safes, it is asked which Safes have your Winterlock signer as a signer, so it gets your Winterlock signer’s address even if you sent it no proposal or confirmation.',
       'What it keeps is public.',
     ],
     switchable: true,
     defaultOn: true,
-    whenOff: 'co-owners who use Safe’s app don’t see your proposals and confirmations, and you don’t see theirs.',
+    whenOff: 'co-signers who use Safe’s app don’t see your proposals and confirmations, and you don’t see theirs.',
     // a key tree without relayerFirst (stale.ts), made before the relayer-first rule of 2026-12-10,
     // which extension 0.2.2 was the first to ship
     whenOffBeforeRule:

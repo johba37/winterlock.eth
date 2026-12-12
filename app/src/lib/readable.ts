@@ -167,5 +167,36 @@ export function addressesOfTx(t: SafeTx, safe: Address): Address[] {
   return [...out] as Address[]
 }
 
+/** A reading and the readings embedded in it. */
+function allReadings(r: Reading): Reading[] {
+  return [r, ...r.lines.flatMap((l) => (l.shown.kind === 'call' ? allReadings(l.shown.reading) : []))]
+}
+
+/** The addresses whose names a screen shows beside them already, lowercase: `ens`, an ENS name
+ * over a transfer's recipient (safe-shared.tsx, SendTo) or beside an address a description shows;
+ * `registry`, the registry's name at the head of a description (its contract) or beside an address
+ * it shows (screens/readable.tsx). The block under the calls doesn't name them again. `readings`:
+ * the descriptions the screen shows. */
+export function namedInline(t: SafeTx | undefined, safe: Address, readings: Reading[]): { ens: Set<string>; registry: Set<string> } {
+  const ens = new Set<string>()
+  const registry = new Set<string>()
+  const walk = (tx: SafeTx, from: Address, executed: boolean) => {
+    const d = decode(tx, from, executed).decoded
+    if (d.kind === 'eth' || d.kind === 'erc20') ens.add(d.to.toLowerCase())
+    if (d.kind === 'batch') batchCalls(tx)!.forEach((c) => walk(safeTx({ ...c, nonce: tx.nonce }), from, false))
+    if (d.kind === 'exec') walk(splitExec(tx.data)!.tx, tx.to, true)
+  }
+  if (t) walk(t, getAddress(safe), false)
+  for (const r of readings.flatMap(allReadings)) {
+    registry.add(r.to.toLowerCase())
+    for (const l of r.lines)
+      if (l.shown.kind === 'address') {
+        ens.add(l.shown.address.toLowerCase())
+        registry.add(l.shown.address.toLowerCase())
+      }
+  }
+  return { ens, registry }
+}
+
 /** The selector of a part, for the screen. */
 export const selectorOf = (data: Hex): Hex | null => (size(data) >= 4 ? (data.slice(0, 10).toLowerCase() as Hex) : null)

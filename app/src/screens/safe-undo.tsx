@@ -13,7 +13,7 @@ import { chainById } from '../lib/chains'
 import { registry, registryName, registryOwner } from '../lib/erc7730'
 import { type UndoAsk, handlerRelease, settingCall } from '../lib/safe-undo'
 import { type UndoPlan, bookNameOf, planUndo, quoteUndo, signUndo } from '../lib/safe-undo-flows'
-import { ErrorLine, HoldButton, Progress, go, useAction } from '../ui'
+import { ErrorLine, HoldButton, Progress, go, summaryClass, useAction } from '../ui'
 import { putsBack } from '../lib/safe'
 import { defaultHandler } from '../lib/safe-settings'
 import { SentResult } from './send'
@@ -43,7 +43,7 @@ const TEXTS = {
 /** Why removing a guard is held to sign. */
 export function GuardLine(props: { module?: boolean }) {
   return (
-    <p class="small" data-testid="guard-line">
+    <p class="t-small" data-testid="guard-line">
       {props.module ? 'A module guard can restrict what the Safe’s modules do' : 'A guard can restrict what the Safe does'}, for example with limits or a delay. Removing it lifts whatever
       it enforced.
     </p>
@@ -94,35 +94,41 @@ export function Names(props: { address: Address; chain?: number }) {
 /** A call to the Safe itself (decode's kind 'self'), in words where it is one of the settings. Its
  * tag is red unless the call only puts a setting back (lib/safe.ts's putsBack), in the shape the
  * takeover rule passes (its shape only, not its reads of the chain): undoing isn't taking over
- * (#75). Safe's other 1.3.0 handler is named as one, but the rule refuses it, so its tag stays red. */
-export function SelfCall(props: { d: { what: string; to: Address; value: bigint; data: Hex } }) {
+ * (#75). Safe's other 1.3.0 handler is named as one, but the rule refuses it, so its tag stays red.
+ * `lead`: Describe's. */
+export function SelfCall(props: { d: { what: string; to: Address; value: bigint; data: Hex }; lead?: boolean }) {
   const d = props.d
+  const cls = summaryClass(props.lead)
   const s = settingCall(d, d.to)
   const back = putsBack(d, d.to)
   const tag = (
-    <span class={back ? 'tag' : 'tag red'} data-testid="self-tag" data-tone={back ? 'plain' : 'red'}>
+    <span class={back ? 'state-mark state-mark--chip' : 'state-mark state-mark--chip state-mark--danger'} data-testid="self-tag" data-tone={back ? 'plain' : 'red'}>
       Safe settings
     </span>
   )
   if (!s)
     return (
-      <p data-testid="tx-summary">
-        {tag} The Safe calls itself: <code>{d.what}</code>
-      </p>
+      <div class={cls} data-testid="tx-summary">
+        <p>
+          {tag} The Safe calls itself: <code>{d.what}</code>
+        </p>
+      </div>
     )
   const zero = (a: Address) => BigInt(a) === 0n
   if (s.fn === 'disableModule')
     return (
-      <p data-testid="tx-summary" data-undo="module">
-        {tag} Removes the module <code>{s.module}</code>
-        <Names address={s.module} />: once it is executed, the module can no longer make the Safe’s transactions.
-      </p>
+      <div class={cls} data-testid="tx-summary" data-undo="module">
+        <p>
+          {tag} Removes the module <code>{s.module}</code>
+          <Names address={s.module} />: once it is executed, the module can no longer make the Safe’s transactions.
+        </p>
+      </div>
     )
   if (s.fn === 'setGuard' || s.fn === 'setModuleGuard') {
     const module = s.fn === 'setModuleGuard'
     if (zero(s.guard))
       return (
-        <div data-testid="tx-summary" data-undo={module ? 'module-guard' : 'guard'}>
+        <div class={cls} data-testid="tx-summary" data-undo={module ? 'module-guard' : 'guard'}>
           <p>
             {tag} Removes the Safe’s {module ? 'module guard' : 'guard'}.
           </p>
@@ -130,30 +136,38 @@ export function SelfCall(props: { d: { what: string; to: Address; value: bigint;
         </div>
       )
     return (
-      <p data-testid="tx-summary">
-        {tag} Sets the Safe’s {module ? 'module guard' : 'guard'} to <code>{s.guard}</code>: the Safe would ask it about each transaction{' '}
-        {module ? 'a module makes' : 'of the owners'}, and it could stop any of them.
-      </p>
+      <div class={cls} data-testid="tx-summary">
+        <p>
+          {tag} Sets the Safe’s {module ? 'module guard' : 'guard'} to <code>{s.guard}</code>: the Safe would ask it about each transaction{' '}
+          {module ? 'a module makes' : 'of the signers'}, and it could stop any of them.
+        </p>
+      </div>
     )
   }
   const release = handlerRelease(s.handler) ?? defaultHandler(s.handler)
   if (release)
     return (
-      <p data-testid="tx-summary" data-undo={back ? 'handler' : undefined}>
-        {tag} Sets the Safe’s fallback handler to Safe’s CompatibilityFallbackHandler {release}, <code>{s.handler}</code>.
-      </p>
+      <div class={cls} data-testid="tx-summary" data-undo={back ? 'handler' : undefined}>
+        <p>
+          {tag} Sets the Safe’s fallback handler to Safe’s CompatibilityFallbackHandler {release}, <code>{s.handler}</code>.
+        </p>
+      </div>
     )
   if (zero(s.handler))
     return (
-      <p data-testid="tx-summary">
-        {tag} Removes the Safe’s fallback handler: the Safe would then answer no message checks (EIP-1271), so sites couldn’t check its signatures.
-      </p>
+      <div class={cls} data-testid="tx-summary">
+        <p>
+          {tag} Removes the Safe’s fallback handler: the Safe would then answer no message checks (EIP-1271), so sites couldn’t check its signatures.
+        </p>
+      </div>
     )
   return (
-    <p data-testid="tx-summary">
-      {tag} Sets the Safe’s fallback handler to <code>{s.handler}</code>, not Safe’s CompatibilityFallbackHandler: it would answer the calls the Safe doesn’t answer itself,
-      message checks (EIP-1271) among them, so it would decide what counts as signed by the Safe.
-    </p>
+    <div class={cls} data-testid="tx-summary">
+      <p>
+        {tag} Sets the Safe’s fallback handler to <code>{s.handler}</code>, not Safe’s CompatibilityFallbackHandler: it would answer the calls the Safe doesn’t answer itself,
+        message checks (EIP-1271) among them, so it would decide what counts as signed by the Safe.
+      </p>
+    </div>
   )
 }
 
@@ -170,7 +184,7 @@ export function UndoButton(props: { ask: UndoAsk; onAsk: (a: UndoAsk) => void })
     <div style={{ marginTop: '0.35rem' }}>
       <button
         type="button"
-        class="secondary small"
+        class="btn btn--secondary"
         data-testid={`undo-${props.ask.kind}`}
         data-address={props.ask.kind === 'module' ? props.ask.module : undefined}
         onClick={() => props.onAsk(props.ask)}
@@ -195,7 +209,7 @@ function UndoWhat(props: { plan: UndoPlan; chain: number }) {
     return (
       <>
         <p data-testid="undo-what">
-          {u.kind === 'guard' ? 'Removes the Safe’s guard: the Safe then no longer asks it about the owners’ transactions.' : 'Removes the Safe’s module guard: the Safe then no longer asks it about the transactions its modules make.'}
+          {u.kind === 'guard' ? 'Removes the Safe’s guard: the Safe then no longer asks it about the signers’ transactions.' : 'Removes the Safe’s module guard: the Safe then no longer asks it about the transactions its modules make.'}
         </p>
         <GuardLine module={u.kind === 'module-guard'} />
       </>
@@ -245,7 +259,7 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
     if (r?.sent) setSent(r.sent)
     if (r?.proposed)
       setDone({
-        text: `Proposed at nonce ${r.proposed.nonce} and signed with your ${r.proposed.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.proposed.note ?? 'The other owners confirm it in this app or in Safe’s app.'}`,
+        text: `Proposed at nonce ${r.proposed.nonce} and signed with your ${r.proposed.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.proposed.note ?? 'The other signers confirm it in this app or in Safe’s app.'}`,
         hash: r.proposed.hash,
       })
   }
@@ -279,12 +293,12 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
       {quoted && <TxDetails nonce={quoted.tx.nonce} summary={TEXTS.nonceFold} />}
       {quoted &&
         (solo ? (
-          <p class="muted small">This browser signs with a one-time key and hands it to the relayer, which sends it at once: the Safe needs no other signature.</p>
+          <p class="t-muted t-small">This browser signs with a one-time key and hands it to the relayer, which sends it at once: the Safe needs no other signature.</p>
         ) : (
-          <p class="muted small">This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing changes until enough owners confirm it and it is handed to the relayer.</p>
+          <p class="t-muted t-small">This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing changes until enough signers confirm it and it is handed to the relayer.</p>
         ))}
       {quoted && held && !sent && !done && (
-        <p class="small" data-testid="undo-hold-why">
+        <p class="t-small" data-testid="undo-hold-why">
           {TEXTS.holdWhy(plan?.undo.kind === 'module-guard')}
         </p>
       )}
@@ -297,10 +311,10 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
             {done.text}
           </p>
           <div class="actions row">
-            <button type="button" onClick={() => go(`/safe/${props.chain}/${props.safe}/tx/${done.hash}`)}>
+            <button class="btn btn--primary" type="button" onClick={() => go(`/safe/${props.chain}/${props.safe}/tx/${done.hash}`)}>
               See it
             </button>
-            <button type="button" class="secondary" data-testid="undo-back" onClick={props.onClose}>
+            <button type="button" class="btn btn--secondary" data-testid="undo-back" onClick={props.onClose}>
               Back to the Safe
             </button>
           </div>
@@ -310,7 +324,7 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
       ) : (
         <div class="actions row">
           {plan && !plan.fails && !quoted && (
-            <button type="button" data-testid="quote-again" onClick={() => quote(plan)}>
+            <button class="btn btn--primary" type="button" data-testid="quote-again" onClick={() => quote(plan)}>
               Ask for the quote again
             </button>
           )}
@@ -318,11 +332,11 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
             (held ? (
               <HoldButton label={solo ? 'Hold to sign and send' : 'Hold to sign and propose'} onDone={sign} testid="undo-hold" tone="danger" />
             ) : (
-              <button type="button" data-testid="undo-sign" onClick={sign}>
+              <button class="btn btn--primary" type="button" data-testid="undo-sign" onClick={sign}>
                 {solo ? 'Sign and send' : 'Sign and propose'}
               </button>
             ))}
-          <button type="button" class="secondary" data-testid="undo-cancel" onClick={props.onClose}>
+          <button type="button" class="btn btn--secondary" data-testid="undo-cancel" onClick={props.onClose}>
             Keep it
           </button>
         </div>

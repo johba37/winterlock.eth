@@ -149,9 +149,11 @@ test.describe('readable calls', () => {
     await calls.nth(0).getByTestId('raw-call').locator('summary').click()
     await expect(calls.nth(0).getByTestId('raw-call')).toContainText('function 0xd0e30db0.')
     await expect(calls.nth(0).getByTestId('raw-call-data')).toHaveCount(0)
-    // the recipient's ENS name, over the member's RPC; and the registry's name for WETH
-    await expect(block.locator(`[data-testid="readable-name"][data-address="${BOB}"]`)).toContainText('alice.eth')
-    await expect(block.locator(`[data-testid="readable-name"][data-address="${WETH}"]`)).toContainText('WETH')
+    // the recipient's ENS name, over the member's RPC, over the recipient; the registry's name for
+    // WETH at the head of its description; the block doesn't name them again
+    await expect(calls.nth(3).locator(`[data-testid="tx-to"][data-address="${BOB}"]`)).toContainText('alice.eth')
+    await expect(parts.nth(0).getByTestId('readable-registry-name')).toContainText('WETH')
+    await expect(block.getByTestId('readable-name')).toHaveCount(0)
     expect(ensAsked.length).toBeGreaterThan(0)
     expect(fourByte).toEqual([])
     if (process.env.E2E_DIR) await shot(p, `${process.env.E2E_DIR}/shots`, 'readable-tx')

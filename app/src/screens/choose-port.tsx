@@ -26,10 +26,10 @@ export function ChoosePort() {
     <main class="screen" data-testid="choose-port">
       <h1>Connect your board</h1>
       <p>The browser asks which serial port is your board’s. Choose it, then Connect: the side panel opens it, and this window closes.</p>
-      <button type="button" data-testid="choose-port-button" onClick={choose}>
+      <button class="btn btn--primary" type="button" data-testid="choose-port-button" onClick={choose}>
         Choose the board’s port
       </button>
-      {chosen && <p class="muted small">{chosen}: the side panel connects to it.</p>}
+      {chosen && <p class="t-muted t-small">{chosen}: the side panel connects to it.</p>}
       {err && (
         <p class="error" role="alert" data-testid="error">
           {err}

@@ -1,4 +1,4 @@
-// "Balance changes, estimated on the chain as it is now" (screens/balance-changes.tsx, lib/balance-changes.ts)
+// "Balance changes", estimated on the chain as it is now (screens/balance-changes.tsx, lib/balance-changes.ts)
 // on each screen that shows a SafeTx, on a local fork of Sepolia with the relayer's build running
 // against it and Safe's service played by fake-service.ts:
 //   - a new transfer of a 1-of-1 Safe: ETH out, with the red warning at 60% of its ETH, the
@@ -30,7 +30,7 @@ import { TEST_TOKEN_CODE } from './test-token'
 
 const FORK = process.env.E2E_FORK_URL
 // the panel's title, as the guardrails word it (screens/balance-changes.tsx)
-const TITLE = 'Balance changes, estimated on the chain as it is now'
+const TITLE = 'Balance changes'
 const SEPOLIA = 11155111
 // anvil's first default account, unlocked on the fork
 const FUNDER = getAddress('0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266')
@@ -175,17 +175,14 @@ test.describe('Estimated balance changes before signing', () => {
       const atMost = tid(p, 'relayer-cost').locator('strong[data-value]')
       await expect(atMost).toHaveAttribute('data-value', String(fee))
       await expect(atMost).toHaveText(await feeLine.locator('[data-value]').innerText())
-      // how it was estimated: folded
+      // how it was estimated, and what is listed and what isn't: the title's tip (#96)
       const how = panel.getByTestId('balance-changes-how')
       await expect(how.getByTestId('balance-changes-listed')).toBeHidden()
-      // opened: what is listed and what isn't; the rest in a fold of its own (#96)
-      await how.locator('summary').first().click()
+      await how.getByRole('button', { name: 'Balance changes' }).focus()
+      await expect(how.getByTestId('balance-changes-listed')).toBeVisible()
       await expect(how.getByTestId('balance-changes-listed')).toHaveText(/^Listed: ETH and token transfers.*Not listed: owner changes.*\(wrapping and unwrapping WETH are listed\)\.$/)
-      await expect(how.getByTestId('balance-changes-run').locator('p')).toBeHidden()
       await snap(p, 'send-eth-how')
-      await how.getByTestId('balance-changes-run').locator('summary').click()
-      await expect(how.getByTestId('balance-changes-run').locator('p')).toContainText('How: the Safe’s own execTransaction, run with eth_simulateV1')
-      await how.locator('summary').first().click()
+      await how.getByRole('button', { name: 'Balance changes' }).blur()
       // exact words: the panel never says a transaction is safe
       await expect(panel).not.toContainText(/\bsafe to\b|is safe/i)
       await snap(p, 'send-eth')
@@ -295,12 +292,11 @@ test.describe('Estimated balance changes before signing', () => {
       await p.goto(`${baseURL}/#/`)
       await p.goto(txUrl)
       panel = await ran(p, 'checked')
-      // the endpoint can't run it: plain words, a way to Settings, the methods only in the fold (#76)
+      // the endpoint can't run it: plain words and a way to Settings (#76)
       const notRun = panel.getByTestId('balance-changes-not-run')
       await expect(notRun).toHaveAttribute('data-endpoint', 'no-methods')
       await expect(notRun).toHaveAttribute('data-checked', 'passes')
       await expect(notRun.getByTestId('balance-changes-settings')).toHaveAttribute('href', '#/settings/networks')
-      await expect(panel.getByTestId('balance-changes-answered')).toHaveCount(1)
       await expect(panel.getByTestId('balance-changes-fails')).toHaveCount(0)
       await expect(panel.getByTestId('balance-change')).toHaveCount(0)
       await snap(p, 'tx-checked')
@@ -377,7 +373,7 @@ test.describe('Estimated balance changes before signing', () => {
       await snap(p, 'tx-wrap-pay')
     })
 
-    await test.step('a site asks to connect: what connecting to each one means (#78)', async () => {
+    await test.step('a site asks to connect: the wallet and each Safe to choose from', async () => {
       await p.setViewportSize({ width: 360, height: 900 })
       await p.goto(`${baseURL}/#/`)
       await p.evaluate(async () => {
@@ -386,10 +382,7 @@ test.describe('Estimated balance changes before signing', () => {
       })
       await expect(tid(p, 'dapp-connect')).toBeVisible()
       // the wallet, the 1-of-1 Safe and the two 2-of-2 Safes
-      await expect(tid(p, 'dapp-means')).toHaveCount(4, { timeout: 30_000 })
-      await expect(p.locator('[data-testid="dapp-means"][data-means="wallet"]')).toHaveCount(1)
-      await expect(p.locator('[data-testid="dapp-means"][data-means="alone"]')).toHaveCount(1)
-      await expect(p.locator('[data-testid="dapp-means"][data-means="shared"]')).toHaveCount(2)
+      await expect(tid(p, 'dapp-safe')).toHaveCount(4, { timeout: 30_000 })
       // the switcher's Safe stays the one picked
       await expect(p.locator('[data-testid="dapp-safe"][data-picked="yes"]')).toHaveCount(1)
       await snap(p, 'connect')

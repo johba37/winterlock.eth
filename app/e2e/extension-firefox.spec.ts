@@ -112,21 +112,21 @@ test.describe('the extension in Firefox', () => {
       // were made here)
       await ff.go('#/')
       const owner = await ff.run<string>(
-        `await wl.click('go-setup')
+        `await wl.click('go-setup'); await wl.click('admin-browser')
          await wl.fill('password-new', args[0]); await wl.fill('password-again', args[0]); await wl.click('password-set')
-         await wl.click('admin-browser'); await wl.click('browser-new')
+         await wl.click('browser-new')
          const words = (await wl.attr('admin-words', 'data-value')).split(' ')
          if (words.length !== 12) throw new Error('not 12 words')
          await wl.click('admin-words-written')
          for (let i = 0; i < 3; i++) {
            const at = Number(await wl.attr('check-word-' + i, 'data-position'))
-           await wl.fill('check-word-' + i, words[at - 1])
+           document.querySelector('[data-testid="check-word-' + i + '"] [data-testid="check-choice"][value="' + words[at - 1] + '"]').click()
          }
          await wl.click('check-submit')
-         const owner = await wl.attr('owner-address', 'data-value', 60000)
+         const signer = await wl.attr('signer-address', 'data-value', 60000)
          await wl.click('key-next')
          await wl.el('admin-in-browser', 120000)
-         return owner`,
+         return signer`,
         PASSWORD,
       )
       expect(getAddress(owner)).toBe(owner)

@@ -80,7 +80,7 @@ describe('the envelope after approveHash', () => {
     expect(envelopes(concat([NESTED_MAGIC, encodeAbiParameters(ENVELOPES, [[{ ...envelope(TRANSFER), operation: 2 }]])]))).toBeNull()
   })
 
-  it('the approved-hash signature is r = the owner, s = 0, v = 1', () => {
+  it('the approved-hash signature is r = the signer, s = 0, v = 1', () => {
     expect(approvedHashSignature(SAFE)).toBe(`0x${'00'.repeat(12)}${SAFE.slice(2).toLowerCase()}${'00'.repeat(32)}01`)
   })
 })

@@ -98,7 +98,7 @@ function quietCore(projectId: string, prefix?: string) {
   return core
 }
 
-const METADATA = { name: 'Winterlock', description: 'A wallet for Safes under a Winterlock owner', url: 'https://winterlock.eth.limo', icons: [] as string[] }
+const METADATA = { name: 'Winterlock', description: 'A wallet for Safes under a Winterlock signer', url: 'https://winterlock.eth.limo', icons: [] as string[] }
 
 // --- one page at a time ---
 

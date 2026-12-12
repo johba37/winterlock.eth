@@ -212,19 +212,19 @@ export function CodeReader(props: { what: string; onText: (text: string) => bool
   return (
     <div class="reader" data-testid={props.testid ?? 'reader'}>
       <div class="actions row">
-        <button type="button" data-testid="reader-camera" onClick={camera}>
+        <button class="btn btn--primary" type="button" data-testid="reader-camera" onClick={camera}>
           Use the camera
         </button>
-        <button type="button" class="secondary" data-testid="reader-file" onClick={() => files.current?.click()}>
+        <button type="button" class="btn btn--secondary" data-testid="reader-file" onClick={() => files.current?.click()}>
           Open a photo or video
         </button>
         {mode !== 'none' && (
-          <button type="button" class="secondary" onClick={stop}>
+          <button type="button" class="btn btn--secondary" onClick={stop}>
             Stop
           </button>
         )}
       </div>
-      <input
+      <input class="input"
         ref={files}
         type="file"
         accept="video/*,image/*"
@@ -237,7 +237,7 @@ export function CodeReader(props: { what: string; onText: (text: string) => bool
       />
       {needWindow && (
         <div class="actions">
-          <button type="button" data-testid="reader-allow-camera" onClick={() => allowCameraInWindow().then(camera, (e) => setNote((e as Error).message))}>
+          <button class="btn btn--primary" type="button" data-testid="reader-allow-camera" onClick={() => allowCameraInWindow().then(camera, (e) => setNote((e as Error).message))}>
             Allow the camera
           </button>
         </div>
@@ -248,17 +248,17 @@ export function CodeReader(props: { what: string; onText: (text: string) => bool
           {props.progress}
         </p>
       )}
-      {note && <p class="muted small">{note}</p>}
+      {note && <p class="t-muted t-small">{note}</p>}
       {refused && (
         <p class="error" role="alert" data-testid="reader-refused">
           {refused}
         </p>
       )}
       <details open={props.paste?.open}>
-        <summary class="small">{props.paste?.label ?? 'Paste the text instead'}</summary>
-        <textarea data-testid="reader-paste" rows={4} value={pasted} onInput={(e) => setPasted((e.target as HTMLTextAreaElement).value)} placeholder={props.paste?.placeholder ?? 'UR:WINTERLOCK-…'} />
+        <summary class="t-small">{props.paste?.label ?? 'Paste the text instead'}</summary>
+        <textarea class="input" data-testid="reader-paste" rows={4} value={pasted} onInput={(e) => setPasted((e.target as HTMLTextAreaElement).value)} placeholder={props.paste?.placeholder ?? 'UR:WINTERLOCK-…'} />
         <div class="actions row">
-          <button type="button" class="secondary" data-testid="reader-paste-read" onClick={paste}>
+          <button type="button" class="btn btn--secondary" data-testid="reader-paste-read" onClick={paste}>
             Read the text
           </button>
         </div>

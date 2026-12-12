@@ -142,7 +142,7 @@ describe('requests', () => {
     const add = encodeFunctionData({ abi: [{ type: 'function', name: 'addOwnerWithThreshold', inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [] }], args: [A, 1n] })
     expect(controlsSafe({ to: SAFE, data: add }, SAFE)).toBe(true)
     expect(controlsSafe({ to: A, data: add }, SAFE)).toBe(false)
-    fails(() => plan('eth_sendTransaction', [{ to: SAFE, data: add }], undefined, ctx), CODE.rejected, /owners, threshold/)
+    fails(() => plan('eth_sendTransaction', [{ to: SAFE, data: add }], undefined, ctx), CODE.rejected, /signers, threshold/)
     fails(() => plan('wallet_sendCalls', [{ calls: [{ to: A, value: '0x1' }, { to: SAFE, data: add }] }], undefined, ctx), CODE.rejected)
   })
 

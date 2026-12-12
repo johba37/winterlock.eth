@@ -115,7 +115,7 @@ test('a dapp connects through WalletConnect, sends a transaction and has message
     const { owner } = await newWords(t, base)
     await pairHere(t, 1)
     const wallet = soloSafe(owner)
-    log(`owner ${owner}, Winterlock Wallet ${wallet}`)
+    log(`signer ${owner}, Winterlock Wallet ${wallet}`)
     const wcHosts = () => [...hosts].filter((h) => /(^|\.)(walletconnect\.(org|com)|reown\.com)$/.test(h))
     expect(wcHosts(), 'no WalletConnect before a dapp’s link').toEqual([])
 
@@ -135,6 +135,7 @@ test('a dapp connects through WalletConnect, sends a transaction and has message
     // its link, pasted on the home; the member connects it to the Winterlock Wallet
     const t0 = Date.now()
     await t.goto(`${base}#/`)
+    await tid(t, 'home-sites').locator('summary').click()
     await expect(tid(t, 'wc-none')).toBeVisible()
     await tid(t, 'wc-add').click()
     const reader = tid(t, 'wc-reader')
@@ -247,6 +248,7 @@ test('a dapp connects through WalletConnect, sends a transaction and has message
     // the member disconnects on the home: the dapp hears it
     await t.goto(`${base}#/`)
     await expect(tid(t, 'wc-session')).toHaveCount(1)
+    await tid(t, 'home-sites').locator('summary').click()
     await tid(t, 'wc').scrollIntoViewIfNeeded()
     await shot('6-home-session')
     await tid(t, 'wc-disconnect').click()

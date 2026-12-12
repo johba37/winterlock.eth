@@ -13,7 +13,7 @@ import { isSoloSafe } from '../lib/solo'
 import type { Hex } from '../lib/db'
 import { parseAddress, refusePaymentToOwner, tokenInfo } from '../lib/flows'
 import { ERC20_ABI, parseUnits, safeTx } from '../lib/safe'
-import { Amount, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
+import { AddrBlocks, Amount, ErrorLine, Explorer, Panel, Progress, Screen, ScreenFoot, Term, go, summaryClass, useAction } from '../ui'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { type Held, knownHoldings, noteTokens } from '../lib/held-tokens'
@@ -40,18 +40,14 @@ const HELD = 'held:'
 const TEXTS = {
   /** data-testid="send-holds", before the amounts (ETH, USDC, then data-testid="held-token") */
   holds: (wallet: boolean) => (wallet ? 'Your wallet holds ' : 'The Safe holds '),
-  /** data-testid="review-summary": "Send 0.03 ETH from your wallet to 0x…" */
-  from: (wallet: boolean) => (wallet ? 'your wallet' : 'the Safe'),
   /** data-testid="relayer-cost" with data-debt="setup" and "create": the part of the fee that pays
    * back a setup, in words; its amount is under Details (data-testid="tx-setup-gas") */
-  setupIncluded: (wallet: boolean) => `including the first set-up of your owner on ${wallet ? 'your wallet' : 'this Safe'}`,
-  createIncluded: 'including the creation of your wallet and the first set-up of your owner on it',
+  setupIncluded: (wallet: boolean) => `including the first set-up of your Winterlock signer on ${wallet ? 'your wallet' : 'this Safe'}`,
+  createIncluded: 'including the creation of your wallet and the first set-up of your Winterlock signer on it',
   /** data-testid="tx-setup-gas", under Details: the label before the setup's gas */
-  setupGas: (create: boolean) => (create ? 'Creating your wallet and setting up your owner' : 'First set-up of your owner'),
+  setupGas: (create: boolean) => (create ? 'Creating your wallet and setting up your Winterlock signer' : 'First set-up of your Winterlock signer'),
   /** data-testid="create-first" */
-  notYet: (chain: string) => `Your wallet isn’t on ${chain} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transfer`,
-  /** before signing, on a 1-of-1 Safe */
-  solo: (wallet: boolean) => `This browser signs the transfer with a one-time key and hands it to the relayer, which sends it at once: ${wallet ? 'your wallet' : 'this Safe'} needs no other signature.`,
+  notYet: (chain: string) => `Your wallet isn’t on ${chain} yet. First the relayer creates it and sets up your Winterlock signer on it, at its own cost. Then it quotes this transfer`,
   /** the title while the transfer goes at an open nonce, in place of what is pending there */
   replaceTitle: (nonce: number) => `Replace at nonce ${nonce}`,
   /** data-testid="send-prefilled": the form filled in from the transaction it replaces */
@@ -304,7 +300,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
     const r = await act.run((step) => (q.left !== undefined ? proposeAt(app.env, admin, props.chain, props.safe, q as QuotedAt, step) : adminProposeTx(app.env, admin, props.chain, props.safe, q.tx, step)))
     if (r && review!.token) noteTokens(app.env.db, props.chain, props.safe, [review!.token]).catch(() => {})
     if (r) recordRecipient(app.env.db, props.chain, props.safe, review!.to).catch(() => {})
-    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.note ?? 'The other owners confirm it in Safe’s app or this app.'}${r.refund ? ` ${r.refund}` : ''}`, hash: r.hash })
+    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.note ?? 'The other signers confirm it in Safe’s app or this app.'}${r.refund ? ` ${r.refund}` : ''}`, hash: r.hash })
   }
 
   // signed and handed in, or proposed: what happened leads the screen
@@ -314,14 +310,14 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
       {!review ? (
         <form class="panel" onSubmit={next}>
           {balance !== null && (
-            <p class="small" data-testid="send-holds">
+            <p class="t-small" data-testid="send-holds">
               {TEXTS.holds(wallet)}
               <Holdings eth={balance} usdc={usdcBalance} held={held} />.
             </p>
           )}
           <label>
             What
-            <select
+            <select class="input"
               data-testid="asset"
               value={heldPick ? `${HELD}${heldPick.token}` : asset}
               onChange={(e) => {
@@ -350,9 +346,9 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
           {asset === 'token' && (
             <label>
               Token contract
-              <input data-testid="token-input" autocomplete="off" spellcheck={false} value={token} onInput={(e) => setToken((e.target as HTMLInputElement).value)} placeholder="0x…" />
+              <input class="input" data-testid="token-input" autocomplete="off" spellcheck={false} value={token} onInput={(e) => setToken((e.target as HTMLInputElement).value)} placeholder="0x…" />
               {info && (
-                <span class="muted small">
+                <span class="t-muted t-small">
                   {info.symbol}, {info.decimals} decimals
                 </span>
               )}
@@ -360,23 +356,23 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
           )}
           <label>
             To
-            <input data-testid="to-input" list="address-book" autocomplete="off" spellcheck={false} value={to} onInput={(e) => setTo((e.target as HTMLInputElement).value)} placeholder="0x…" />
+            <input class="input" data-testid="to-input" list="address-book" autocomplete="off" spellcheck={false} value={to} onInput={(e) => setTo((e.target as HTMLInputElement).value)} placeholder="0x…" />
           </label>
           {toAddress && <RecipientAddress address={toAddress} testid="to-address" />}
           <AddressBookOptions id="address-book" />
           <label>
             Amount{asset === 'eth' ? ' in ETH' : info ? ` in ${info.symbol}` : ''}
-            <input data-testid="amount-input" inputMode="decimal" autocomplete="off" value={amount} onInput={(e) => setAmount((e.target as HTMLInputElement).value)} placeholder="0.01" />
+            <input class="input amount-input" data-testid="amount-input" inputMode="decimal" autocomplete="off" value={amount} onInput={(e) => setAmount((e.target as HTMLInputElement).value)} placeholder="0.01" />
           </label>
           <NonceChoice chain={props.chain} safe={props.safe} value={chosen} onChange={setChosen} />
           {prefilled && (
-            <p class="small muted" data-testid="send-prefilled">
+            <p class="t-small t-muted" data-testid="send-prefilled">
               {TEXTS.prefilled}
             </p>
           )}
           <ErrorLine error={act.error} />
           {instead && <TokenInstead token={instead} onSwitch={() => sendInstead(instead)} />}
-          <button type="submit" data-testid="review">
+          <button class="btn btn--primary" type="submit" data-testid="review">
             Review
           </button>
         </form>
@@ -390,31 +386,34 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
               <p class="okline" data-testid="done" data-hash={done.hash}>
                 {done.text}
               </p>
-              <button type="button" onClick={() => go(`/safe/${props.chain}/${props.safe}/tx/${done.hash}`)}>
+              <button class="btn btn--primary" type="button" onClick={() => go(`/safe/${props.chain}/${props.safe}/tx/${done.hash}`)}>
                 See it
               </button>
-              <button type="button" class="secondary" onClick={() => go(`/safe/${props.chain}/${props.safe}`)}>
+              <button type="button" class="btn btn--secondary" onClick={() => go(`/safe/${props.chain}/${props.safe}`)}>
                 {wallet ? 'Back to your wallet' : 'Back to the Safe'}
               </button>
             </>
           ) : null}
           {result && (
-            <p class="small muted" data-testid="signed-label">
+            <p class="t-small t-muted" data-testid="signed-label">
               What you signed:
             </p>
           )}
-          <p data-testid="review-summary">
-            Send{' '}
-            <strong>{review.token && info ? <Amount value={review.amount} decimals={info.decimals} unit={info.symbol} round="exact" /> : <Amount value={review.amount} decimals={18} unit="ETH" round="exact" />}</strong> from{' '}
-            {TEXTS.from(wallet)} to <code>{review.to}</code>
-          </p>
+          <div class={summaryClass(true)} data-testid="review-summary">
+            <p>
+              Send{' '}
+              <strong class="tx-summary__amount">{review.token && info ? <Amount value={review.amount} decimals={info.decimals} unit={info.symbol} round="exact" /> : <Amount value={review.amount} decimals={18} unit="ETH" round="exact" />}</strong> to
+            </p>
+            <AddrBlocks value={review.to} />
+          </div>
           {/* a listing's warning first, then the recipient checks */}
           {!result && <ListWarning hits={listed} onAllowed={(h) => setListed((l) => l.filter((x) => x !== h))} />}
           {!result && <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} ethTaken={!fails} wallet={wallet} listed={listed.length > 0} pending={pendingTo} />}
           {quoted && (
             <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)} data-debt={!quoted.debt ? 'none' : wallet && created ? 'create' : 'setup'}>
-              {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong {...quoted.mostAttrs}>{quoted.most}</strong> for sending it
-              {quoted.debt ? `, ${wallet && created ? TEXTS.createIncluded : TEXTS.setupIncluded(wallet)}` : ''}.
+              <Term tip={`${wallet ? 'It' : 'The Safe'} pays the relayer at most ${quoted.most} for sending it${quoted.debt ? `, ${wallet && created ? TEXTS.createIncluded : TEXTS.setupIncluded(wallet)}` : ''}.`}>Fee</Term>: at most{' '}
+              <strong {...quoted.mostAttrs}>{quoted.most}</strong>
+              {quoted.debt ? (wallet && created ? ', with your wallet’s creation' : ', with the first set-up') : ''}
             </p>
           )}
           {/* the nonce and the setup's gas under Details, as on the other quotes (#79, #93) */}
@@ -431,64 +430,55 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
           {!result && quoted && <BalanceChanges chain={props.chain} safe={props.safe} tx={quoted.tx} relayer wallet={wallet} onState={setEstimated} />}
           {!result && av?.toCreate && !quoted && (
             <p data-testid="create-first">
-              {TEXTS.notYet(chainById(props.chain).name)}
-              {offer?.freeSetups ? '' : ', which pays that back'}, and you sign.
+              <Term tip={`${TEXTS.notYet(chainById(props.chain).name)}${offer?.freeSetups ? '' : ', which pays that back'}, and you sign.`}>Your wallet isn’t on {chainById(props.chain).name} yet</Term>: the relayer creates it first.
             </p>
           )}
           {!result && fails && (
             <p class="error" data-testid="call-fails" data-reason={failsWhy ?? ''}>
-              Sent now, {wallet ? 'your wallet’s' : 'the Safe’s'} call would fail ({failsWhy ? CHAIN_TEXTS[failsWhy] : ''}). Signed as it is, the transaction can’t execute until that changes, and it uses one of the nonce’s two one-time keys.
+              Sent now, {wallet ? 'your wallet’s' : 'the Safe’s'} call would fail ({failsWhy ? CHAIN_TEXTS[failsWhy] : ''}).{' '}
+              <Term tip="Signed as it is, the transaction can’t execute until that changes, and it uses one of the nonce’s two one-time keys.">Signed anyway?</Term>
             </p>
           )}
           {/* what decides, next to the button: the transactions it competes with, and the keys left */}
           {!result && !!quoted?.pending && (
-            <p class="small" data-testid="review-competes" data-pending={quoted.pending}>
-              {TEXTS.competes(quoted.pending, Number(quoted.tx.nonce))}
+            <p class="t-small" data-testid="review-competes" data-pending={quoted.pending}>
+              <Term tip={TEXTS.competes(quoted.pending, Number(quoted.tx.nonce))}>Competes at nonce {Number(quoted.tx.nonce)}</Term>
             </p>
           )}
           {!result && quoted?.left !== undefined && <KeysNotice nonce={Number(quoted.tx.nonce)} left={quoted.left} />}
           <ErrorLine error={act.error} />
           {result ? null : act.busy ? (
-            <Progress step={act.step} started={act.started} />
+            <ScreenFoot testid="send-foot">
+              <Progress step={act.step} started={act.started} />
+            </ScreenFoot>
           ) : av?.toCreate && !quoted ? (
-            <div class="actions row">
-              <button type="button" data-testid="create-safe" onClick={createThenQuote}>
+            <ScreenFoot testid="send-foot">
+              <button class="btn btn--primary" type="button" data-testid="create-safe" onClick={createThenQuote}>
                 Create it, then quote
               </button>
-              <button type="button" class="secondary" onClick={() => setReview(null)}>
+              <button type="button" class="btn btn--secondary" onClick={() => setReview(null)}>
                 Change
               </button>
-            </div>
+            </ScreenFoot>
           ) : (
-            <div class="actions row">
+            <ScreenFoot testid="send-foot">
               <LastKeyGate chain={props.chain} safe={props.safe} nonce={quoted ? Number(quoted.tx.nonce) : null} hash={quoted?.quote.safeTxHash} noted={quoted?.left !== undefined} label={`${solo ? 'Hold to sign and send' : 'Hold to sign and propose'}${needsHold(checks, listed.length > 0) ? ' anyway' : ''}`} onDone={solo ? signAndSend : sign}>
               <HoldGate need={needsHold(checks, listed.length > 0)} label={solo ? 'Hold to sign and send anyway' : 'Hold to sign and propose anyway'} onDone={solo ? signAndSend : sign} testid="hold-send">
                 {solo ? (
-                  <button type="button" data-testid="sign-send" data-estimate={withoutEstimate(estimated) ? 'none' : undefined} onClick={signAndSend}>
+                  <button class="btn btn--primary" type="button" data-testid="sign-send" data-estimate={withoutEstimate(estimated) ? 'none' : undefined} onClick={signAndSend}>
                     {signLabel('Sign and send', estimated)}
                   </button>
                 ) : (
-                  <button type="button" data-testid="sign-propose" data-estimate={withoutEstimate(estimated) ? 'none' : undefined} onClick={sign}>
+                  <button class="btn btn--primary" type="button" data-testid="sign-propose" data-estimate={withoutEstimate(estimated) ? 'none' : undefined} onClick={sign}>
                     {signLabel('Sign and propose', estimated)}
                   </button>
                 )}
               </HoldGate>
               </LastKeyGate>
-              <button type="button" class="secondary" onClick={() => setReview(null)}>
+              <button type="button" class="btn btn--secondary" onClick={() => setReview(null)}>
                 Change
               </button>
-            </div>
-          )}
-          {/* how it goes on from here, below the button: not needed to decide (#93) */}
-          {result ? null : solo ? (
-            <p class="muted small" data-testid="review-how">
-              {TEXTS.solo(wallet)}
-            </p>
-          ) : (
-            <p class="muted small" data-testid="review-how">
-              This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing moves until enough owners confirm and it is handed to the
-              relayer.
-            </p>
+            </ScreenFoot>
           )}
         </Panel>
       )}
@@ -508,10 +498,10 @@ export function SentResult(props: { sent: Sent; explorer: string; busy: boolean;
           {problem} It is signed with your one-time key for nonce {nonce}, and this browser keeps it: hand it in again, it isn’t signed again.
         </p>
         <div class="actions row">
-          <button type="button" data-testid="hand-in-again" disabled={props.busy} onClick={props.onAgain}>
+          <button class="btn btn--primary" type="button" data-testid="hand-in-again" disabled={props.busy} onClick={props.onAgain}>
             Hand it in again
           </button>
-          <button type="button" class="secondary" onClick={props.back}>
+          <button type="button" class="btn btn--secondary" onClick={props.back}>
             {props.wallet ? 'Back to your wallet' : 'Back to the Safe'}
           </button>
         </div>
@@ -523,7 +513,7 @@ export function SentResult(props: { sent: Sent; explorer: string; busy: boolean;
       <p class="okline" data-testid="done" data-hash={hash} data-tx={relay?.txHash ?? ''}>
         {text} {relay?.txHash && <Explorer base={props.explorer} tx={relay.txHash} />}
       </p>
-      <button type="button" onClick={props.back}>
+      <button class="btn btn--primary" type="button" onClick={props.back}>
         {props.wallet ? 'Back to your wallet' : 'Back to the Safe'}
       </button>
     </>

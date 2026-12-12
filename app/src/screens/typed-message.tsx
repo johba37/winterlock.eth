@@ -64,7 +64,7 @@ function ValueView(props: { v: Value; wallet: boolean; name?: (a: Address) => st
           {v.hex.slice(0, 18)}…{v.hex.slice(-8)} ({v.size} bytes)
         </code>
       ) : (
-        <code class="wrap">{v.hex}</code>
+        <code>{v.hex}</code>
       )
     case 'bool':
       return <code>{String(v.value)}</code>
@@ -107,7 +107,7 @@ export function TypedFields(props: { typed: Typed; safe: Address; wallet: boolea
   const message = messageRows(td.types as Record<string, unknown>, td.primaryType, td.message, props.safe)
   return (
     <>
-      <dl class="kv small" data-testid="typed-fields">
+      <dl class="kv t-small" data-testid="typed-fields">
         {domain.length > 0 && (
           <>
             <Heading>
@@ -122,7 +122,7 @@ export function TypedFields(props: { typed: Typed; safe: Address; wallet: boolea
         <Rows rows={message} wallet={props.wallet} name={props.name} />
       </dl>
       {cut(message) && (
-        <p class="muted small" data-testid="typed-cut">
+        <p class="t-muted t-small" data-testid="typed-cut">
           {TEXTS.cut}
         </p>
       )}
@@ -152,18 +152,18 @@ export function TypedMessage(props: { typed: Typed; chain: number; safe: Address
   const name = reg ? (a: Address) => registryName(reg, props.chain, a) : undefined
   const read = !!reg && !!t.data && 'reading' in readTyped(reg, props.chain, props.safe, t.data)
   const kind = (
-    <p class="small" data-testid="typed-kind">
+    <p class="t-small" data-testid="typed-kind">
       {TEXTS.kind} <strong>{t.primaryType}</strong>
     </p>
   )
   const fields = <TypedFields typed={t} safe={props.safe} wallet={props.wallet} name={name} />
-  const raw = <pre class="message whole">{t.message}</pre>
+  const raw = <pre class="sign-msg__body whole">{t.message}</pre>
   if (props.open)
     return (
       <>
         {kind}
         {fields}
-        <p class="muted small" data-testid="typed-json">
+        <p class="t-muted t-small" data-testid="typed-json">
           {TEXTS.raw}
         </p>
         {raw}
@@ -180,7 +180,7 @@ export function TypedMessage(props: { typed: Typed; chain: number; safe: Address
         </>
       )}
       <details data-testid="typed-raw" data-read={read ? 'yes' : 'no'}>
-        <summary class="small">{read ? TEXTS.foldRead : TEXTS.fold}</summary>
+        <summary class="t-small">{read ? TEXTS.foldRead : TEXTS.fold}</summary>
         <div class="fold">
           {t.permit && (
             <>
@@ -188,7 +188,7 @@ export function TypedMessage(props: { typed: Typed; chain: number; safe: Address
               {fields}
             </>
           )}
-          <p class="muted small" data-testid="typed-json">
+          <p class="t-muted t-small" data-testid="typed-json">
           {TEXTS.raw}
         </p>
           {raw}

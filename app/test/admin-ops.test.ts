@@ -115,19 +115,19 @@ describe('the list of admin operations', () => {
     await expect(putOp(db, set(1, 0xb))).rejects.toThrow(/already another operation/)
   })
 
-  it('each owner counts its own numbers', async () => {
+  it('each signer counts its own numbers', async () => {
     const db = await openDb(new IDBFactory())
     await putOp(db, set(1, 0xa, OTHER))
     // another owner's operation 1 doesn't take this owner's number 1
     await putOp(db, set(1, 0xb, OWNER.toUpperCase().replace('0X', '0x')))
     expect((await ops(db, OWNER)).map((r) => [r.owner, r.number, r.op])).toEqual([[OWNER, 1, set(1, 0xb).op]])
     expect((await ops(db, OTHER)).map((r) => r.op)).toEqual([set(1, 0xa).op])
-    await expect(putOp(db, { ...set(2, 0xc), owner: '' })).rejects.toThrow(/kept with its owner/)
+    await expect(putOp(db, { ...set(2, 0xc), owner: '' })).rejects.toThrow(/kept with its signer/)
   })
 })
 
-describe('a list from before it was per owner (database version 3)', () => {
-  it('is dropped on the upgrade: its operations named no owner', async () => {
+describe('a list from before it was per signer (database version 3)', () => {
+  it('is dropped on the upgrade: its operations named no signer', async () => {
     const factory = new IDBFactory()
     await new Promise<void>((res, rej) => {
       const r = factory.open('winterlock', 3)
@@ -359,7 +359,7 @@ describe('the admin key moved to a device (#14)', () => {
   })
 
   it('the device’s key already the admin key: refused', () => {
-    expect(() => planUpdate([], device, first, [at(4, device)])).toThrow(/already is your owner’s admin key/)
+    expect(() => planUpdate([], device, first, [at(4, device)])).toThrow(/already is your Winterlock signer’s admin key/)
   })
 
   it('after an answered update, the next operations are the new key’s to sign', () => {
@@ -578,7 +578,7 @@ describe('applied means this operation: the relayer’s list, else the chain’s
 })
 
 
-describe('an operation goes only on the owner it was planned on; a carried one never leaves (C)', () => {
+describe('an operation goes only on the signer it was planned on; a carried one never leaves (C)', () => {
   const abi = parseAbi(['function setSlot(uint256, address, bytes32, address, bytes32, bytes)', 'function update(address, bytes32, bool, bytes, bytes)'])
   const first = key(0xf1)
   const none: OwnerState = { exists: false, counter: 0, slots: [null, null, null, null] }
@@ -606,7 +606,7 @@ describe('an operation goes only on the owner it was planned on; a carried one n
   }
   const chain = { id: 11155111, name: 'Sepolia' } as never
 
-  it('an answer this browser never asked for is shown, and kept, on the owner as it is now below its number', () => {
+  it('an answer this browser never asked for is shown, and kept, on the signer as it is now below its number', () => {
     const a1 = rec(1, setOp(1, 0xa), setCall(1, 0xa))
     const b = basisBelow([none], first, [a1], 2)!
     expect(b).toEqual(owner([[0xa, 1], null, null]))
@@ -627,7 +627,7 @@ describe('an operation goes only on the owner it was planned on; a carried one n
     expect(basisBelow([none, on1], first, [], 2)).toEqual(basisOf(on1, first))
   })
 
-  it('the walk passes the relayer’s operations, and this browser’s only on the owner each was planned on', () => {
+  it('the walk passes the relayer’s operations, and this browser’s only on the signer each was planned on', () => {
     // A's pairing at 1 (slot 1), at the relayer; B planned its pairing into slot 1 at 2 on its own 1
     // (a key into slot 2), which lost: slot 1 isn't empty below 2
     const a1 = rec(1, setOp(1, 0xa), setCall(1, 0xa))
@@ -722,7 +722,7 @@ describe('an operation goes only on the owner it was planned on; a carried one n
     }
   })
 
-  it('the board’s earlier request keeps the owner it was planned on: asked again, it isn’t handed in when that owner is gone', async () => {
+  it('the board’s earlier request keeps the signer it was planned on: asked again, it isn’t handed in when that signer is gone', async () => {
     const db = await openDb(new IDBFactory())
     // the relayer holds 1 (a key into slot 1); the earlier request under 2 was planned with slot 1 empty
     const held = { number: 1, call: setCall(1, 0xa) }
@@ -757,7 +757,7 @@ describe('an operation goes only on the owner it was planned on; a carried one n
 })
 
 
-describe('the owner read at one block', () => {
+describe('the signer read at one block', () => {
   it('the code and the eight words at the block the node names first, not at “latest” one by one', async () => {
     const calls: { method: string; block: unknown }[] = []
     vi.stubGlobal(
@@ -785,7 +785,7 @@ describe('the owner read at one block', () => {
   })
 })
 
-describe('a slot’s operation names the key it expects (the owner’s second version)', () => {
+describe('a slot’s operation names the key it expects (the signer’s second version)', () => {
   const first = key(0xf1)
   const none: OwnerState = { exists: false, counter: 0, slots: [null, null, null, null] }
   const ans = (number: number, op: OpRecord['op']): OpRecord => ({ owner: OWNER, number, op, request: '', call: '0x12', at: 0 })
@@ -818,7 +818,7 @@ describe('a slot’s operation names the key it expects (the owner’s second ve
     expect(planPairing(missed, key(0xe).key, first, [none], 1)).toEqual({ number: 4, slot: 1, was: key(0xa), signer: first })
   })
 
-  it('the walk to a number: whether it reaches it, and the owner below it', () => {
+  it('the walk to a number: whether it reaches it, and the signer below it', () => {
     expect(walkTo([none], first, list, 2)).toEqual({ reaches: true, below: basisBelow([none], first, list, 2) })
     // nothing answered at 3
     expect(walkTo([none], first, list, 3).reaches).toBe(false)

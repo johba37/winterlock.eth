@@ -120,7 +120,7 @@ test('a site connects, sends a transaction and has messages signed, through the 
     const { owner } = await newWords(tab, base)
     await pairHere(tab, 1)
     const wallet = soloSafe(owner)
-    log(`owner ${owner}, Winterlock Wallet ${wallet}`)
+    log(`signer ${owner}, Winterlock Wallet ${wallet}`)
 
     // the site, with no side panel open
     const page = await ctx.newPage()
@@ -158,9 +158,9 @@ test('a site connects, sends a transaction and has messages signed, through the 
     await p.until(`${testid('dapp-connect')} && ${testid('dapp-origin')}.textContent === ${JSON.stringify(site)}`, 'the site asking to connect', 60_000)
     expect(await p.eval(`${testid('dapp-safe')}.dataset.value`)).toBe(wallet)
     expect(await p.eval(`${testid('dapp-safe')}.dataset.picked`)).toBe('yes')
-    // one wallet: nothing to choose, no radio (#79); what connecting to it means (#78)
+    // one wallet: nothing to choose, no radio (#79), named as yours
     expect(await p.eval(`document.querySelectorAll('[data-testid="dapp-safes"] input[type="radio"]').length`)).toBe(0)
-    expect(await p.eval(`${testid('dapp-means')}.dataset.means`)).toBe('wallet')
+    expect(await p.eval(`${testid('dapp-safe')}.querySelector('strong').textContent`)).toBe('Your wallet')
     // the wallet isn't made on the chain yet: the screen says so, and what the site can do until then
     await p.until(`${testid('dapp-not-made')}?.dataset.chain === '11155111'`, 'the note that the wallet isn’t made yet', 30_000)
     await p.screenshot(join(OUT, '1-connect.png'))
@@ -257,7 +257,7 @@ test('a site connects, sends a transaction and has messages signed, through the 
     expect(await p.eval('location.hash')).toBe(`#/safe/11155111/${wallet}/send`)
     // the bar names the site, under the screen's title and back arrow, not over them (#76)
     expect(await p.eval(`${testid('dapp-bar')}.dataset.origin`)).toBe(site)
-    expect(await p.eval(`!!document.querySelector('.top [data-testid="dapp-bar"]') && !!document.querySelector('.top h1')`)).toBe(true)
+    expect(await p.eval(`!!document.querySelector('.screen-bar [data-testid="dapp-bar"]') && !!document.querySelector('.screen-bar h1')`)).toBe(true)
     await p.screenshot(join(OUT, '6a-bar.png'))
     await p.click('dapp-bar')
     await p.until(`${testid('dapp-reject')} && ${testid('dapp-message')}?.textContent === 'Not now'`, 'the message, opened from the bar', 60_000)
@@ -276,7 +276,7 @@ test('a site connects, sends a transaction and has messages signed, through the 
     expect(await p.eval('location.hash')).toBe(`#/safe/11155111/${wallet}`)
     // the reason is folded, closed at first: the bar stays short in the header
     expect(await p.eval(`${testid('dapp-refused-fold')}.open`)).toBe(false)
-    const sticky = await p.eval<number[]>(`[document.querySelector('.top').getBoundingClientRect().height, innerWidth, innerHeight].map(Math.round)`)
+    const sticky = await p.eval<number[]>(`[document.querySelector('.screen-bar').getBoundingClientRect().height, innerWidth, innerHeight].map(Math.round)`)
     console.log(`the header with one refusal: ${sticky[0]} px of a ${sticky[1]}×${sticky[2]} panel`)
     await p.screenshot(join(OUT, '6b-refused.png'))
     await p.eval(`${testid('dapp-refused-fold')}.querySelector('summary').click()`, true)

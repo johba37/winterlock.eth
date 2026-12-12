@@ -47,25 +47,25 @@ export function BrowserStorage(props: { stored: boolean | undefined }) {
   if (inExtension())
     return (
       <Panel title="This browser" testid="browser-storage">
-        <p class="small" data-testid="storage-state" data-state="extension">
+        <p class="t-small" data-testid="storage-state" data-state="extension">
           {TEXTS.extension}
         </p>
       </Panel>
     )
   return (
     <Panel title="This browser" testid="browser-storage">
-      <p class="small" data-testid="storage-state" data-state={stored === true ? 'kept' : stored === false ? 'not-kept' : 'unknown'}>
+      <p class="t-small" data-testid="storage-state" data-state={stored === true ? 'kept' : stored === false ? 'not-kept' : 'unknown'}>
         {stored === true ? TEXTS.kept : stored === false ? TEXTS.notKept : TEXTS.unknown}
       </p>
       {stored !== true && (
         <div class="actions row">
-          <button type="button" class="secondary" data-testid="storage-ask" disabled={asking} onClick={ask}>
+          <button type="button" class="btn btn--secondary" data-testid="storage-ask" disabled={asking} onClick={ask}>
             {TEXTS.ask}
           </button>
         </div>
       )}
       {answer && (
-        <p class={answer === 'yes' ? 'okline small' : 'small'} data-testid="storage-answer" data-answer={answer}>
+        <p class={answer === 'yes' ? 'okline t-small' : 't-small'} data-testid="storage-answer" data-answer={answer}>
           {TEXTS[answer]}
         </p>
       )}

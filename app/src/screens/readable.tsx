@@ -16,11 +16,12 @@ import { ENS_RESOLVER, ensName } from '../lib/ens'
 import { type Line, type NotRead, type Reading, type Registry, type Result, type Shown, type TokenMeta, type TypedData, readTyped, registry, registryName, registryOwner } from '../lib/erc7730'
 import { printable } from '../lib/dapp'
 import { tokenInfo } from '../lib/flows'
-import { type CallName, type Part, addressesIn, addressesOfTx, callKey, callNames, parts, selectorOf, tokensIn } from '../lib/readable'
+import { type CallName, type Part, addressesIn, addressesOfTx, callKey, callNames, namedInline, parts, selectorOf, tokensIn } from '../lib/readable'
 import { type Guess, bundledSelectors, guesses, lookUpNames } from '../lib/selectors'
 import { type SafeTx, formatUnits } from '../lib/safe'
 import { SELECTOR_SERVICE_ID, serviceOn } from '../lib/services'
 import { isSoloSafe } from '../lib/solo'
+import { ShortAddr, Term } from '../ui'
 
 /** The sentences #78 and #80 changed here, in one place (wl-market reads them). */
 export const TEXTS = {
@@ -37,6 +38,10 @@ export const TEXTS = {
   /** after a registry's name for an address (data-testid="readable-name"): the contract's name
    * only, its owner in words beside it (#80) */
   inRegistry: (owner?: string) => (owner ? ` (in the registry, which names ${owner} as its owner)` : ' (in the registry)'),
+  /** the tip of a registry's name beside its address (data-testid="readable-registry-name"): the
+   * same, where the name shows with its address */
+  registryTip: (owner?: string) =>
+    owner ? `Its name in the registry that comes with Winterlock, which names ${owner} as its owner.` : 'Its name in the registry that comes with Winterlock.',
   /** an address that is the Safe the screen is about: "your wallet" for the member's own (#76) */
   self: (wallet: boolean) => (wallet ? ' (your wallet)' : ' (this Safe)'),
   /** a guess at the function's name (data-testid="readable-guess"), before and after its signatures */
@@ -54,6 +59,8 @@ interface Found {
   typed: Result | null
   /** every address shown, for names */
   addresses: Address[]
+  /** the addresses whose names show beside them already (lib/readable.ts, namedInline) */
+  inline: { ens: Set<string>; registry: Set<string> }
   tokens: Address[]
 }
 
@@ -102,7 +109,13 @@ export function useReadable(chain: number, safe: Address, tx?: SafeTx, typed?: T
       const t = typed ? readTyped(r, chain, safe, typed) : null
       const readings = [...ps.map((p) => p.result), ...(t ? [t] : [])].flatMap((x) => ('reading' in x ? [x.reading] : []))
       const addresses = new Set<Address>([...(tx ? addressesOfTx(tx, safe) : []), ...ps.map((p) => p.to), ...readings.flatMap(addressesIn)])
-      const f: Found = { parts: ps, typed: t, addresses: [...addresses].filter((a) => a.toLowerCase() !== safe.toLowerCase()), tokens: [...new Set(readings.flatMap(tokensIn))] }
+      const f: Found = {
+        parts: ps,
+        typed: t,
+        addresses: [...addresses].filter((a) => a.toLowerCase() !== safe.toLowerCase()),
+        inline: namedInline(tx, safe, readings),
+        tokens: [...new Set(readings.flatMap(tokensIn))],
+      }
       if (!live) return
       setReg(r)
       setFound(f)
@@ -163,14 +176,15 @@ export function CallReading(props: { reads?: Reads | null; k: string }) {
 }
 
 /** Under the list of calls, once per screen: where descriptions come from, a typed message's
- * description, and the names of the addresses shown. */
+ * description, and the names of the addresses shown that don't show beside them already. */
 export function ReadableBlock(props: { reads: Reads | null }) {
   const r = props.reads
   if (!r) return null
   const { found, ctx } = r
   const named = found.addresses.flatMap((a) => {
-    const ens = ctx.names[a.toLowerCase()]
-    const n = registryName(ctx.reg, ctx.chain, a)
+    const k = a.toLowerCase()
+    const ens = found.inline.ens.has(k) ? undefined : ctx.names[k]
+    const n = found.inline.registry.has(k) ? null : registryName(ctx.reg, ctx.chain, a)
     return ens || n ? [{ a, ens, r: n, owner: registryOwner(ctx.reg, ctx.chain, a) }] : []
   })
   const typed = found.typed
@@ -185,33 +199,35 @@ export function ReadableBlock(props: { reads: Reads | null }) {
         </div>
       )}
       {typed && 'why' in typed && typed.why === 'no-fit' && (
-        <p class="small" data-testid="readable-why">
+        <p class="t-small" data-testid="readable-why">
           The registry describes this contract’s messages, but its description doesn’t fit this one ({typed.detail}).
         </p>
       )}
       {described && (
-        <p class="muted small" data-testid="readable-source">
+        <p class="t-muted t-small" data-testid="readable-source">
           {TEXTS.source}
         </p>
       )}
       {named.length > 0 && (
-        <div class="small" data-testid="readable-names">
-          <p class="muted">Names of the addresses:</p>
+        <div class="t-small" data-testid="readable-names">
+          <p class="t-muted">Names of the addresses:</p>
           <ul>
             {named.map(({ a, ens, r, owner }) => (
               <li key={a} data-testid="readable-name" data-address={a}>
-                <code>{a}</code>
+                <ShortAddr value={a} />
                 {ens && (
                   <>
                     {' '}
-                    <strong>{ens}</strong> (its ENS name, chosen by whoever controls the address)
+                    <Term tip="Its ENS name, chosen by whoever controls the address.">
+                      <strong>{ens}</strong>
+                    </Term>
                   </>
                 )}
                 {r && (
                   <>
                     {' '}
                     <strong>{r}</strong>
-                    <span class="muted">{TEXTS.inRegistry(owner)}</span>
+                    <span class="t-muted">{TEXTS.inRegistry(owner)}</span>
                   </>
                 )}
               </li>
@@ -239,23 +255,23 @@ function PartView(props: { p: Part; ctx: Ctx; looked?: Guess[] | string }) {
         <ReadingView r={p.result.reading} ctx={ctx} />
       ) : (
         <>
-          <p class="small" data-testid="readable-why" data-why={p.operation === 1 ? 'delegatecall' : p.result.why}>
+          <p class="t-small" data-testid="readable-why" data-why={p.operation === 1 ? 'delegatecall' : p.result.why}>
             {p.operation === 1 ? TEXTS.delegatecall(ctx.wallet ? 'your wallet' : 'the Safe') : whyNot(p.result)}
           </p>
           {p.guesses.length > 0 && <GuessView guesses={p.guesses} from="the list that comes with Winterlock" />}
           {Array.isArray(props.looked) && props.looked.length > 0 && <GuessView guesses={props.looked} from="4byte.directory, where anyone can add a name" />}
           {Array.isArray(props.looked) && props.looked.length === 0 && (
-            <p class="small muted" data-testid="readable-lookup-none">
+            <p class="t-small t-muted" data-testid="readable-lookup-none">
               4byte.directory has no name for <code>{sel}</code> that fits this call.
             </p>
           )}
           {typeof props.looked === 'string' && (
-            <p class="small error" data-testid="readable-lookup-error">
+            <p class="t-small error" data-testid="readable-lookup-error">
               {props.looked}
             </p>
           )}
           {!p.guesses.length && props.looked === undefined && sel && (
-            <p class="small muted" data-testid="readable-unnamed">
+            <p class="t-small t-muted" data-testid="readable-unnamed">
               No list that comes with Winterlock names the function <code>{sel}</code>.
             </p>
           )}
@@ -267,9 +283,9 @@ function PartView(props: { p: Part; ctx: Ctx; looked?: Guess[] | string }) {
 
 function GuessView(props: { guesses: Guess[]; from: string }) {
   return (
-    <div class="small" data-testid="readable-guess">
+    <div class="t-small" data-testid="readable-guess">
       <p>
-        <span class="tag amber">guess</span> {TEXTS.guessFits(props.guesses.length)}{' '}
+        <span class="state-mark state-mark--chip state-mark--pending">guess</span> {TEXTS.guessFits(props.guesses.length)}{' '}
         {props.guesses.map((g, i) => (
           <Fragment key={g.signature}>
             {i > 0 && ', '}
@@ -284,7 +300,7 @@ function GuessView(props: { guesses: Guess[]; from: string }) {
             <Fragment key={i}>
               <dt>{TEXTS.value(i + 1)}</dt>
               <dd data-testid="guess-value" data-type={a.type}>
-                <code>{a.value}</code> <span class="muted">({TEXTS.kind(a.type)})</span>
+                <code>{a.value}</code> <span class="t-muted">({TEXTS.kind(a.type)})</span>
               </dd>
             </Fragment>
           ))}
@@ -299,24 +315,35 @@ function ReadingView(props: { r: Reading; ctx: Ctx }) {
   return (
     <div data-testid="readable-reading">
       <p>
-        <span class="tag">{TEXTS.tag}</span> <strong data-testid="readable-intent">{r.intent || 'No intent given'}</strong>, {r.who ? <strong>{r.who}</strong> : 'the contract'} at{' '}
+        <span class="state-mark state-mark--chip">{TEXTS.tag}</span> <strong data-testid="readable-intent">{r.intent || 'No intent given'}</strong>,{' '}
+        {r.who ? <RegistryName name={r.who} owner={registryOwner(ctx.reg, ctx.chain, r.to)} /> : 'the contract'} at{' '}
         <code>{short(r.to)}</code>
       </p>
       {r.lines.length > 0 && (
-        <dl class="kv small">
+        <dl class="kv t-small">
           {r.lines.map((l, i) => (
             <LineView key={i} l={l} ctx={ctx} />
           ))}
         </dl>
       )}
       {r.warnings.length > 0 && (
-        <ul class="warnings small">
+        <ul class="warnings t-small">
           {r.warnings.map((w) => (
             <li key={w}>{w}</li>
           ))}
         </ul>
       )}
     </div>
+  )
+}
+
+/** The registry's name for a contract, beside its address: who the registry names as its owner in
+ * the tip. */
+function RegistryName(props: { name: string; owner?: string }) {
+  return (
+    <Term tip={TEXTS.registryTip(props.owner)} testid="readable-registry-name">
+      <strong>{props.name}</strong>
+    </Term>
   )
 }
 
@@ -359,7 +386,12 @@ function ShownView(props: { s: Shown; ctx: Ctx }) {
           ) : (
             <>
               {ens && <> (ENS: {ens})</>}
-              {r && <> (registry: {r})</>}
+              {r && (
+                <>
+                  {' '}
+                  (registry: <RegistryName name={r} owner={registryOwner(ctx.reg, ctx.chain, s.address)} />)
+                </>
+              )}
             </>
           )}
         </>
@@ -381,14 +413,14 @@ function ShownView(props: { s: Shown; ctx: Ctx }) {
       }
       if (s.token && known === undefined)
         return (
-          <span class="muted">
+          <span class="t-muted">
             {s.over ?? formatUnits(s.amount, 0)} units of <code>{s.token}</code>, reading the token…
           </span>
         )
       return (
         <span data-testid="readable-unknown-token">
           {s.over ?? formatUnits(s.amount, 0)} {s.token ? <>units of the token <code>{s.token}</code></> : 'units of a token the description doesn’t name'}{' '}
-          <span class="tag red">unknown token</span>
+          <span class="state-mark state-mark--chip state-mark--danger">unknown token</span>
         </span>
       )
     }
@@ -402,13 +434,13 @@ function ShownView(props: { s: Shown; ctx: Ctx }) {
         </>
       ) : (
         <>
-          <code>{s.token}</code> <span class="tag red">unknown token</span>
+          <code>{s.token}</code> <span class="state-mark state-mark--chip state-mark--danger">unknown token</span>
         </>
       )
     }
     case 'call':
       return (
-        <div style={{ paddingLeft: '0.75rem', borderLeft: '2px solid var(--frost)' }}>
+        <div class="note">
           <ReadingView r={s.reading} ctx={ctx} />
         </div>
       )
@@ -419,7 +451,7 @@ function ShownView(props: { s: Shown; ctx: Ctx }) {
             Calls {s.to ? <code>{short(s.to)}</code> : 'a contract'}, function <code>{selectorOf(s.data) ?? 'none'}</code>: not read
           </summary>
           <p>{s.why}</p>
-          <code class="small wrap">{s.data}</code>
+          <code class="t-small">{s.data}</code>
         </details>
       )
   }

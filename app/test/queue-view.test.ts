@@ -107,9 +107,9 @@ describe('the transactions that count at a nonce', () => {
 describe('a Safe’s name', () => {
   it('the member’s own is their Winterlock Wallet; a team Safe carries its short address', () => {
     const safe = getAddress('0x53fb196d5db15238b987b328c35f6b9650e701e8')
-    expect(shortAddress(safe)).toBe('0x53fB…01e8')
-    expect(safeName(false, safe)).toBe('Safe 0x53fB…01e8')
-    expect(safeName(false, safe.toLowerCase())).toBe('Safe 0x53fB…01e8')
+    expect(shortAddress(safe)).toBe('0x53fB19…E701e8')
+    expect(safeName(false, safe)).toBe('Safe 0x53fB19…E701e8')
+    expect(safeName(false, safe.toLowerCase())).toBe('Safe 0x53fB19…E701e8')
     expect(safeName(true, safe)).toBe('Winterlock Wallet')
   })
 })

@@ -84,13 +84,13 @@ test('the extension under AdminOwner, live on Sepolia', async ({ baseURL }) => {
       await tid(page, 'relayer-input').fill(relayer)
       await tid(page, 'relayer-save').click()
       await expect(tid(page, 'relayer-url')).toHaveText(relayer)
-      log(`owner ${s.owner}`)
+      log(`signer ${s.owner}`)
     })
 
     await step('safe', async () => {
       const r = await chain.createSafeOf([s.owner!], 1n, BigInt(Date.now()))
       s.safe = r.safe
-      s.txs.push({ step: 'safe', what: 'a 1-of-1 SafeL2 v1.4.1 of the owner', hash: r.hash, gasUsed: r.gasUsed.toString() })
+      s.txs.push({ step: 'safe', what: 'a 1-of-1 SafeL2 v1.4.1 of the signer', hash: r.hash, gasUsed: r.gasUsed.toString() })
       save(s)
       const f = await chain.fund(s.safe, SAFE_FUNDING)
       s.txs.push({ step: 'safe', what: 'funding', hash: f.hash, gasUsed: f.gasUsed.toString() })
@@ -115,7 +115,7 @@ test('the extension under AdminOwner, live on Sepolia', async ({ baseURL }) => {
       )
       const setup = await (await fetch(`${relayer}/setup/${s.setupId}`)).json()
       log(`setup ${s.setupId}: ${setup.status}, paid ${setup.paid}, transactions ${JSON.stringify(setup.txHashes)}`)
-      for (const h of (setup.txHashes ?? []) as string[]) s.txs.push({ step: 'join', what: 'the relayer’s setup (owner, slot 1, tree)', hash: h })
+      for (const h of (setup.txHashes ?? []) as string[]) s.txs.push({ step: 'join', what: 'the relayer’s setup (signer, slot 1, tree)', hash: h })
     })
 
     await step('transfer', async () => {
@@ -141,7 +141,7 @@ test('the extension under AdminOwner, live on Sepolia', async ({ baseURL }) => {
       save(s)
       const r = await chain.createSafeOf([s.owner!, ...s.ecdsa], 2n, BigInt(Date.now()))
       s.second = r.safe
-      s.txs.push({ step: 'second', what: 'a 2-of-3 SafeL2 v1.4.1: the owner and two ECDSA keys', hash: r.hash, gasUsed: r.gasUsed.toString() })
+      s.txs.push({ step: 'second', what: 'a 2-of-3 SafeL2 v1.4.1: the signer and two ECDSA keys', hash: r.hash, gasUsed: r.gasUsed.toString() })
       log(`second safe ${s.second}`)
     })
   } finally {

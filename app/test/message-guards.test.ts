@@ -95,16 +95,16 @@ describe('typed data', () => {
     expect(await typedRefusal(db, SAFE, { ...mail(), primaryType: 'SafeOp' })).toMatch(/Safe’s 4337 module in the form of a message \(SafeOp\)/)
     // in plain words, the site's Safe as the member knows it: a team's "this Safe", their own "your wallet" (#94)
     expect(await typedRefusal(db, SAFE, safeTx(randAddress()))).toBe(
-      'It is a Safe transaction in the form of a message (SafeTx). If this Safe is an owner of another Safe, this signature could approve a transaction of that Safe. Winterlock signs transactions only as transactions.',
+      'It is a Safe transaction in the form of a message (SafeTx). If this Safe is a signer of another Safe, this signature could approve a transaction of that Safe. Winterlock signs transactions only as transactions.',
     )
     expect(await typedRefusal(db, soloSafe(OWNER), safeTx(randAddress()))).toBe(
-      'It is a Safe transaction in the form of a message (SafeTx). If your wallet is an owner of another Safe, this signature could approve a transaction of that Safe. Winterlock signs transactions only as transactions.',
+      'It is a Safe transaction in the form of a message (SafeTx). If your wallet is a signer of another Safe, this signature could approve a transaction of that Safe. Winterlock signs transactions only as transactions.',
     )
     expect(await typedRefusal(db, soloSafe(OWNER), { ...mail(), primaryType: 'SafeMessage' })).toBe(
-      'It is a Safe’s own kind of message (SafeMessage). If your wallet is an owner of another Safe, this signature could count as that Safe’s signature of a message.',
+      'It is a Safe’s own kind of message (SafeMessage). If your wallet is a signer of another Safe, this signature could count as that Safe’s signature of a message.',
     )
     expect(await typedRefusal(db, soloSafe(OWNER), { ...mail(), primaryType: 'SafeOp' })).toBe(
-      'It is an operation of Safe’s 4337 module in the form of a message (SafeOp). If your wallet is an owner of another Safe, this signature could approve an operation of that Safe.',
+      'It is an operation of Safe’s 4337 module in the form of a message (SafeOp). If your wallet is a signer of another Safe, this signature could approve an operation of that Safe.',
     )
     // only the exact type names; a dapp's own type passes
     expect(await typedRefusal(db, SAFE, mail(randAddress()))).toBeNull()
@@ -123,7 +123,7 @@ describe('typed data', () => {
     )
     // the member's other accounts, with their addresses
     expect(await typedRefusal(db, SAFE, mail(OWNER))).toBe(
-      `It names your owner (${OWNER}) as the contract that checks it (its verifyingContract). A signature on it could be used as your owner’s own approval, of a transaction for example. Winterlock gives such a signature only on its own screens, never to a site.`,
+      `It names your Winterlock signer contract (${OWNER}) as the contract that checks it (its verifyingContract). A signature on it could be used as your Winterlock signer contract’s own approval, of a transaction for example. Winterlock gives such a signature only on its own screens, never to a site.`,
     )
     expect(await typedRefusal(db, SAFE, mail(soloSafe(OWNER)))).toMatch(/^It names your Winterlock Wallet \(0x/)
     expect(await typedRefusal(db, SAFE, mail(OTHER))).toMatch(/^It names one of your Safes \(0x.*that Safe’s own approval/)
@@ -186,23 +186,23 @@ describe('personal_sign', () => {
     expect(await bytesRefusal(db, toBytes(held))).toMatch(tx)
     expect(await bytesRefusal(db, toBytes(dapp))).toMatch(tx)
     expect(await bytesRefusal(db, toBytes(direct))).toMatch(tx)
-    expect(await bytesRefusal(db, toBytes(digest))).toMatch(/a hash this browser’s key signed for your owner contract/)
+    expect(await bytesRefusal(db, toBytes(digest))).toMatch(/a hash this browser’s key signed for your Winterlock signer contract/)
     // upper-case hex from a site is the same bytes
     expect(await messageCheck(db, site, 'personal_sign', [`0x${used.slice(2).toUpperCase()}`, SAFE])).toEqual({ refused: expect.stringMatching(tx), privately: true, hashLike: true })
     expect(await bytesRefusal(db, rand(32))).toBeNull()
   })
 
-  it('bytes that start like the owner contract’s own messages are refused', async () => {
+  it('bytes that start like the signer contract’s own messages are refused', async () => {
     const db = await member()
     for (const d of OWNER_DOMAINS) {
       const words = new Uint8Array([...toBytes(d), ...rand(32 * 6)])
-      expect(await bytesRefusal(db, words)).toMatch(/form of your owner contract’s own messages/)
-      expect(await bytesRefusal(db, toBytes(d))).toMatch(/form of your owner contract’s own messages/)
+      expect(await bytesRefusal(db, words)).toMatch(/form of your Winterlock signer contract’s own messages/)
+      expect(await bytesRefusal(db, toBytes(d))).toMatch(/form of your Winterlock signer contract’s own messages/)
     }
     expect(await bytesRefusal(db, new Uint8Array([0, ...toBytes(OWNER_DOMAINS[0])]))).toBeNull()
   })
 
-  it('the owner’s domain words are the core’s', () => {
+  it('the signer’s domain words are the core’s', () => {
     // core/src/admin.rs and core/src/admin_owner.rs pin the same words
     expect(OWNER_DOMAINS).toEqual(['Winterlock.owner.slot.v2', 'Winterlock.owner.update.v1', 'Winterlock.owner.tree.v1', 'Winterlock.owner.message.v1'].map((s) => keccak256(toBytes(s))))
   })

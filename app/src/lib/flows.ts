@@ -162,11 +162,11 @@ export async function refusePaymentToOwner(env: Env, ctx: Ctx, safe: Address, tx
   for (const p of payees(decode(tx, safe).decoded)) {
     const mine = p.to.toLowerCase() === own.toLowerCase()
     if (!mine && !(await isOwnerContract(ctx, env.core, p.to))) continue
-    const whose = mine ? 'your owner contract' : 'another member’s Winterlock owner contract'
+    const whose = mine ? 'your Winterlock signer contract' : 'another member’s Winterlock signer contract'
     throw new Refused(
       p.what === 'eth'
-        ? `This sends ETH to ${p.to}, ${whose}. It can’t receive ETH, so the transaction could never execute. To send ETH to yourself, use an ordinary account of yours, not your owner address.`
-        : `This sends tokens to ${p.to}, ${whose}. It can’t move them, so they would stay there for good. To send tokens to yourself, use an ordinary account of yours, not your owner address.`,
+        ? `This sends ETH to ${p.to}, ${whose}. It can’t receive ETH, so the transaction could never execute. To send ETH to yourself, use an ordinary account of yours, not your Winterlock signer’s address.`
+        : `This sends tokens to ${p.to}, ${whose}. It can’t move them, so they would stay there for good. To send tokens to yourself, use an ordinary account of yours, not your Winterlock signer’s address.`,
     )
   }
 }
@@ -234,10 +234,10 @@ export async function keptCheck(env: Env, dev: { owner: Hex }, chainId: number, 
     if (held && held.toLowerCase() === sig.toLowerCase()) return undefined
     if (held) {
       const p = parseSignature(held)
-      if (p.contract && (await isValidSignature(ctx, dev.owner, hash, p.data))) return `${SAFE_SERVICE} holds another confirmation of your owner that counts.`
+      if (p.contract && (await isValidSignature(ctx, dev.owner, hash, p.data))) return `${SAFE_SERVICE} holds another confirmation of your Winterlock signer that counts.`
       const rec2: HeldRecord = { safeTxHash: hash.toLowerCase() as Hex, chain: chainId, safe, signature: sig, at: Date.now() }
       await writeStrict(env.db, 'held', [rec2])
-      return `${SAFE_SERVICE} kept your owner’s earlier confirmation, which no longer counts: co-owners who use Safe’s app see that one. The relayer’s queue holds your new signature, and this device keeps it too.`
+      return `${SAFE_SERVICE} kept your Winterlock signer’s earlier confirmation, which no longer counts: co-signers who use Safe’s app see that one. The relayer’s queue holds your new signature, and this device keeps it too.`
     }
     await new Promise((r) => setTimeout(r, 1500))
   }

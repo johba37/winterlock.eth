@@ -18,7 +18,7 @@ import { type Reason, type SignatureView, type Who, invalidListed, notRelayableC
 import { NOT_DECODED, type SafeTx, decode, formatUnits, fromService, parseSignature, signatureDevice, tokensOf } from '../lib/safe'
 import { suppliesIn } from '../lib/approvals'
 import type { ServiceTx } from '../lib/service'
-import { Amount, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
+import { Amount, ErrorLine, Explorer, Panel, Progress, Screen, ScreenFoot, ShortAddr, type StepSpec, Term, go, useAction } from '../ui'
 import { BalanceChanges } from './balance-changes'
 import { TakeoverCheck } from './guards'
 import { OwnerChangeChecks } from './owners'
@@ -44,26 +44,26 @@ const TEXTS = {
    * stay in data-who, data-slot and the line's title */
   who: (wallet: boolean): Record<Who, string> => ({
     you: 'you',
-    owner: 'another owner',
-    other: wallet ? 'not an owner of your wallet' : 'not an owner of this Safe',
+    owner: 'another signer',
+    other: wallet ? 'not a signer of your wallet' : 'not a signer of this Safe',
     named: 'only the queue names it',
     'your-owner-address': 'listed as you',
-    'owner-address': 'listed as another owner',
+    'owner-address': 'listed as another signer',
   }),
   /** after "you" on a signature that counts: which of the member's devices made it (its slot in the
    * line's title) */
   youFrom: (here: boolean) => (here ? ', from this browser' : ', from another of your devices'),
-  slotTitle: (slot: number) => `Signed with the key in slot ${slot} of your owner`,
+  slotTitle: (slot: number) => `Signed with the key in slot ${slot} of your Winterlock signer`,
   /** the queue lists it under an owner, and it isn't that owner's valid signature */
-  claim: (yours: boolean, owner: string) => (yours ? 'Listed as your signature, but not made by this wallet: ' : `Listed as the signature of another owner, ${owner}, but not made by that owner: `),
+  claim: (yours: boolean, owner: string) => (yours ? 'Listed as your signature, but not made by this wallet: ' : `Listed as the signature of another signer, ${owner}, but not made by that signer: `),
   /** why it doesn't count: after the claim (lower case), or alone */
   reason: (wallet: boolean): Record<Reason, string> => ({
-    duplicate: 'this owner’s signature is listed again, and it counts once.',
+    duplicate: 'this signer’s signature is listed again, and it counts once.',
     'wrong-hash': 'not checked, since the fields don’t match the hash.',
     unreadable: 'the Safe can’t read it as a signature.',
-    'not-owner': `it is from the address above, which isn’t an owner of ${wallet ? 'your wallet' : 'this Safe'}.`,
+    'not-owner': `it is from the address above, which isn’t a signer of ${wallet ? 'your wallet' : 'this Safe'}.`,
     'no-code': 'nothing on the chain at this address can sign for the Safe yet.',
-    'not-approved': 'this owner hasn’t approved this transaction on chain.',
+    'not-approved': 'this signer hasn’t approved this transaction on chain.',
     'contract-refuses': 'checked on the chain, it isn’t a valid signature of this transaction.',
     'other-signer': 'it is from the address above.',
     'no-signer': 'no signing address can be read from it.',
@@ -72,7 +72,7 @@ const TEXTS = {
    * relayer's queue does (also every transaction on a chain without Safe's service or Safe's app:
    * #64, wl-market's read of #69) */
   notRelayable: {
-    service: 'It pays the relayer nothing, so the relayer won’t send it. Anyone with an account that holds ETH can execute it, for example in Safe’s app: another owner, or you.',
+    service: 'It pays the relayer nothing, so the relayer won’t send it. Anyone with an account that holds ETH can execute it, for example in Safe’s app: another signer, or you.',
     relayerOnly:
       'It pays the relayer nothing, so the relayer won’t send it, and it is only in the relayer’s queue, which Safe’s app doesn’t show. Replace it with a transaction that pays the relayer.',
     /** a Safe whose one owner is this browser's, with no key left at the nonce for a copy (#75) */
@@ -82,7 +82,7 @@ const TEXTS = {
      * key tree for the Safe (its slot's, made when it joins, from the Safe's nonce then: lib/admin-join.ts),
      * so its own two one-time keys at a pending nonce (lib/replace.ts, keysLeft) */
     relayerNoKey: (nonce: number, wallet: boolean) =>
-      `It pays the relayer nothing, so the relayer won’t send it. Only the relayer’s queue has it, which Safe’s app doesn’t show, and this browser has no one-time key left for nonce ${nonce}, so it can’t sign a replacement. Another browser paired with your owner can replace it, if it has joined ${wallet ? 'your wallet' : 'this Safe'}. Otherwise someone has to send the signed transaction to the chain from an account that holds ETH, which Winterlock can’t do yet.`,
+      `It pays the relayer nothing, so the relayer won’t send it. Only the relayer’s queue has it, which Safe’s app doesn’t show, and this browser has no one-time key left for nonce ${nonce}, so it can’t sign a replacement. Another browser paired with your Winterlock signer can replace it, if it has joined ${wallet ? 'your wallet' : 'this Safe'}. Otherwise someone has to send the signed transaction to the chain from an account that holds ETH, which Winterlock can’t do yet.`,
   },
   safeAppQueue: 'The Safe’s queue in Safe’s app',
   /** fields that don't hash to the hash the entry is listed under */
@@ -101,7 +101,7 @@ const TEXTS = {
   /** #70: the reject panel, before the cancel is signed (data-testid="reject-panel") */
   reject: (nonce: number, threshold: number) =>
     `Reject signs a cancel at nonce ${nonce}: a transaction that moves nothing and only uses the nonce up, so that what is pending there can’t execute any more. Its only cost is the fee for executing it.${
-      threshold > 1 ? ` The cancel needs the signatures of ${threshold} owners like any transaction: until it is executed, the pending one can still be.` : ''
+      threshold > 1 ? ` The cancel needs the signatures of ${threshold} signers like any transaction: until it is executed, the pending one can still be.` : ''
     }`,
   /** #70: under a cancel's fee (data-testid="cancel-cost") */
   cancelCost: 'A cancel moves nothing else: this is its only cost.',
@@ -228,8 +228,9 @@ function HashLinks(props: { chain: number; safe: Address; hashes: string[]; labe
   )
 }
 
-/** A tag's tone: a duplicate is harmless, so neutral, not red as a signature that isn't valid. */
-const TAG_TONE = { counts: 'green', duplicate: 'muted', 'not-valid': 'red', 'not-checked': 'muted' } as const
+/** A tag's tone: a duplicate is harmless, so neutral, not red as a signature that isn't valid; one
+ * not checked is unknown. */
+const TAG_TONE = { counts: ' state-mark--protected', duplicate: '', 'not-valid': ' state-mark--danger', 'not-checked': ' state-mark--unknown' } as const
 
 /** One listed signature's line under its address: what the queue claims for it and why it doesn't
  * count, or nothing for one that counts. */
@@ -395,15 +396,15 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   // only while Confirm (or the copy) is offered: not with Reject open, which says what applies to the cancel (#93)
   const competes = !!t && !rec?.isExecuted && hashOk === true && !refused && !rejecting && !resent && keysAt?.left === 1 && !signedThis && signedOther.length > 0 && (!mineValid || resign)
   return (
-    <Screen title="Transaction" back={`/safe/${props.chain}/${props.safe}`} testid="tx">
+    <Screen title="Transaction" back={`/safe/${props.chain}/${props.safe}`} testid="tx" steps={rec && t ? txSteps(rec.isExecuted, !!ready) : null}>
       {loadError && <p class="error">{loadError}</p>}
       {rec?.dataDropped && (
         <Panel>
-          <p class="small mono">NONCE {String(rec.nonce).padStart(3, '0')}</p>
-          <p class="mono small">
+          <p class="t-small mono">NONCE {String(rec.nonce).padStart(3, '0')}</p>
+          <p class="mono t-small">
             <code>{props.hash}</code>
           </p>
-          <p class="muted" data-testid="data-dropped">
+          <p class="t-muted" data-testid="data-dropped">
             No queue holds this transaction’s data any more: the relayer’s queue lets it go 30 days after the nonce was used, when the relayer didn’t see it executed. Its hash and {rec.confirmations?.length ?? 0} confirmation
             {(rec.confirmations?.length ?? 0) === 1 ? '' : 's'} remain.
           </p>
@@ -413,27 +414,26 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
         <>
           {hashOk === true && <FieldsDiffer other={rec.otherFields} panel />}
           <Panel>
-            <p class="small mono">NONCE {String(t.nonce).padStart(3, '0')}</p>
             {hashOk === false && (
               <>
                 <p class="error" data-testid="hash-differs">
                   {TEXTS.hashDiffers}
                 </p>
-                <p class="small muted">{TEXTS.hashDiffersDetail}</p>
+                <p class="t-small t-muted">{TEXTS.hashDiffersDetail}</p>
                 {validThere.length > 0 && (
-                  <p class="small" data-testid="valid-pending" data-n={validThere.length} data-hash={validThere[0]}>
+                  <p class="t-small" data-testid="valid-pending" data-n={validThere.length} data-hash={validThere[0]}>
                     {TEXTS.validPending(validThere.length, Number(t.nonce))}
                     <a href={validThere.length === 1 ? `#/safe/${props.chain}/${props.safe}/tx/${validThere[0]}` : `#/safe/${props.chain}/${props.safe}`}>{TEXTS.validPendingLink(validThere.length)}</a>.
                   </p>
                 )}
               </>
             )}
-            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} reads={reads} warnings />}
+            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} reads={reads} warnings lead />}
             {hashOk === true && <ReadableBlock reads={reads} />}
             {hashOk === true && decoding.decoded.kind === 'owners' && !rec.isExecuted && <OwnerChangeChecks chain={props.chain} safe={props.safe} change={decoding.decoded.change} />}
             {/* a batch's calls say their own under each call (#87) */}
             {hashOk === true && notOfCalls(decoding, undescribed(decoding, names)).length > 0 && (
-              <ul class="warnings small">
+              <ul class="warnings t-small">
                 {notOfCalls(decoding, undescribed(decoding, names)).map((w) => (
                   <li key={w} data-testid="decode-warning" data-not-decoded={w.endsWith(NOT_DECODED) ? 'yes' : undefined}>
                     {w}
@@ -445,8 +445,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
             {hashOk === true && !rec.isExecuted && <TakeoverCheck chain={props.chain} safe={props.safe} tx={t} onRefused={setRefused} />}
             {hashOk === true && !rec.isExecuted && <BalanceChanges chain={props.chain} safe={props.safe} tx={t} relayer={relayable} wallet={wallet} />}
             {hashOk === true && t.gasPrice > 0n && (
-              <p class="small" data-testid="tx-refund">
-                {relayable ? `${wallet ? 'Your wallet' : 'The Safe'} pays the relayer` : <>{wallet ? 'Your wallet' : 'The Safe'} repays <code>{t.refundReceiver}</code></>} at most{' '}
+              <p class="t-small" data-testid="tx-refund">
+                <Term tip={<>{relayable ? `${wallet ? 'Your wallet' : 'The Safe'} pays the relayer` : <>{wallet ? 'Your wallet' : 'The Safe'} repays <code>{t.refundReceiver}</code></>} at most this for executing it.</>}>Fee</Term>: at most{' '}
                 {/* at most: three digits, rounded up, exact in its title and data-value (lib/amounts.ts) */}
                 {!BigInt(t.gasToken) ? (
                   <Amount value={mostPaid(t)} decimals={18} unit="ETH" round="fee" />
@@ -454,17 +454,16 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                   <Amount value={mostPaid(t)} decimals={tokens[t.gasToken.toLowerCase()].decimals} unit={tokens[t.gasToken.toLowerCase()].symbol} round="fee" />
                 ) : (
                   `${mostPaid(t)} units of the token ${t.gasToken}`
-                )}{' '}
-                for executing it.
+                )}
               </p>
             )}
             {hashOk === true && t.gasPrice > 0n && decoding.decoded.kind === 'cancel' && (
-              <p class="small muted" data-testid="cancel-cost">
+              <p class="t-small t-muted" data-testid="cancel-cost">
                 {TEXTS.cancelCost}
               </p>
             )}
             {relay && (
-              <p class="small" data-testid="relay-status" data-status={relay.status}>
+              <p class="t-small" data-testid="relay-status" data-status={relay.status}>
                 The relayer: {relay.status}
                 {relay.reason ? ` (${relay.reason})` : ''}
                 {relay.txHash && (
@@ -481,10 +480,14 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 <NotAtService held={rec.held ?? []} signatures={views ?? []} service={service} />
               </p>
             )}
-            <dl class="kv small">
+            <details class="disclosure" data-testid="tx-details">
+              <summary class="disclosure__summary">Details</summary>
+            <dl class="kv t-small disclosure__body">
+              <dt>Nonce</dt>
+              <dd class="mono">{String(t.nonce)}</dd>
               <dt>SafeTx hash</dt>
               <dd>
-                <code>{props.hash}</code> {hashOk === true ? <span class="tag green">computed here</span> : hashOk === false ? <span class="tag red">differs</span> : null}
+                <code>{props.hash}</code> {hashOk === true ? <span class="state-mark state-mark--chip state-mark--protected">computed here</span> : hashOk === false ? <span class="state-mark state-mark--chip state-mark--danger">differs</span> : null}
               </dd>
               {rec.proposer && (
                 <>
@@ -503,9 +506,10 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 </>
               )}
             </dl>
+            </details>
           </Panel>
           <Panel title="Signatures" testid="signatures">
-            {(rec.confirmations ?? []).length === 0 && <p class="muted">None yet.</p>}
+            {(rec.confirmations ?? []).length === 0 && <p class="t-muted">None yet.</p>}
             <ul class="list">
               {(col
                 ? col.checked.map((c, i) => ({ owner: c.signer ?? c.owner ?? '', signature: c.signature, held: !!c.here, check: c, v: views![i] }))
@@ -525,7 +529,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 return (
                   <li
                     key={`${i}${cf.owner}${cf.held}`}
-                    class="item small"
+                    class="list-row t-small"
                     data-testid="signature"
                     data-counts={cf.check ? String(cf.check.counts) : undefined}
                     data-why={cf.check?.why}
@@ -539,15 +543,15 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                     data-slot={dev_}
                     title={dev_ !== undefined && you ? TEXTS.slotTitle(dev_) : undefined}
                   >
-                    <code>{cf.owner}</code>
+                    <ShortAddr value={cf.owner} />
                     <span>
-                      {v ? TEXTS.who(wallet)[v.who] : you ? 'you' : 'another owner'}
+                      {v ? TEXTS.who(wallet)[v.who] : you ? 'you' : 'another signer'}
                       {dev_ !== undefined && you ? TEXTS.youFrom(dev_ === admin.slot) : ''}
                       {cf.held ? ', kept on this device (the service kept an earlier one)' : ''}{' '}
-                      {v ? <span class={`tag ${TAG_TONE[v.verdict]}`}>{TEXTS.tag[v.verdict]}</span> : '…'}
+                      {v ? <span class={`state-mark state-mark--chip${TAG_TONE[v.verdict]}`}>{TEXTS.tag[v.verdict]}</span> : '…'}
                     </span>
                     {detail && (
-                      <span class="muted" data-testid="signature-detail">
+                      <span class="t-muted" data-testid="signature-detail">
                         {detail}
                       </span>
                     )}
@@ -572,11 +576,11 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
           )}
           {/* where Confirm is offered: a warning, not a block */}
           {!rec.isExecuted && hashOk === true && !mineValid && !refused && !rejecting && !resent && forged && (
-            <Panel title={TEXTS.forgedTitle(forged.n, forged.all)} tone="warn" testid="forged-warning">
+            <Panel title={TEXTS.forgedTitle(forged.n, forged.all)} tone="danger" testid="forged-warning">
               <p data-n={forged.n} data-all={String(forged.all)} data-testid="forged-warning-line">
                 {TEXTS.forged(forged.n)}
               </p>
-              <p class="small">{TEXTS.forgedKeys(Number(t.nonce))}</p>
+              <p class="t-small">{TEXTS.forgedKeys(Number(t.nonce))}</p>
             </Panel>
           )}
           {/* nothing can be signed on an entry whose fields don't hash to its hash: no keys, no actions (#88) */}
@@ -591,78 +595,45 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               {col && Number(t.nonce) >= col.nonce && !resigning && !rejecting && !resent && <KeysLine keys={keys} nonce={Number(t.nonce)} wallet={wallet} />}
               {/* no key left here, all of them used on other transactions at this nonce: which, and what comes next (#70) */}
               {col && Number(t.nonce) >= col.nonce && !resent && keysAt?.left === 0 && !signedThis && signedOther.length > 0 && (
-                <p class="small" data-testid="signed-at-nonce" data-hashes={signedOther.join(' ')}>
+                <p class="t-small" data-testid="signed-at-nonce" data-hashes={signedOther.join(' ')}>
                   {TEXTS.signedAt}
                   <HashLinks chain={props.chain} safe={props.safe} hashes={signedOther} labels={ownLabels} />
                   {TEXTS.signedAtNext(Number(t.nonce))}
                 </p>
               )}
-              {act.busy ? (
-                <Progress step={act.step} started={act.started} />
-              ) : (
-                <div class="actions">
-                  {/* not while the reject panel is open: its hold and this one would both spend a key (#70) */}
-                  {!mineValid && hashOk && !refused && !rejecting && !resign && !resent && col && Number(t.nonce) >= col.nonce && listed.hits !== null && (
-                    <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} hash={props.hash} refresh={k} noted={leftAt(keys) !== null} label={listed.hits.length > 0 ? 'Hold to confirm anyway' : 'Hold to confirm'} onDone={doConfirm}>
-                    <HoldGate need={listed.hits.length > 0 || removesGuard(t, props.safe)} label={listed.hits.length > 0 ? 'Hold to confirm anyway' : 'Hold to confirm'} onDone={doConfirm} testid="hold-confirm">
-                      <button type="button" data-testid="confirm" onClick={doConfirm}>
-                        Confirm with this browser
-                      </button>
-                    </HoldGate>
-                    </LastKeyGate>
+              {!act.busy && resign && !resigning && !resent && !rejecting && (
+                <p class="t-small" data-testid="resign-offer" data-signed={String(!!mineValid)}>
+                  {TEXTS.resignOffer(!!mineValid, Number(t.nonce), wallet)}
+                </p>
+              )}
+              {!act.busy && ready && feeAccount && !relayable && !resent && notRelayable && (
+                <p class="t-muted t-small" data-testid="not-relayable" data-where={atService ? 'service' : 'relayer'} data-case={notRelayable}>
+                  {notRelayable === 'one-owner-relayer-only' ? (
+                    TEXTS.notRelayable.relayerNoKey(Number(t.nonce), wallet)
+                  ) : notRelayable === 'relayer-only' ? (
+                    TEXTS.notRelayable.relayerOnly
+                  ) : (
+                    <>
+                      {notRelayable === 'one-owner' ? TEXTS.notRelayable.noKey(Number(t.nonce)) : TEXTS.notRelayable.service}{' '}
+                      <a href={`${c.safeApp}/transactions/queue?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener" data-testid="safe-app-queue">
+                        {TEXTS.safeAppQueue}
+                      </a>
+                    </>
                   )}
-                  {ready && relayable && !handedIn && listed.hits !== null && (
-                    <HoldGate need={listed.hits.length > 0} label="Hold to send anyway" onDone={doRelay} testid="hold-execute">
-                      <button type="button" data-testid="execute" onClick={doRelay}>
-                        Send through the relayer
-                      </button>
-                    </HoldGate>
-                  )}
-                  {resign && !resigning && !resent && !rejecting && (
-                    <div class="actions" data-testid="resign-offer" data-signed={String(!!mineValid)}>
-                      <p class="small">{TEXTS.resignOffer(!!mineValid, Number(t.nonce), wallet)}</p>
-                      <button type="button" data-testid="resign" onClick={openResign}>
-                        {TEXTS.resignButton}
-                      </button>
-                    </div>
-                  )}
-                  {ready && feeAccount && !relayable && !resent && notRelayable && (
-                    <p class="muted small" data-testid="not-relayable" data-where={atService ? 'service' : 'relayer'} data-case={notRelayable}>
-                      {notRelayable === 'one-owner-relayer-only' ? (
-                        TEXTS.notRelayable.relayerNoKey(Number(t.nonce), wallet)
-                      ) : notRelayable === 'relayer-only' ? (
-                        TEXTS.notRelayable.relayerOnly
-                      ) : (
-                        <>
-                          {notRelayable === 'one-owner' ? TEXTS.notRelayable.noKey(Number(t.nonce)) : TEXTS.notRelayable.service}{' '}
-                          <a href={`${c.safeApp}/transactions/queue?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener" data-testid="safe-app-queue">
-                            {TEXTS.safeAppQueue}
-                          </a>
-                        </>
-                      )}
-                    </p>
-                  )}
-                  {col && !ready && !resent && Number(t.nonce) > col.nonce && <p class="muted small">{wallet ? 'Your wallet' : 'The Safe'} executes nonce {col.nonce} first.</p>}
-                  {ownDone && (
-                    <p class={ownDone.kind === 'other' ? 'muted small' : 'okline'} data-testid="own-done" data-hash={ownDone.hash} data-kind={ownDone.kind}>
-                      {TEXTS.ownDone.lead(ownDone.kind)}
-                      <HashLinks chain={props.chain} safe={props.safe} hashes={[ownDone.hash]} labels={ownLabels} />
-                      {TEXTS.ownDone.tail(ownDone.kind, Number(t.nonce))}
-                    </p>
-                  )}
-                  {col && !resent && !ownDone && Number(t.nonce) < col.nonce && (
-                    <p class="muted small" data-testid="nonce-used">
-                      Nonce {String(t.nonce)} is used up: another transaction at it was executed, so this one can’t execute any more.
-                    </p>
-                  )}
-                  {/* never on an entry whose fields don't hash to its hash (#69): a cancel there would replace what is valid at its nonce */}
-                  {!rejecting && !rejected && !resigning && !resent && hashOk === true && decoding.decoded.kind !== 'cancel' && col && Number(t.nonce) >= col.nonce && canCancel(keys) && (
-                    <button type="button" class="secondary" data-testid="reject" onClick={() => setRejecting(true)}>
-                      Reject…
-                    </button>
-                  )}
-                  {!rejecting && !rejected && !resigning && !resent && hashOk === true && col && Number(t.nonce) >= col.nonce && <ReplaceAction chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} keys={keys} hash={props.hash} />}
-                </div>
+                </p>
+              )}
+              {!act.busy && col && !ready && !resent && Number(t.nonce) > col.nonce && <p class="t-muted t-small">{wallet ? 'Your wallet' : 'The Safe'} executes nonce {col.nonce} first.</p>}
+              {!act.busy && ownDone && (
+                <p class={ownDone.kind === 'other' ? 't-muted t-small' : 'okline'} data-testid="own-done" data-hash={ownDone.hash} data-kind={ownDone.kind}>
+                  {TEXTS.ownDone.lead(ownDone.kind)}
+                  <HashLinks chain={props.chain} safe={props.safe} hashes={[ownDone.hash]} labels={ownLabels} />
+                  {TEXTS.ownDone.tail(ownDone.kind, Number(t.nonce))}
+                </p>
+              )}
+              {!act.busy && col && !resent && !ownDone && Number(t.nonce) < col.nonce && (
+                <p class="t-muted t-small" data-testid="nonce-used">
+                  Nonce {String(t.nonce)} is used up: another transaction at it was executed, so this one can’t execute any more.
+                </p>
               )}
               {resent?.relay?.status === 'included' && resent.relay.callSuccess !== false && (
                 <p data-testid="copy-done" data-nonce={resent.nonce}>
@@ -674,50 +645,20 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               )}
               {resigning && resignQ && !act.busy && (
                 <div data-testid="resign-panel" data-nonce={String(resignQ.tx.nonce)}>
-                  <p class="small" data-testid="resign-cost" {...resignQ.mostAttrs}>
+                  <p class="t-small" data-testid="resign-cost" {...resignQ.mostAttrs}>
                     {TEXTS.resignCost(wallet, resignQ.most)}
                   </p>
-                  <p class="small" data-testid="resign-keys" data-left={resignQ.left}>
+                  <p class="t-small" data-testid="resign-keys" data-left={resignQ.left}>
                     {TEXTS.resignKey(resignQ.left, Number(resignQ.tx.nonce))}
                   </p>
-                  <div class="actions row">
-                    <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(resignQ.tx.nonce)} hash={resignQ.quote.safeTxHash} refresh={k} noted label={TEXTS.resignHold} onDone={doResign}>
-                      <HoldGate need={(listed.hits ?? []).length > 0 || removesGuard(t, props.safe)} label={TEXTS.resignHold} onDone={doResign} testid="hold-resign">
-                        <button type="button" data-testid="resign-sign" onClick={doResign}>
-                          {TEXTS.resignSign}
-                        </button>
-                      </HoldGate>
-                    </LastKeyGate>
-                    <button
-                      type="button"
-                      class="secondary"
-                      data-testid="resign-keep"
-                      onClick={() => {
-                        setResigning(false)
-                        setResignQ(null)
-                      }}
-                    >
-                      Keep it
-                    </button>
-                  </div>
                 </div>
               )}
               {rejecting && !act.busy && (
                 <div data-testid="reject-panel">
-                  <p class="small" data-testid="reject-what">
+                  <p class="t-small" data-testid="reject-what">
                     {TEXTS.reject(Number(t.nonce), col?.threshold ?? 1)}
                   </p>
                   {leftAt(keys) !== null && <KeysNotice nonce={Number(t.nonce)} left={leftAt(keys)!} />}
-                  <div class="actions row">
-                    <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} refresh={k} noted={leftAt(keys) !== null} label="Hold to sign the cancel" onDone={doReject}>
-                    <button type="button" data-testid="reject-sign" onClick={doReject}>
-                      Sign the cancel
-                    </button>
-                    </LastKeyGate>
-                    <button type="button" class="secondary" onClick={() => setRejecting(false)}>
-                      Keep it
-                    </button>
-                  </div>
                 </div>
               )}
               {rejected && (
@@ -732,6 +673,80 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               )}
             </Panel>
           )}
+          {/* the decision at hand, pinned: confirm, send, a copy that pays the relayer, reject or
+              replace; or the cancel or the copy to sign */}
+          {!rec.isExecuted && (
+            <ScreenFoot testid="tx-foot">
+              {act.busy ? (
+                <Progress step={act.step} started={act.started} />
+              ) : rejecting ? (
+                <>
+                  <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} refresh={k} noted={leftAt(keys) !== null} label="Hold to sign the cancel" onDone={doReject}>
+                    <button class="btn btn--primary" type="button" data-testid="reject-sign" onClick={doReject}>
+                      Sign the cancel
+                    </button>
+                  </LastKeyGate>
+                  <button type="button" class="btn btn--secondary" onClick={() => setRejecting(false)}>
+                    Keep it
+                  </button>
+                </>
+              ) : resigning ? (
+                resignQ && (
+                  <>
+                    <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(resignQ.tx.nonce)} hash={resignQ.quote.safeTxHash} refresh={k} noted label={TEXTS.resignHold} onDone={doResign}>
+                      <HoldGate need={(listed.hits ?? []).length > 0 || removesGuard(t, props.safe)} label={TEXTS.resignHold} onDone={doResign} testid="hold-resign">
+                        <button class="btn btn--primary" type="button" data-testid="resign-sign" onClick={doResign}>
+                          {TEXTS.resignSign}
+                        </button>
+                      </HoldGate>
+                    </LastKeyGate>
+                    <button
+                      type="button"
+                      class="btn btn--secondary"
+                      data-testid="resign-keep"
+                      onClick={() => {
+                        setResigning(false)
+                        setResignQ(null)
+                      }}
+                    >
+                      Keep it
+                    </button>
+                  </>
+                )
+              ) : (
+                <>
+                  {!mineValid && hashOk && !refused && !resign && !resent && col && Number(t.nonce) >= col.nonce && listed.hits !== null && (
+                    <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} hash={props.hash} refresh={k} noted={leftAt(keys) !== null} label={listed.hits.length > 0 ? 'Hold to confirm anyway' : 'Hold to confirm'} onDone={doConfirm}>
+                      <HoldGate need={listed.hits.length > 0 || removesGuard(t, props.safe)} label={listed.hits.length > 0 ? 'Hold to confirm anyway' : 'Hold to confirm'} onDone={doConfirm} testid="hold-confirm">
+                        <button class="btn btn--primary" type="button" data-testid="confirm" onClick={doConfirm}>
+                          Confirm with this browser
+                        </button>
+                      </HoldGate>
+                    </LastKeyGate>
+                  )}
+                  {ready && relayable && !handedIn && listed.hits !== null && (
+                    <HoldGate need={listed.hits.length > 0} label="Hold to send anyway" onDone={doRelay} testid="hold-execute">
+                      <button class="btn btn--primary" type="button" data-testid="execute" onClick={doRelay}>
+                        Send through the relayer
+                      </button>
+                    </HoldGate>
+                  )}
+                  {resign && !resent && (
+                    <button class="btn btn--primary" type="button" data-testid="resign" onClick={openResign}>
+                      {TEXTS.resignButton}
+                    </button>
+                  )}
+                  {/* never on an entry whose fields don't hash to its hash (#69): a cancel there would replace what is valid at its nonce */}
+                  {!rejected && !resent && hashOk === true && decoding.decoded.kind !== 'cancel' && col && Number(t.nonce) >= col.nonce && canCancel(keys) && (
+                    <button type="button" class="btn btn--secondary" data-testid="reject" onClick={() => setRejecting(true)}>
+                      Reject…
+                    </button>
+                  )}
+                  {!rejected && !resent && hashOk === true && col && Number(t.nonce) >= col.nonce && <ReplaceAction chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} keys={keys} hash={props.hash} />}
+                </>
+              )}
+            </ScreenFoot>
+          )}
           {rec.isExecuted && done?.tx && (
             <p class="okline" data-testid="done" data-tx={done.tx}>
               {done.text} <Explorer base={c.explorer} tx={done.tx} />
@@ -741,4 +756,10 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
       )}
     </Screen>
   )
+}
+
+/** Where a team's signing stands, its step bar: proposed, its signatures (their count is in the
+ * screen's Signatures), the relayer, executed. */
+function txSteps(executed: boolean, ready: boolean): StepSpec {
+  return { label: 'Where this transaction stands', steps: ['Proposed', 'Signatures', 'Through the relayer', 'Executed'], at: executed ? 4 : ready ? 2 : 1 }
 }

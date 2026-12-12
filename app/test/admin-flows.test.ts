@@ -49,7 +49,7 @@ async function refusedBeforeSigning(w: World, f: () => Promise<unknown>, re: Reg
 const transfer = (nonce: bigint, value = 10n ** 15n) => safeTx({ to: randAddress(), value, nonce })
 
 describe('adminConfirm', () => {
-  it('confirms another owner’s proposal: checked, recorded, signed, checked by the owner contract, in the relayer’s queue and then Safe’s service', async () => {
+  it('confirms another signer’s proposal: checked, recorded, signed, checked by the signer contract, in the relayer’s queue and then Safe’s service', async () => {
     const w = await adminWorld()
     const h = await w.propose(w.others[0], transfer(5n))
     expect(await adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step)).toEqual({ note: undefined, slot: 0 })
@@ -59,7 +59,7 @@ describe('adminConfirm', () => {
       'Checking the Safe and this browser’s key',
       'Checking for signatures this browser doesn’t know (the stale-log check)',
       SIGNING,
-      'Your owner contract checks the signature',
+      'Your Winterlock signer contract checks the signature',
       'Recording the confirmation in the relayer’s queue',
       'Sending it to Safe’s Transaction Service too',
     ])
@@ -74,7 +74,7 @@ describe('adminConfirm', () => {
     expect(c.sigs.map((s) => s.owner).sort()).toEqual([getAddress(w.dev.owner), w.others[0].address].sort())
   })
 
-  it('a second time: the queue holds this owner’s confirmation that counts, and no key is used', async () => {
+  it('a second time: the queue holds this signer’s confirmation that counts, and no key is used', async () => {
     const w = await adminWorld()
     const h = await w.propose(w.others[0], transfer(5n))
     await adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step)
@@ -84,7 +84,7 @@ describe('adminConfirm', () => {
     expect(w.relayer.queue.writes).toHaveLength(writes)
   })
 
-  it('a confirmation of this owner from its key in another slot: the note names that slot, and no key is used', async () => {
+  it('a confirmation of this signer from its key in another slot: the note names that slot, and no key is used', async () => {
     const w = await adminWorld()
     const h = await w.propose(w.others[0], transfer(5n))
     await adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step)
@@ -95,7 +95,7 @@ describe('adminConfirm', () => {
     b[97 + 63] = 3
     mine.signature = toHex(b)
     w.chain.ownerCheck(w.owner.address, () => true)
-    expect(await adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step)).toEqual({ note: 'Your owner already confirmed it with the key in slot 3: the Safe counts each owner once.' })
+    expect(await adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step)).toEqual({ note: 'Your Winterlock signer already confirmed it with the key in slot 3: the Safe counts each signer once.' })
     expect(await w.uses()).toHaveLength(1)
   })
 
@@ -120,7 +120,7 @@ describe('adminConfirm', () => {
       expect(mineAt(w, w.relayer.queue, hashes[4])).toBeDefined()
     })
 
-    it('this owner’s own proposals at the nonce, as many as the relayer keeps of one owner', async () => {
+    it('this signer’s own proposals at the nonce, as many as the relayer keeps of one signer', async () => {
       const w = await adminWorld()
       // listed as this owner's: the queue takes the proposer from the signer
       for (const v of [1n, 2n]) {
@@ -128,7 +128,7 @@ describe('adminConfirm', () => {
         w.relayer.queue.put(listing(w.address, t, w.hash(t), { proposer: getAddress(w.dev.owner) }))
       }
       const h = await w.propose(w.others[0], transfer(5n, 3n), w.service)
-      await refusedBeforeSigning(w, () => adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step), /^The relayer’s queue holds 2 proposals of yours at nonce 5, its most for one owner\./)
+      await refusedBeforeSigning(w, () => adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step), /^The relayer’s queue holds 2 proposals of yours at nonce 5, its most for one signer\./)
     })
 
     it('a relayer whose terms name no limits: five at a nonce', async () => {
@@ -169,16 +169,16 @@ describe('adminConfirm', () => {
       await refusedBeforeSigning(w, () => adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step), /^The Safe computes 0x0909.* for these fields, not 0x[0-9a-f]{64}: refusing\.$/)
     })
 
-    it('the chain, the owner and its tree as this browser expects them, or nothing is signed', async () => {
+    it('the chain, the signer and its tree as this browser expects them, or nothing is signed', async () => {
       const cases: [bigint, (w: World) => void, RegExp][] = [
         // the Safe's nonce moved past it
         [5n, (w) => (w.safe.nonce = 6), /^Nonce 5 is used already \(the Safe is at nonce 6\)\.$/],
         // the browser's owner taken out of the Safe
-        [5n, (w) => (w.safe.owners = w.others.map((a) => a.address)), /isn’t an owner of this Safe\.$/],
+        [5n, (w) => (w.safe.owners = w.others.map((a) => a.address)), /isn’t a signer of this Safe\.$/],
         // an admin operation this browser knows, not applied on the chain
         [5n, (w) => (w.owner.counter = 2), /^Sepolia has applied 2 of the 3 admin operations this browser knows\./],
         // the slot holds another key now
-        [5n, (w) => (w.owner.slots[w.dev.slot]!.key = toHex(new Uint8Array(32).fill(7))), /^Slot 2 of your owner no longer holds this browser’s key on Sepolia/],
+        [5n, (w) => (w.owner.slots[w.dev.slot]!.key = toHex(new Uint8Array(32).fill(7))), /^Slot 2 of your Winterlock signer no longer holds this browser’s key on Sepolia/],
         // the owner holds no tree for the Safe
         [5n, (w) => (w.owner.trees = []), /^This browser has no key tree for this Safe on this chain: join the Safe first\.$/],
         // a nonce past the tree's (5 to 12)
@@ -220,19 +220,19 @@ describe('adminConfirm', () => {
     })
   })
 
-  it('the owner contract refuses the signature: the key’s use is recorded, the signature goes nowhere', async () => {
+  it('the signer contract refuses the signature: the key’s use is recorded, the signature goes nowhere', async () => {
     const w = await adminWorld()
     const h = await w.propose(w.others[0], transfer(5n))
     w.chain.ownerCheck(w.owner.address, () => false)
     const before = queues(w)
-    await expect(adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step)).rejects.toThrow('Your owner contract refuses the signature (isValidSignature): not sending it.')
+    await expect(adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step)).rejects.toThrow('Your Winterlock signer contract refuses the signature (isValidSignature): not sending it.')
     expect((await w.uses()).map((u) => u.hash)).toEqual([h])
     expect(queues(w)).toBe(before)
   })
 })
 
 describe('adminProposeTx', () => {
-  it('a quoted transfer: signed at the next free nonce, recorded in the relayer’s queue as this owner’s, then proposed at Safe’s service', async () => {
+  it('a quoted transfer: signed at the next free nonce, recorded in the relayer’s queue as this signer’s, then proposed at Safe’s service', async () => {
     const w = await adminWorld()
     const to = randAddress()
     const q = await quoteTransfer(w.env, w.chain.id, w.address, { to, amount: 10n ** 15n })
@@ -266,7 +266,7 @@ describe('adminProposeTx', () => {
     expect(w.relayer.queue.get(p.hash)).toBeDefined()
   })
 
-  it('no room for another proposal of this owner at the nonce: refused before signing', async () => {
+  it('no room for another proposal of this signer at the nonce: refused before signing', async () => {
     const w = await adminWorld()
     for (const v of [1n, 2n]) {
       const t = transfer(5n, v)
@@ -313,7 +313,7 @@ describe('adminReject', () => {
     expect(mineAt(w, w.relayer.queue, hb)).toBeDefined()
   })
 
-  it('this owner’s cancel at the nonce already in the queue: confirmed again, not a second one', async () => {
+  it('this signer’s cancel at the nonce already in the queue: confirmed again, not a second one', async () => {
     const w = await adminWorld()
     const first = await adminReject(w.env, w.dev, w.chain.id, w.address, 5, w.step)
     const again = await adminReject(w.env, w.dev, w.chain.id, w.address, 5, w.step)

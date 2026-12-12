@@ -35,7 +35,7 @@ export const QUEUE_TEXTS = {
   /** the Relayer panel's queues (data-testid="queue-hosts", data-queues="two"): Safe's service on,
    * and run on each chain; `on`, the chains it runs on where it doesn't run on all */
   queuesTwo: (queue: string, service: string, on?: string) =>
-    `Proposals and confirmations go to two queues: first the relayer’s, at ${queue}, which must record each signature before this browser gives it out; then a copy to Safe’s Transaction Service, at ${service}${on ? ` (on ${on})` : ''}, for co-owners who use Safe’s app. Before it signs, this browser reads both and the chain for signatures it doesn’t know of.`,
+    `Proposals and confirmations go to two queues: first the relayer’s, at ${queue}, which must record each signature before this browser gives it out; then a copy to Safe’s Transaction Service, at ${service}${on ? ` (on ${on})` : ''}, for co-signers who use Safe’s app. Before it signs, this browser reads both and the chain for signatures it doesn’t know of.`,
   /** after queuesTwo: the chains Safe's service doesn't run on (data-queues="two") */
   queuesNoServiceOn: (chains: string) => `On ${chains}, Safe runs no Transaction Service: there the relayer’s queue is the only one.`,
   /** data-queues="one": Safe's service switched off (nothing more is said of it), or run on none
@@ -346,13 +346,13 @@ async function toRelayer(write: () => Promise<void>, step: (label: string) => vo
  * chain it doesn't serve, it gets none. */
 async function mirror(q: Queues, write: (w: ServiceWriter) => Promise<void>): Promise<string | undefined> {
   if (!chainById(q.chainId).service) return noSafeAppLine(chainById(q.chainId).name)
-  if (!q.service) return `${SAFE_SERVICE} is switched off in Settings: it got no copy, and co-owners who use Safe’s app don’t see it there. The relayer’s queue holds it.`
+  if (!q.service) return `${SAFE_SERVICE} is switched off in Settings: it got no copy, and co-signers who use Safe’s app don’t see it there. The relayer’s queue holds it.`
   const w = q.service.write
   try {
     await write(w)
     return undefined
   } catch (e) {
-    return `${SAFE_SERVICE} didn’t take it (${why(e)}). The relayer’s queue holds it; co-owners who use Safe’s app don’t see it there.`
+    return `${SAFE_SERVICE} didn’t take it (${why(e)}). The relayer’s queue holds it; co-signers who use Safe’s app don’t see it there.`
   }
 }
 
@@ -419,5 +419,5 @@ export async function roomAt(q: Queues, safe: Address, tx: SafeTx, hash: Hex, ow
     throw new Refused(`The relayer’s queue holds ${counted.length} transactions at nonce ${nonce}, its most for one nonce. Confirm one of them, or reject them all${L.cancelsApart ? ': a rejection still has room' : ''}.`)
   const yours = counted.filter(mine).length
   if (L.perOwnerPerNonce !== undefined && yours >= L.perOwnerPerNonce)
-    throw new Refused(`The relayer’s queue holds ${yours} proposals of yours at nonce ${nonce}, its most for one owner. Propose at the next nonce, or reject them${L.cancelsApart ? ': a rejection still has room' : ''}.`)
+    throw new Refused(`The relayer’s queue holds ${yours} proposals of yours at nonce ${nonce}, its most for one signer. Propose at the next nonce, or reject them${L.cancelsApart ? ': a rejection still has room' : ''}.`)
 }

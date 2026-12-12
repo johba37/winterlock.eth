@@ -204,7 +204,7 @@ export async function quoteResign(env: Env, dev: AdminDeviceRecord, chainId: num
   const nonce = Number(tx.nonce)
   const ctx = await ctxFor(env.db, chainId)
   const st = await safeState(ctx, safe)
-  if (st.threshold !== 1) throw new Refused(`This Safe needs ${st.threshold} owners’ signatures: a transaction signed again needs theirs again too.`)
+  if (st.threshold !== 1) throw new Refused(`This Safe needs ${st.threshold} signers’ signatures: a transaction signed again needs theirs again too.`)
   const c = await nonceChoices(env, dev, chainId, safe)
   const why = refusal(c, nonce, 'resign')
   if (why) throw new Refused(why)

@@ -26,7 +26,7 @@ const snap = async (p: Page, name: string) => {
 }
 const SAFE_ABI = parseAbi(['function getOwners() view returns (address[])', 'function getThreshold() view returns (uint256)'])
 
-test.describe('AdminOwner: a Safe’s owners and threshold', () => {
+test.describe('AdminOwner: a Safe’s signers and threshold', () => {
   const chain = new LocalChain()
   const relayer = new TestRelayer()
 
@@ -86,7 +86,7 @@ test.describe('AdminOwner: a Safe’s owners and threshold', () => {
     await expect(tid(p, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
   }
 
-  test('a 1-of-1 Safe becomes 2-of-2 with a second Winterlock owner; both sign; the threshold goes back to 1', async ({ browser, baseURL }) => {
+  test('a 1-of-1 Safe becomes 2-of-2 with a second Winterlock signer; both sign; the threshold goes back to 1', async ({ browser, baseURL }) => {
     test.setTimeout(900_000)
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
     const a = await member(browser, baseURL!, svc)
@@ -97,7 +97,7 @@ test.describe('AdminOwner: a Safe’s owners and threshold', () => {
     // the first member adds the second's owner, which has no code here yet, with threshold 2
     await a.p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
     await tid(a.p, 'go-owners').click()
-    await expect(tid(a.p, 'owners-list')).toContainText('1 of 1 owner must sign', { timeout: 60_000 })
+    await expect(tid(a.p, 'owners-list')).toContainText('1 of 1 signer must sign', { timeout: 60_000 })
     await expect(tid(a.p, 'owner-0')).toHaveAttribute('data-kind', 'you')
     await tid(a.p, 'add-owner').click()
     await tid(a.p, 'owner-input').fill(b.owner)
@@ -111,7 +111,7 @@ test.describe('AdminOwner: a Safe’s owners and threshold', () => {
     await expect(tid(a.p, 'owner-change-after')).toHaveAttribute('data-threshold', '2')
     await expect(a.p.locator('[data-testid="after-owner"][data-kind="no-code"]')).toHaveCount(1)
     await expect(tid(a.p, 'owner-change-warnings')).toContainText('has no code on Sepolia')
-    await expect(tid(a.p, 'owner-change-warnings')).toContainText('Every owner must sign from now on (2 of 2)')
+    await expect(tid(a.p, 'owner-change-warnings')).toContainText('Every signer must sign from now on (2 of 2)')
     await snap(a.p, '1-add-review')
     await tid(a.p, 'sign-send').click()
     await expect(tid(a.p, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
@@ -122,7 +122,7 @@ test.describe('AdminOwner: a Safe’s owners and threshold', () => {
     await join(b.p, baseURL!, safe)
     const before = await chain.client().getBalance({ address: BOB })
     await a.p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
-    await expect(tid(a.p, 'safe-state')).toContainText('2 of 2 owners', { timeout: 60_000 })
+    await expect(tid(a.p, 'safe-state')).toContainText('2 of 2 signers', { timeout: 60_000 })
     await tid(a.p, 'new-transfer').click()
     await tid(a.p, 'to-input').fill(BOB)
     await tid(a.p, 'amount-input').fill('0.01')
@@ -134,7 +134,7 @@ test.describe('AdminOwner: a Safe’s owners and threshold', () => {
 
     // the first proposes the threshold back to 1; the second sees it in plain words, with its checks
     await a.p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/owners`)
-    await expect(tid(a.p, 'owners-list')).toContainText('2 of 2 owners must sign', { timeout: 60_000 })
+    await expect(tid(a.p, 'owners-list')).toContainText('2 of 2 signers must sign', { timeout: 60_000 })
     await tid(a.p, 'change-threshold').click()
     await tid(a.p, 'threshold-input').selectOption('1')
     await tid(a.p, 'owner-review').click()
@@ -146,11 +146,11 @@ test.describe('AdminOwner: a Safe’s owners and threshold', () => {
     await expect(tid(b.p, 'tx-summary')).toHaveAttribute('data-change', 'threshold', { timeout: 60_000 })
     await expect(tid(b.p, 'owner-change-after')).toHaveAttribute('data-threshold', '1', { timeout: 60_000 })
     await expect(b.p.locator('[data-testid="after-owner"][data-kind="winterlock"]')).toHaveCount(1)
-    await expect(tid(b.p, 'owner-change-warnings')).toContainText('Any one owner alone can move everything')
+    await expect(tid(b.p, 'owner-change-warnings')).toContainText('Any one signer alone can move everything')
     await snap(b.p, '2-threshold-proposal')
     await confirmAndSend(b.p, baseURL!, safe, h)
     await b.p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/owners`)
-    await expect(tid(b.p, 'owners-list')).toContainText('1 of 2 owners must sign', { timeout: 60_000 })
+    await expect(tid(b.p, 'owners-list')).toContainText('1 of 2 signers must sign', { timeout: 60_000 })
     await snap(b.p, '3-owners')
     expect(await threshold(safe)).toBe(1)
   })

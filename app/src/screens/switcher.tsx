@@ -16,8 +16,8 @@ import { chainById, enabledChains } from '../lib/chains'
 import { type Chosen, currentSafe, watchChosen } from '../lib/current'
 import { isMade, isSoloSafe, soloSafe } from '../lib/solo'
 import { lock, vaultView } from '../lib/vault'
-import { safeName, shortAddress } from '../lib/wallet-view'
-import { go } from '../ui'
+import { safeName } from '../lib/wallet-view'
+import { Chevron, Glyph, ShortAddr, go } from '../ui'
 
 const TEXTS = {
   /** the menu's entry that locks Winterlock, as Settings' "Lock now" does */
@@ -42,7 +42,7 @@ export function Blockie(props: { address: string; size?: number }) {
     b.cells.reduce((d, c, i) => (c === v ? `${d}M${i % 8} ${Math.floor(i / 8)}h1v1h-1z` : d), '')
   const size = props.size ?? 24
   return (
-    <svg class="blk" width={size} height={size} viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true">
+    <svg class="switcher__picture" width={size} height={size} viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true">
       <rect width="8" height="8" fill={b.bgcolor} />
       <path d={path(1)} fill={b.color} />
       <path d={path(2)} fill={b.spotcolor} />
@@ -113,7 +113,7 @@ export function SafeSwitch() {
   useEffect(() => {
     if (!open) return
     const close = (e: MouseEvent) => {
-      if (!(e.target as Element | null)?.closest?.('.safeswitch')) setOpen(false)
+      if (!(e.target as Element | null)?.closest?.('.switcher')) setOpen(false)
     }
     document.addEventListener('click', close)
     return () => document.removeEventListener('click', close)
@@ -122,7 +122,15 @@ export function SafeSwitch() {
   if (!owner || list === null || hash === '#/dapp') return null
   // a team Safe's name carries its short address (#69): its line under the name would repeat it
   const own = (s: { safe: Address }) => isSoloSafe(s.safe, owner)
-  const name = (s: { safe: Address }) => safeName(own(s), getAddress(s.safe))
+  // a team Safe's name is its address cut short, both ends stressed (lib/wallet-view.ts, safeName)
+  const name = (s: { safe: Address }) =>
+    own(s) ? (
+      safeName(true, s.safe)
+    ) : (
+      <>
+        Safe <ShortAddr value={getAddress(s.safe)} />
+      </>
+    )
   const haveOwn = list.some((s) => isSoloSafe(s.safe, owner))
   /** the member's own wallet while it isn't in the list: its address is known before it is created
    * (lib/solo.ts), and the home offers to make it on this chain */
@@ -133,83 +141,110 @@ export function SafeSwitch() {
     const o = await addOwnSafe(app.env.db, owner!)
     go(`/safe/${o.chain}/${o.safe}`)
   }
-  /** A Safe's name and chain; the member's own wallet before it is created says so (#99). */
-  const label = (s: { chain: number; safe: Address }, testid?: string) => {
-    const uncreated = own(s) && made[madeKey(s)] === false
-    return (
-      <strong data-testid={uncreated ? testid : undefined}>
-        {uncreated ? TEXTS.uncreated.name : name(s)}{' '}
-        <span class="dim">
-          · {chainById(s.chain).name}
-          {uncreated ? ` · ${TEXTS.uncreated.note}` : ''}
-        </span>
-      </strong>
-    )
-  }
+  /** Whether it is the member's own wallet before its first transaction creates it (#99). */
+  const uncreated = (s: { chain: number; safe: Address }) => own(s) && made[madeKey(s)] === false
+  /** A Safe's name, and under it its chain and, for the member's own, its short address; the member's
+   * own wallet before it is created says so (#99). `title`, `meta`: the two lines' classes. */
+  const who = (s: { chain: number; safe: Address }, title: string, meta: string, addressId?: string) => (
+    <>
+      <span class={title}>{uncreated(s) ? TEXTS.uncreated.name : name(s)}</span>
+      <span class={meta}>
+        {chainById(s.chain).name}
+        {uncreated(s) ? ` · ${TEXTS.uncreated.note}` : ''}
+        {own(s) && (
+          <>
+            {' · '}
+            <span data-testid={addressId}>
+              <ShortAddr value={getAddress(s.safe)} />
+            </span>
+          </>
+        )}
+      </span>
+    </>
+  )
   const shown = chosen ?? wallet
   return (
-    <div class="safeswitch">
-      <button type="button" class="safechip" data-testid="safe-switch" data-safe={chosen?.safe ?? ''} aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div class="switcher">
+      <button type="button" class="switcher__toggle" data-testid="safe-switch" data-safe={chosen?.safe ?? ''} aria-expanded={open} onClick={() => setOpen(!open)}>
         {shown ? (
           <>
             <Blockie address={shown.safe} />
-            <span class="who">
-              {label(shown, 'switcher-uncreated')}
-              {own(shown) && <code data-testid="switcher-address">{shortAddress(getAddress(shown.safe))}</code>}
+            <span class="switcher__who" data-testid={uncreated(shown) ? 'switcher-uncreated' : undefined}>
+              {who(shown, 'switcher__name', 'switcher__meta', 'switcher-address')}
             </span>
           </>
         ) : (
-          <span class="who">
-            <strong>No wallet or Safe yet</strong>
+          <span class="switcher__who">
+            <span class="switcher__name">No wallet or Safe yet</span>
           </span>
         )}
-        <span class="caret" aria-hidden="true">
-          ▾
-        </span>
+        <Chevron class="switcher__chevron" />
       </button>
       {open && (
         // a choice closes it, also the one already chosen (the address doesn't change then)
-        <div class="safemenu" data-testid="safe-menu" onClick={() => setOpen(false)}>
-          <p class="label">Your wallet and Safes</p>
-          {list.length === 0 && !wallet && <p class="label">None yet.</p>}
-          {wallet && (
-            // the member's own wallet, not in the list yet: chosen, it is put there and its screen opens
-            <a class="opt" href={`#/safe/${wallet.chain}/${wallet.safe}`} data-testid="menu-wallet" data-safe={wallet.safe} data-made={madeKey(wallet) in made ? (made[madeKey(wallet)] ? 'yes' : 'no') : ''} onClick={makeOwn}>
-              <Blockie address={wallet.safe} size={20} />
-              <span class="who">
-                {label(wallet, 'menu-uncreated')}
-                <code>{shortAddress(wallet.safe)}</code>
-              </span>
-            </a>
-          )}
-          {list.map((s) => {
-            const here = !!chosen && chosen.chain === s.chain && chosen.safe.toLowerCase() === s.safe.toLowerCase()
-            return (
-              <a key={`${s.chain}:${s.safe}`} class="opt" href={`#/safe/${s.chain}/${getAddress(s.safe)}`} data-testid="safe-option" data-safe={getAddress(s.safe)} aria-current={here}>
-                <Blockie address={s.safe} size={20} />
-                <span class="who">
-                  {label(s, 'menu-uncreated')}
-                  {own(s) && <code>{shortAddress(getAddress(s.safe))}</code>}
-                </span>
-                {here && <span aria-label="chosen">✓</span>}
+        <div class="switcher__menu" data-testid="safe-menu" onClick={() => setOpen(false)}>
+          <p class="switcher__label">Your wallet and Safes</p>
+          {list.length === 0 && !wallet && <p class="switcher__label">None yet.</p>}
+          <ul class="list">
+            {wallet && (
+              // the member's own wallet, not in the list yet: chosen, it is put there and its screen opens
+              <li>
+                <a class="list-row list-row--link" href={`#/safe/${wallet.chain}/${wallet.safe}`} data-testid="menu-wallet" data-safe={wallet.safe} data-made={madeKey(wallet) in made ? (made[madeKey(wallet)] ? 'yes' : 'no') : ''} onClick={makeOwn}>
+                  <Blockie address={wallet.safe} size={20} />
+                  <span class="list-row__main" data-testid={uncreated(wallet) ? 'menu-uncreated' : undefined}>
+                    {who(wallet, 'list-row__title', 'list-row__meta')}
+                  </span>
+                  <Chevron />
+                </a>
+              </li>
+            )}
+            {list.map((s) => {
+              const here = !!chosen && chosen.chain === s.chain && chosen.safe.toLowerCase() === s.safe.toLowerCase()
+              return (
+                <li key={`${s.chain}:${s.safe}`}>
+                  <a class="list-row list-row--link" href={`#/safe/${s.chain}/${getAddress(s.safe)}`} data-testid="safe-option" data-safe={getAddress(s.safe)} aria-current={here}>
+                    <Blockie address={s.safe} size={20} />
+                    <span class="list-row__main" data-testid={uncreated(s) ? 'menu-uncreated' : undefined}>
+                      {who(s, 'list-row__title', 'list-row__meta')}
+                    </span>
+                    {here ? (
+                      <span class="state-mark state-mark--protected">
+                        <Glyph id="state-yes" />
+                        Open
+                      </span>
+                    ) : (
+                      <Chevron />
+                    )}
+                  </a>
+                </li>
+              )
+            })}
+            <li>
+              <a class="list-row list-row--link" href="#/join" data-testid="menu-join">
+                <span class="list-row__title">Join a team’s Safe</span>
+                <Chevron />
               </a>
-            )
-          })}
-          <a class="opt" href="#/join" data-testid="menu-join">
-            + Join a team’s Safe
-          </a>
-          <hr />
-          <a class="opt" href="#/owner" data-testid="menu-owner">
-            Your owner and keys
-          </a>
-          <a class="opt" href="#/settings" data-testid="menu-settings">
-            Settings
-          </a>
-          {vaultView(app.env.db).status === 'unlocked' && (
-            <button type="button" class="opt" data-testid="menu-lock" onClick={() => lock(app.env.db)}>
-              {TEXTS.lock}
-            </button>
-          )}
+            </li>
+            <li>
+              <a class="list-row list-row--link" href="#/owner" data-testid="menu-owner">
+                <span class="list-row__title">Your Winterlock signer and keys</span>
+                <Chevron />
+              </a>
+            </li>
+            <li>
+              <a class="list-row list-row--link" href="#/settings" data-testid="menu-settings">
+                <span class="list-row__title">Settings</span>
+                <Chevron />
+              </a>
+            </li>
+            {vaultView(app.env.db).status === 'unlocked' && (
+              <li>
+                <button type="button" class="list-row list-row--link" data-testid="menu-lock" onClick={() => lock(app.env.db)}>
+                  <span class="list-row__title">{TEXTS.lock}</span>
+                </button>
+              </li>
+            )}
+          </ul>
         </div>
       )}
     </div>

@@ -59,7 +59,7 @@ describe('a site that asks for an L2', () => {
     expect(chainRefusals().map((r) => r.origin)).toEqual(['https://other.example'])
     // Sepolia itself is fine; any other chain is refused as before, and the panel isn't told
     expect(await answer(e, DEV, SITE, 1, 'wallet_switchEthereumChain', [{ chainId: toHex(SEP) }])).toBeNull()
-    expect(await failure(answer(e, DEV, SITE, 1, 'wallet_switchEthereumChain', [{ chainId: '0x1' }]))).toMatchObject({ code: CODE.unknownChain, message: expect.stringContaining('only while its owner contract is unaudited') })
+    expect(await failure(answer(e, DEV, SITE, 1, 'wallet_switchEthereumChain', [{ chainId: '0x1' }]))).toMatchObject({ code: CODE.unknownChain, message: expect.stringContaining('only while its signer contract is unaudited') })
     expect(chainRefusals()).toHaveLength(1)
   })
 

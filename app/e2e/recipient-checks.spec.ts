@@ -238,7 +238,7 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'first-time')).toHaveCount(0)
     await expect(tid(page, 'book-offer')).toHaveCount(0)
     await expect(tid(page, 'sign-send')).toHaveCount(0)
-    await expect(tid(page, 'hold-send')).toHaveText('Hold to sign and send anyway')
+    await expect(tid(page, 'hold-send').locator('[data-s="rest"]')).toHaveText('Hold to sign and send anyway')
     // let go early: nothing happens
     await press(page, 'hold-send', 300)
     await page.waitForTimeout(500)
@@ -275,7 +275,7 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'book-offer-fold')).toContainText('A name in your address book doesn’t make it a wallet: Winterlock still warns that it is a contract.')
     await expect(tid(page, 'book-offer')).toBeVisible()
     await expect(tid(page, 'sign-send')).toHaveCount(0)
-    await expect(tid(page, 'hold-send')).toHaveText('Hold to sign and send anyway')
+    await expect(tid(page, 'hold-send').locator('[data-s="rest"]')).toHaveText('Hold to sign and send anyway')
 
     // ETH to a contract that doesn't take it (a test token without a payable function), whose token
     // the wallet holds: refused before the review, naming it as a token that calls itself TST (the
@@ -329,7 +329,7 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'recipient-contract')).toHaveAttribute('data-what', 'tokens', { timeout: 60_000 })
     await expect(tid(page, 'recipient-contract')).toHaveAttribute('data-case', 'tokens')
     await expect(tid(page, 'sign-send')).toHaveCount(0)
-    await expect(tid(page, 'hold-send')).toHaveText('Hold to sign and send anyway')
+    await expect(tid(page, 'hold-send').locator('[data-s="rest"]')).toHaveText('Hold to sign and send anyway')
     // tokens to another token's contract (USDC's, which the wallet doesn't hold but the app knows):
     // the warning, the contract named as a token's, and no offer to add it to the address book
     await review(page, safe, USDC, '1', token)
@@ -403,20 +403,24 @@ test.describe('recipient checks before a transfer', () => {
     await review(page, safe, listed, '0.001')
     await expect(tid(page, 'listed')).toHaveAttribute('data-value', listed, { timeout: 60_000 })
     expect((await tid(page, 'listed').boundingBox())!.y).toBeLessThan((await tid(page, 'recipient-checks').boundingBox())!.y)
-    // what such a list is for, before the dispute text; not offered for the address book
+    // what such a list is for, in a tip under the warning; not offered for the address book
     await expect(tid(page, 'listed-why')).toContainText('phishing, scams or stolen funds')
-    expect((await tid(page, 'listed-why').boundingBox())!.y).toBeLessThan((await tid(page, 'listed-report').boundingBox())!.y)
     await expect(tid(page, 'book-offer')).toHaveCount(0)
     await expect(tid(page, 'first-time')).toHaveCount(0)
-    await expect(tid(page, 'listed')).toContainText(`The address ${listed} is on the Test list warning list (this copy of the list is from 2026-12-01). Winterlock hasn’t checked this listing itself.`)
-    await expect(tid(page, 'listed-report').getByRole('link', { name: 'Test list' })).toHaveAttribute('href', 'https://lists.example/dispute')
-    await expect(tid(page, 'listed-report').getByRole('link', { name: 'open an issue for Winterlock' })).toHaveAttribute('href', 'https://github.com/winterlock-eth/winterlock/issues/new?template=false-listing.yml')
-    await expect(tid(page, 'listed-report')).toHaveText('Listed by mistake? Only the list’s publisher can take it off: report it to Test list. Winterlock can leave the entry out of the copy it carries: open an issue for Winterlock.')
+    // the listing on screen; the list's date and who checked it in the tip of its name
+    await expect(tid(page, 'listed')).toContainText(`${listed} is on the Test list warning list`)
+    await expect(tid(page, 'listed').locator('.term__tip').first()).toHaveText('This copy of the list is from 2026-12-01. Winterlock hasn’t checked this listing itself.')
     await expect(tid(page, 'sign-send')).toHaveCount(0)
-    await expect(tid(page, 'hold-send')).toHaveText('Hold to sign and send anyway')
-    // allowed here, behind a fold that says where to undo it: no warning, the usual button
+    await expect(tid(page, 'hold-send').locator('[data-s="rest"]')).toHaveText('Hold to sign and send anyway')
+    // "Listed by mistake?", folded: where to report it, and the hold that stops the warnings here,
+    // with where to undo it
+    await expect(tid(page, 'listed-report')).toBeHidden()
     await expect(tid(page, 'listed-allow')).toBeHidden()
     await tid(page, 'listed-silence').locator('summary').click()
+    expect((await tid(page, 'listed-why').boundingBox())!.y).toBeLessThan((await tid(page, 'listed-report').boundingBox())!.y)
+    await expect(tid(page, 'listed-report').getByRole('link', { name: 'Test list' })).toHaveAttribute('href', 'https://lists.example/dispute')
+    await expect(tid(page, 'listed-report').getByRole('link', { name: 'open an issue for Winterlock' })).toHaveAttribute('href', 'https://github.com/winterlock-eth/winterlock/issues/new?template=false-listing.yml')
+    await expect(tid(page, 'listed-report')).toHaveText('Only the list’s publisher can take it off: report it to Test list. Winterlock can leave the entry out of the copy it carries: open an issue for Winterlock.')
     await expect(tid(page, 'listed-silence')).toContainText('Settings → Warning lists → “Warn again”')
     await press(page, 'listed-allow', HOLD)
     await expect(tid(page, 'listed')).toHaveCount(0)
@@ -443,7 +447,8 @@ test.describe('recipient checks before a transfer', () => {
     // a listed site asks to connect: the warning, then hold to see the request; a site under a
     // gateway that the list names whole isn't warned about
     await ask(page, 'https://app.listed.example')
-    await expect(tid(page, 'listed')).toContainText('The site app.listed.example is on the Test list warning list, under listed.example (this copy of the list is from 2026-12-01).')
+    await expect(tid(page, 'listed')).toContainText('app.listed.example is on the Test list warning list')
+    await expect(tid(page, 'listed')).toContainText(', under listed.example.')
     await expect(tid(page, 'dapp-connect')).toHaveCount(0)
     await press(page, 'listed-continue', 300)
     await expect(tid(page, 'dapp-connect')).toHaveCount(0)
@@ -462,9 +467,9 @@ test.describe('recipient checks before a transfer', () => {
 
     // a site on the bundled list: the warning names PhishDestroy, and their appeals page
     await ask(page, `https://${BUNDLED_SITE}`)
-    await expect(tid(page, 'listed')).toContainText(
-      `The site ${BUNDLED_SITE} is on the PhishDestroy warning list (this copy of the list is from ${PHISHDESTROY.date}). Winterlock hasn’t checked this listing itself.`,
-    )
+    await expect(tid(page, 'listed')).toContainText(`${BUNDLED_SITE} is on the PhishDestroy warning list`)
+    await expect(tid(page, 'listed').locator('.term__tip').first()).toContainText(`This copy of the list is from ${PHISHDESTROY.date}.`)
+    await tid(page, 'listed-silence').locator('summary').click()
     await expect(tid(page, 'listed-report').getByRole('link', { name: 'PhishDestroy' })).toHaveAttribute('href', 'https://phishdestroy.io/appeals/')
     await expect(tid(page, 'dapp-connect')).toHaveCount(0)
     await tid(page, 'dapp-reject').click()

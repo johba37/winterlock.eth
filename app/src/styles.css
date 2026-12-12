@@ -1,1017 +1,679 @@
-/* Winterlock's look (docs/brand/README.md): plain reading surfaces, amber only for a point
-   revealed once, numbers in mono. Mobile first. */
+/* The app on Alpenglow, Winterlock's design system (design/README.md, "In the extension"): its
+   tokens, base styles and components, then what the app's own markup needs on top of them. Values
+   come from tokens.css only. Light only. Designed for Chrome's 320 px side panel first; the web
+   app's column is up to 640 px. */
 
-@font-face {
-  font-family: 'Atkinson Next';
-  src: url('../../fonts/atkinson-next.woff2') format('woff2-variations'), url('../../fonts/atkinson-next.woff2') format('woff2');
-  font-weight: 200 800;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Atkinson Mono';
-  src: url('../../fonts/atkinson-mono.woff2') format('woff2-variations'), url('../../fonts/atkinson-mono.woff2') format('woff2');
-  font-weight: 200 800;
-  font-display: swap;
-}
+@import '../../design/tokens.css';
+@import '../../design/base.css';
+@import '../../design/components.css';
 
 :root {
-  --bg: #e3e5e4;
-  --surface: #f0f1ef;
-  --ink: #131517;
-  --slate: #4e5458;
-  --frost: #b4bab9;
-  --glacier: #19566e;
-  --lamp: #b36f05;
-  --lamp-ink: #864c00;
-  --breach: #a62c1b;
-  --ok: #2d6a3e;
-  --on-ink: #e3e5e4;
-  --sans: 'Atkinson Next', 'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --mono: 'Atkinson Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-  color-scheme: light dark;
+  color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111315;
-    --surface: #1b1e21;
-    --ink: #efeae0;
-    --slate: #a6a196;
-    --frost: #34383c;
-    --glacier: #86c0d4;
-    --lamp: #f2a73c;
-    --lamp-ink: #f2a73c;
-    --breach: #ff8266;
-    --ok: #8fd19e;
-    --on-ink: #111315;
+
+/* ---- A screen: the screen bar, then the body ------------------------------------------------- */
+
+.screen {
+  container-type: inline-size;
+  max-width: var(--panel-wide);
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin-inline: auto;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.screen-bar__row {
+  padding-top: calc(var(--space-1) + env(safe-area-inset-top));
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-4) var(--space-3);
+}
+
+@container (min-width: 28rem) {
+  .body {
+    padding-inline: var(--space-5);
   }
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
+/* A part of a screen: a ruled section with its heading at h3's size. A caution, a failure or a
+   success is a note (components.css, "Notes"), with no rule above. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: var(--rule-w) solid var(--rule);
 }
-html {
-  -webkit-text-size-adjust: 100%;
+
+.panel.note {
+  max-width: none;
+  padding-top: 0;
+  border-top: 0;
 }
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--ink);
-  font-family: var(--sans);
-  font-size: 1.0625rem;
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
+
+.panel__title {
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-h3);
+  letter-spacing: var(--tracking-h3);
+  color: var(--heading-color);
 }
-a {
-  color: var(--glacier);
-  text-underline-offset: 0.18em;
+
+.note--danger > .panel__title {
+  color: var(--text-danger);
 }
-:focus-visible {
-  outline: 3px solid var(--lamp);
-  outline-offset: 2px;
-  border-radius: 4px;
+
+.body h3 {
+  font-size: var(--text-body);
 }
-code,
-.mono {
-  font-family: var(--mono);
-  font-size: 0.95em;
+
+/* A band edge to edge (components.css, .stratum--bleed) meets the screen bar only as the body's
+   first child: first in a panel, as a signing screen's summary, it keeps the panel's room under
+   the rule. */
+.panel > .stratum--bleed:first-child {
+  margin-top: 0;
+}
+
+/* ---- Lines of text --------------------------------------------------------------------------- */
+
+.error {
+  font-weight: var(--weight-semibold);
+  color: var(--text-danger);
   overflow-wrap: anywhere;
 }
-/* a site's message to sign, as it is: its lines kept, long ones wrapped, scrolled when long */
-pre.message {
-  font-family: var(--mono);
-  font-size: 0.85em;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 40vh;
-  overflow: auto;
-  margin: 0.5rem 0;
-  padding: 0.6rem;
-  border: 1px solid var(--frost);
-  background: var(--bg);
-  border-radius: 6px;
+
+/* A step that worked: the light's colour. */
+.okline {
+  font-weight: var(--weight-semibold);
+  color: var(--text-amber);
 }
-/* the same, whole, in a fold of its own: no scroll box inside the scrolling panel (#81) */
-pre.message.whole {
+
+.warnings {
+  padding-inline-start: var(--space-5);
+  color: var(--text-danger);
+}
+
+.moves {
+  padding-inline-start: var(--space-5);
+}
+
+ol.calls {
+  margin-block: var(--space-1) var(--space-2);
+  padding-inline-start: var(--space-5);
+}
+
+ol.calls li {
+  margin-block: var(--space-2);
+}
+
+.dim {
+  color: var(--text-muted);
+}
+
+/* ---- Actions --------------------------------------------------------------------------------- */
+
+/* The screen's foot (ui.tsx, ScreenFoot) runs from edge to edge of the screen, out of the body's
+   padding, and the screen ends with it. A part that wraps its buttons (a hold gate with its notice)
+   lays them out in the foot's own row. While the board's dock holds the bottom of the window, the
+   foot isn't pinned, where the dock would cover it: it sits in its place at the end, and the screen
+   keeps its room for the dock under it (.with-dock .screen, below). */
+.body .screen-foot {
+  margin-inline: calc(-1 * var(--space-3));
+}
+
+@container (min-width: 28rem) {
+  .body .screen-foot {
+    margin-inline: calc(-1 * var(--space-5));
+  }
+}
+
+.screen:has(.screen-foot:not(:empty)):not(.with-dock *),
+.screen:has(.screen-foot:not(:empty)) .body {
+  padding-bottom: 0;
+}
+
+.with-dock .screen-foot {
+  position: static;
+}
+
+.screen-foot .actions {
+  display: contents;
+}
+
+.screen-foot .actions > .btn {
+  flex: 1 1 auto;
+}
+
+.screen-foot .actions > :not(.btn) {
+  flex: 1 1 100%;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+@container (min-width: 28rem) {
+  .actions.row {
+    flex-direction: row;
+  }
+}
+
+/* ---- Fields: a label above its input (components.css, "Input fields") ------------------------ */
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+  color: var(--text-main);
+}
+
+label > .input {
+  font-weight: var(--weight-regular);
+}
+
+/* A checkbox or a radio button with its words beside it. */
+label.check,
+label.row-label {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-body);
+}
+
+label.row-label.t-small {
+  font-size: var(--text-small);
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  flex: none;
+  accent-color: var(--state-violet);
+}
+
+textarea.input {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono);
+}
+
+/* A section that opens in place, where it isn't yet a disclosure (components.css, "Disclosure"). */
+details:not(.disclosure) > summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+  cursor: pointer;
+}
+
+/* ---- The bars above a screen: a site's request, a batch, a quieted site ---------------------- */
+
+.alerts > .note {
+  margin: var(--space-3);
+}
+
+/* Pairs written as <dt> and <dd> with no row around them: ruled as the rows of a .kv are. */
+.kv > dt {
+  padding-top: var(--space-2);
+}
+
+.kv > dd {
+  padding-bottom: var(--space-2);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+/* ---- The welcome (screens/onboarding.tsx): the opening on sky, the turning mark over the claim
+   and its amber chip, centred ------------------------------------------------------------------- */
+
+.welcome-band {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-4) var(--space-5);
+  text-align: center;
+}
+
+/* "Test funds only": a state chip with its word and no glyph, so the word sits in the middle. */
+.welcome-band .state-mark--chip {
+  padding-inline: var(--space-2);
+}
+
+/* ---- The home (screens/safe-home.tsx): the wallet home (components.css, 30), then rows -------- */
+
+/* A token's amount at the body's size. */
+.token-row__amount {
+  font-size: var(--text-body);
+}
+
+.home-rows > .disclosure {
+  border-top: 0;
+}
+
+/* ---- Receive (screens/receive.tsx): the code and the address on sky, whole and a step larger --- */
+
+.receive-band {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding-block: var(--space-6);
+}
+
+.receive-band .addr-blocks {
+  font-size: var(--text-lead);
+}
+
+/* ---- Send (screens/send.tsx): the amount typed, in DM Mono at h2's size ---------------------- */
+
+.amount-input {
+  font-family: var(--font-mono);
+  font-size: var(--text-h2);
+}
+
+/* ---- A site's request (screens/dapp-ask.tsx): the site that asks, in the display face -------- */
+
+.dapp-origin {
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
+  line-height: var(--leading-h3);
+  color: var(--heading-color);
+  overflow-wrap: anywhere;
+}
+
+/* ---- QR codes, the owner's address and the camera -------------------------------------------- */
+
+.qr-box {
+  display: flex;
+  justify-content: center;
+}
+
+.owner-address code {
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  word-break: break-all;
+}
+
+.owner-address .dim {
+  color: var(--text-muted);
+}
+
+.reader-video {
+  width: 100%;
+  max-height: var(--panel-narrow);
+  background: var(--ink);
+  border-radius: var(--radius);
+}
+
+.reader textarea {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+}
+
+/* ---- Progress (ui.tsx): the signer bands and the words beside them --------------------------- */
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.progress__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* ---- The board: its bar on every screen, and the virtual board ------------------------------- */
+
+.dock {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 3;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: var(--rule-w-strong) solid var(--rule);
+}
+
+.dock-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-label);
+  line-height: var(--leading-label);
+  text-align: center;
+}
+
+.dock-bar.warn span {
+  font-weight: var(--weight-semibold);
+  color: var(--text-violet);
+}
+
+.dock-bar.ok span {
+  color: var(--text-amber);
+}
+
+.with-dock .screen {
+  padding-bottom: calc(var(--space-10) + env(safe-area-inset-bottom));
+}
+
+.with-dock:has(.dock.with-board:not(.closed)) .screen {
+  padding-bottom: calc(var(--board-bar-dock) + env(safe-area-inset-bottom));
+}
+
+/* Beside the page on a wide screen. */
+@media (min-width: 84rem) {
+  .dock.with-board:not(.closed) {
+    inset-inline-start: auto;
+    inset-inline-end: var(--space-6);
+    top: var(--space-10);
+    bottom: auto;
+    width: var(--board-bar-dock);
+    border: var(--rule-w) solid var(--rule);
+    border-radius: var(--radius);
+  }
+
+  .with-dock:has(.dock.with-board:not(.closed)) .screen {
+    padding-bottom: calc(var(--space-10) + env(safe-area-inset-bottom));
+  }
+}
+
+.vboard {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  max-width: var(--board-bar-dock);
+}
+
+.vboard-label {
+  font-size: var(--text-small);
+  text-align: center;
+  color: var(--text-violet);
+}
+
+/* The virtual board's screen: a physical object drawn in the UI. Its pixels are fixed by the
+   board's display, 128 × 64, drawn twice over. */
+canvas.oled {
+  width: 256px;
+  height: 128px;
+  image-rendering: pixelated;
+  background: var(--ink);
+  border: var(--space-1) solid var(--ink-muted);
+  border-radius: var(--radius-object);
+}
+
+.vboard-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.batch-add {
+  margin-top: var(--space-3);
+}
+
+/* ---- Lines and folds ------------------------------------------------------------------------- */
+
+/* A call that fails now, in one colour wherever it is said: a caution's; red is for what Winterlock
+   refuses (screens/balance-changes.tsx). */
+.cautionline {
+  font-weight: var(--weight-semibold);
+  color: var(--text-violet);
+}
+
+/* A short address or a name kept on one line. */
+.nowrap {
+  white-space: nowrap;
+}
+
+/* What a fold holds, spaced as a panel's lines; and paragraphs one after another where no column
+   spaces them. */
+.fold,
+.spaced {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+details > .fold,
+details > .spaced {
+  margin-top: var(--space-2);
+}
+
+/* The message to sign, whole, in a fold of its own: no scroll box inside the scrolling panel. */
+.sign-msg__body.whole {
   max-height: none;
   overflow: visible;
 }
-/* what a fold holds, spaced as a panel's lines */
-.fold {
-  display: grid;
-  gap: 0.6rem;
-  margin-top: 0.6rem;
-}
-details > summary {
-  cursor: pointer;
-}
-h1,
-h2,
-h3,
-p {
-  margin: 0;
+
+/* A part of Settings a link scrolled to, marked for a moment (screens/settings.tsx). */
+[data-shown=''] {
+  outline: var(--focus-w) solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
-.screen {
-  max-width: 40rem;
-  margin: 0 auto;
-  min-height: 100vh;
-  min-height: 100dvh;
-  padding-bottom: calc(2rem + env(safe-area-inset-bottom));
-}
-.top {
-  border-bottom: 1px solid var(--frost);
-  position: sticky;
-  top: 0;
-  background: var(--bg);
-  z-index: 2;
-}
-.bar {
-  display: flex;
+/* ---- Rows with a Safe's picture, outside the switcher's menu --------------------------------- */
+
+.list-row:has(> .switcher__picture) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.75rem;
-  padding: calc(0.75rem + env(safe-area-inset-top)) 1rem 0.75rem;
 }
-/* the Safe switcher (screens/switcher.tsx), under the title */
-.safeswitch {
-  position: relative;
-  padding: 0 1rem 0.7rem;
-}
-button.safechip {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  width: 100%;
-  padding: 0.45rem 0.65rem;
-  border: 1px solid var(--frost);
-  border-radius: 0.5rem;
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  font-weight: 400;
-  text-align: left;
-  cursor: pointer;
-}
-.safechip .blk,
-.safemenu .blk {
-  border-radius: 50%;
-  flex: none;
-}
-.safechip .who,
-.safemenu .who {
+
+/* A queue's entry, with its Hide or Unhide under it (screens/safe-home.tsx). */
+.list > li.entry {
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  flex: 1;
 }
-.safechip .who strong,
-.safemenu .who strong {
-  font-size: 0.95rem;
+
+.list > li.entry > .btn {
+  align-self: flex-end;
 }
-.safechip .who code,
-.safemenu .who code {
-  font-size: 0.8rem;
-  color: var(--slate);
-}
-.safechip .dim,
-.safemenu .dim {
-  color: var(--slate);
-  font-weight: 400;
-}
-.safechip .caret {
-  color: var(--slate);
-}
-.safemenu {
-  position: absolute;
-  left: 1rem;
-  right: 1rem;
-  top: calc(100% - 0.4rem);
-  background: var(--surface);
-  border: 1px solid var(--frost);
-  border-radius: 0.5rem;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
-  padding: 0.35rem;
-  z-index: 20;
-}
-.safemenu .label {
-  margin: 0;
-  padding: 0.35rem 0.5rem 0.2rem;
-  font-size: 0.8rem;
-  color: var(--slate);
-}
-.safemenu .opt {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.5rem;
-  border-radius: 0.35rem;
-  color: var(--ink);
-  text-decoration: none;
-}
-.safemenu .opt:hover,
-.safemenu .opt[aria-current='true'] {
-  background: var(--bg);
-}
-.safemenu button.opt {
-  width: 100%;
-  min-height: 0;
-  border: 0;
-  font-weight: 400;
-  text-align: left;
-}
-.safemenu button.opt:not(:hover) {
-  background: none;
-}
-.safemenu hr {
-  border: 0;
-  border-top: 1px solid var(--frost);
-  margin: 0.35rem 0;
-}
-/* Safes as entries: the owner's screen (screens/admin.tsx), and a Safe found in Find your Safes
-   (screens/find-safes.tsx), its Add at the right */
-.entries {
-  display: grid;
-  gap: 0.5rem;
-}
-.entry,
-.found-head {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-.entry {
-  padding: 0.55rem 0.65rem;
-  border: 1px solid var(--frost);
-  border-radius: 0.5rem;
-  color: var(--ink);
-  text-decoration: none;
-}
-.entry .blk,
-.found-head .blk {
-  border-radius: 50%;
-  flex: none;
-}
-.entry .who,
-.found-head .who {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
-}
-.entry .who code {
-  font-size: 0.8rem;
-  color: var(--slate);
-}
-.entry .dim {
-  color: var(--slate);
-  font-weight: 400;
-}
-/* a found Safe, and a way's answer beyond its Safes: no wider than the panel, at 320 px too (a
-   grid or flex item is at least as wide as its content unless its minimum width is 0) */
+
+/* ---- Find your Safes (screens/find-safes.tsx): one ruled entry per Safe ---------------------- */
+
 .found-list,
 .found,
 .found-head,
 .answer {
   min-width: 0;
 }
+
 .found,
 .answer {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.25rem;
-  padding: 0.6rem 0;
-  border-top: 1px solid var(--frost);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-block: var(--space-3);
+  border-top: var(--rule-w) solid var(--rule);
 }
-/* one of the member's own Safes, first in the list */
+
+/* One of the member's own Safes, first in the list. */
 .found.mine {
-  border-left: 3px solid var(--ok);
-  padding-left: 0.6rem;
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--rule-w-strong) solid var(--state-amber);
 }
-/* a found Safe's row: its picture and short address, whole and on one line, never cut (#97); the
-   button beside them, or under them where there is no room */
+
+/* Its picture and short address, whole and on one line; the button beside them, or under them
+   where there is no room. */
 .found-head {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
 }
+
 .found-head .who {
+  display: flex;
   flex: 1 1 auto;
-  min-width: auto;
+  flex-direction: column;
 }
+
 .found-head .who code {
   white-space: nowrap;
 }
-.found-head button,
-.found-head .button {
+
+.found-head .btn {
   flex: none;
-  min-height: 2.4rem;
-  padding: 0.4rem 0.9rem;
 }
-/* a short address or a name kept on one line */
-.nowrap {
+
+/* ---- A site's requests ----------------------------------------------------------------------- */
+
+/* The bar's Open, with its chevron (screens/dapp-ask.tsx). */
+.dappbar-open {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* A call's description or a guess at its function, with the call (screens/readable.tsx). */
+.readable-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-block: var(--space-1);
+}
+
+/* The batch's screen: a site's requests, each with its Remove (screens/batch.tsx). */
+.batch-item + .batch-item {
+  padding-top: var(--space-2);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+/* The batch's Discard in its summary: a quiet button at the start, not a row. */
+.panel > .btn--quiet {
+  align-self: flex-start;
+}
+
+/* ---- Recipients (screens/recipients.tsx) ----------------------------------------------------- */
+
+/* An address in groups of 4, a line breaking only between groups. */
+code.grouped {
+  font-weight: var(--weight-regular);
+  overflow-wrap: normal;
+}
+
+code.grouped strong {
+  font-weight: var(--weight-bold);
+}
+
+code.grouped .group {
   white-space: nowrap;
 }
-.bar h1 {
-  font-size: 1.15rem;
-  font-weight: 700;
-}
-.bar .back {
-  font-size: 1.8rem;
-  line-height: 1;
-  text-decoration: none;
-  padding: 0 0.35rem;
-}
-.bar .mark {
-  width: 1.6rem;
-  height: 1.6rem;
-  flex: none;
-}
-.mark .ink {
-  fill: var(--ink);
-}
-.mark .lamp {
-  fill: var(--lamp);
-}
-.body {
-  padding: 1rem;
+
+/* An address book entry: the name and address, Remove at the right. */
+.book-entry {
   display: grid;
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
 }
 
-.panel {
-  background: var(--surface);
-  border: 1px solid var(--frost);
-  border-radius: 10px;
-  padding: 1rem;
-  display: grid;
-  gap: 0.6rem;
-}
-.panel h2 {
-  font-size: 1rem;
-  font-weight: 700;
-}
-.panel.warn {
-  border-color: var(--breach);
-}
-.panel.warn h2 {
-  color: var(--breach);
-}
-.panel.ok {
-  border-color: var(--ok);
-}
+/* ---- Settings, Networks (screens/settings.tsx) ----------------------------------------------- */
 
-.muted {
-  color: var(--slate);
-}
-/* paragraphs one after another, spaced, where no grid spaces them: inside a fold (a details
-   element lays its content out as blocks, also in a .panel) */
-.spaced {
-  display: grid;
-  gap: 0.6rem;
-}
-details > .spaced {
-  margin-top: 0.6rem;
-}
-.small {
-  font-size: 0.875rem;
-}
-.error {
-  color: var(--breach);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.okline {
-  color: var(--ok);
-  font-weight: 600;
-}
-.tag {
-  display: inline-block;
-  font-family: var(--mono);
-  font-size: 0.78rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  padding: 0.05rem 0.45rem;
-  border: 1px solid currentColor;
-  border-radius: 4px;
-}
-.tag.amber {
-  color: var(--lamp-ink);
-}
-.tag.red {
-  color: var(--breach);
-}
-.tag.green {
-  color: var(--ok);
-}
-
-button,
-.button {
-  font: inherit;
-  font-weight: 650;
-  border-radius: 8px;
-  border: 1px solid var(--ink);
-  background: var(--ink);
-  color: var(--on-ink);
-  padding: 0.75rem 1rem;
-  min-height: 2.9rem;
-  cursor: pointer;
-  text-align: center;
-  text-decoration: none;
-  display: inline-block;
-}
-button.secondary,
-.button.secondary {
-  background: transparent;
-  color: var(--ink);
-}
-button.hold {
-  position: relative;
-  overflow: hidden;
-}
-button.hold .hold-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: currentColor;
-  opacity: 0.25;
-  pointer-events: none;
-}
-button.hold .hold-label {
-  position: relative;
-}
-button.danger {
-  background: var(--breach);
-  border-color: var(--breach);
-  color: #fff;
-}
-button.link {
-  background: none;
-  border: 0;
-  color: var(--glacier);
-  padding: 0 0.25rem;
-  min-height: 0;
-  font-weight: 600;
-}
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.actions {
-  display: grid;
-  gap: 0.6rem;
-}
-@media (min-width: 30rem) {
-  .actions.row {
-    grid-auto-flow: column;
-    justify-content: start;
-  }
-}
-
-label {
-  display: grid;
-  gap: 0.3rem;
-  font-weight: 600;
-}
-input,
-textarea,
-select {
-  font: inherit;
-  font-weight: 400;
-  color: var(--ink);
-  background: var(--bg);
-  border: 1px solid var(--slate);
-  border-radius: 8px;
-  padding: 0.65rem 0.75rem;
-  width: 100%;
-}
-textarea {
-  min-height: 8rem;
-  font-family: var(--mono);
-}
-
-.addr {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem 0.5rem;
-}
-.addr .label {
-  color: var(--slate);
-  font-size: 0.9rem;
-  width: 100%;
-}
-.addr code.full {
-  font-size: 0.9rem;
-}
-
-.words {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.35rem 1rem;
-  counter-reset: w;
-}
-@media (min-width: 30rem) {
-  .words {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-.words li {
-  font-family: var(--mono);
-  font-size: 1.05rem;
-  counter-increment: w;
-  padding: 0.2rem 0;
-  border-bottom: 1px solid var(--frost);
-}
-.words li::before {
-  content: counter(w, decimal-leading-zero) ' ';
-  color: var(--slate);
-  font-size: 0.85rem;
-}
-
-.progress {
-  display: grid;
-  gap: 0.35rem;
-}
-.track {
-  height: 0.5rem;
-  border-radius: 999px;
-  background: var(--frost);
-  overflow: hidden;
-}
-.track .fill {
-  height: 100%;
-  background: var(--glacier);
-  transition: width 0.2s;
-}
-.track.busy .fill {
-  width: 30%;
-  animation: slide 1.2s ease-in-out infinite;
-}
-@keyframes slide {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(340%);
-  }
-}
-
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 0.5rem;
-}
-/* a queue entry, with its Hide or Unhide under it (#88) */
-.list li.entry {
-  display: grid;
-  gap: 0.2rem;
-}
-.list li.entry > button.link {
-  justify-self: end;
-  font-size: 0.9rem;
-}
-.list a.item,
-.list .item {
-  display: grid;
-  gap: 0.2rem;
-  padding: 0.75rem;
-  border: 1px solid var(--frost);
-  border-radius: 8px;
-  background: var(--bg);
-  color: var(--ink);
-  text-decoration: none;
-}
-.kv {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0.25rem 0.75rem;
-  align-items: baseline;
-}
-.kv dt {
-  color: var(--slate);
-  font-size: 0.9rem;
-}
-.kv dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.nav {
-  display: flex;
-  gap: 1rem;
-  flex-wrap: wrap;
-}
-.qr {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  border-radius: 6px;
-}
-ol.steps {
-  margin: 0;
-  padding-left: 1.25rem;
-  display: grid;
-  gap: 0.35rem;
-}
-.warnings {
-  margin: 0;
-  padding-left: 1.1rem;
-  color: var(--breach);
-}
-
-/* the board: its bar on every screen, and the virtual board's screen and buttons */
-.dock {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 3;
-  background: var(--surface);
-  border-top: 1px solid var(--frost);
-  padding: 0.5rem 1rem calc(0.5rem + env(safe-area-inset-bottom));
-  display: grid;
-  gap: 0.4rem;
-  justify-items: center;
-}
-.dock-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
-  align-items: baseline;
-  justify-content: center;
-  font-size: 0.9rem;
-  text-align: center;
-}
-.dock-bar.warn span {
-  color: var(--lamp-ink);
-  font-weight: 650;
-}
-.dock-bar.ok span {
-  color: var(--ok);
-}
-.with-dock .screen {
-  padding-bottom: calc(5rem + env(safe-area-inset-bottom));
-}
-.with-dock:has(.dock.with-board:not(.closed)) .screen {
-  padding-bottom: calc(19rem + env(safe-area-inset-bottom));
-}
-@media (min-width: 72rem) {
-  /* beside the page on a wide screen */
-  .dock.with-board:not(.closed) {
-    left: auto;
-    top: 5rem;
-    bottom: auto;
-    right: 1.5rem;
-    width: 19rem;
-    border: 1px solid var(--frost);
-    border-radius: 10px;
-  }
-  .with-dock:has(.dock.with-board:not(.closed)) .screen {
-    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
-  }
-}
-.vboard {
-  display: grid;
-  gap: 0.45rem;
-  justify-items: center;
-  max-width: 19rem;
-}
-.vboard-label {
-  font-size: 0.85rem;
-  text-align: center;
-  color: var(--lamp-ink);
-}
-canvas.oled {
-  width: 256px;
-  height: 128px;
-  image-rendering: pixelated;
-  background: #06080a;
-  border: 6px solid #1d2a33;
-  border-radius: 6px;
-}
-.vboard-buttons {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 0.4rem;
-  width: 100%;
-}
-.vboard-buttons button {
-  padding: 0.4rem 0.5rem;
-  min-height: 2.4rem;
-}
-.row-label {
-  display: flex;
-  gap: 0.5rem;
-  align-items: baseline;
-}
-.row-label input[type='radio'],
-.row-label input[type='checkbox'] {
-  width: auto;
-  flex: none;
-}
-/* a box to tick with its sentence beside it, in a form whose labels stack */
-label.check {
-  display: flex;
-  gap: 0.6rem;
-  align-items: flex-start;
-  font-weight: 400;
-}
-label.check input[type='checkbox'] {
-  width: 1.1rem;
-  height: 1.1rem;
-  flex: none;
-  margin: 0.2rem 0 0;
-}
-
-/* Settings, Outside services: each service an entry of the panel, its title smaller than the
-   panel's; a labelled on/off switch; a part of Settings a link scrolled to, marked for a moment */
-.service {
-  display: grid;
-  gap: 0.35rem;
-  padding-top: 0.6rem;
-  border-top: 1px solid var(--frost);
-}
-/* Settings, Networks: the endpoint with Change beside it, the test's result under them (#96) */
+/* The endpoint with Change beside it, what its test found under them (#96). */
 .rpc-line {
   display: flex;
   align-items: baseline;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
+
 .rpc-line > span {
   flex: 1 1 auto;
   min-width: 0;
 }
-.rpc-line button.link {
+
+.rpc-line > .btn {
   flex: none;
-  padding: 0;
 }
+
 .rpc-result {
-  margin-top: 0.2rem;
+  margin-top: var(--space-1);
 }
-/* the links under a chain's result (test it, test the public default, use it): left, like text */
-.rpc-more button.link {
-  display: inline;
-  padding: 0;
-  text-align: left;
+
+/* ---- Settings, Outside services (screens/settings.tsx) --------------------------------------- */
+
+/* Each service ruled, its title smaller than the panel's. */
+.service {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: var(--rule-w) solid var(--rule);
 }
+
 .service h3 {
-  font-size: 0.9375rem;
-  font-weight: 650;
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
 }
-.service details p {
-  margin-top: 0.35rem;
+
+.service details > :not(summary) {
+  margin-top: var(--space-2);
 }
+
 .service details h4 {
-  margin: 0.6rem 0 0;
   font-size: inherit;
-  font-weight: 650;
+  font-weight: var(--weight-semibold);
 }
+
 .service details ul {
-  margin: 0.2rem 0 0;
-  padding-left: 1.1rem;
+  padding-inline-start: var(--space-5);
 }
-.service details li + li {
-  margin-top: 0.25rem;
-}
-.service summary {
-  cursor: pointer;
-  color: var(--glacier);
-  font-weight: 600;
-}
-.service button.link {
-  display: inline;
-  padding: 0;
-  text-align: left;
-}
+
+/* Its on and off: the switch (components.css, "Switch") with "Saved" beside it. */
 .switch-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.15rem 0.75rem;
+  gap: var(--space-1) var(--space-3);
 }
-.switch {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  font-size: 0.9375rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.switch input[role='switch'] {
-  appearance: none;
-  position: relative;
-  flex: none;
-  width: 2.5rem;
-  height: 1.4rem;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--slate);
-  border-radius: 999px;
-  background: var(--frost);
-  cursor: pointer;
-  transition: background 0.15s;
-}
-.switch input[role='switch']::before {
-  content: '';
-  position: absolute;
-  top: 0.15rem;
-  left: 0.15rem;
-  width: 1rem;
-  height: 1rem;
-  border-radius: 50%;
-  background: var(--surface);
-  box-shadow: 0 0 0 1px var(--slate);
-  transition: transform 0.15s;
-}
-.switch input[role='switch']:checked {
-  background: var(--glacier);
-  border-color: var(--glacier);
-}
-.switch input[role='switch']:checked::before {
-  transform: translateX(1.1rem);
-  box-shadow: none;
-}
+
+/* A setting just saved: the light's colour, as a step that worked. */
 .saved {
-  color: var(--ok);
-  font-weight: 600;
-}
-[data-shown] {
-  animation: shown 2s ease-out;
-}
-@keyframes shown {
-  from {
-    box-shadow: 0 0 0 3px var(--lamp);
-  }
-  to {
-    box-shadow: 0 0 0 3px transparent;
-  }
+  font-weight: var(--weight-semibold);
+  color: var(--text-amber);
 }
 
-/* WalletConnect: the bar that says a dapp waits, and a batch's calls */
-/* under the screen's title, in its sticky top (app.tsx): the title and back arrow stay */
-.dappbar {
-  display: flex;
-  gap: 0.75rem;
-  justify-content: space-between;
-  align-items: baseline;
-  padding: 0.6rem 1rem;
-  background: var(--lamp);
-  color: var(--on-ink);
-  font-weight: 650;
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-.dappbar-open {
-  flex: none;
-  text-decoration: underline;
-}
-ol.calls {
-  margin: 0.25rem 0 0.5rem;
-  padding-left: 1.4rem;
-}
-ol.calls li {
-  margin: 0.35rem 0;
-}
-ol.calls li p {
-  margin: 0;
-}
-/* a call's description or a guess at its function, with the call (screens/readable.tsx, #78) */
-.readable-part {
-  margin: 0.3rem 0;
-  display: grid;
-  gap: 0.3rem;
-}
-.readable-part p {
-  margin: 0;
-}
-/* the batch's screen: a site's requests, each with a small Remove (screens/batch.tsx, #79) */
-.batch-item + .batch-item {
-  border-top: 1px solid var(--frost);
-  padding-top: 0.4rem;
-}
-.batch-item button.link,
-.panel > button.link {
-  font-size: 0.9rem;
-}
-/* the batch's Discard in its summary: a small link, not a row */
-.panel > button.link {
-  justify-self: start;
-}
+/* ---- A site's request (screens/dapp-ask.tsx) ------------------------------------------------- */
 
-/* AdminOwner setup (screens/setup.tsx, reader.tsx) */
-.owner-address code {
-  font-size: 1.05em;
-  word-break: break-all;
-  line-height: 1.6;
-}
-.owner-address .dim {
-  opacity: 0.5;
-}
-/* an address in groups of 4, a line breaking only between groups (screens/recipients.tsx) */
-code.grouped {
-  word-break: normal;
-  overflow-wrap: normal;
-  font-weight: 400;
-}
-code.grouped strong {
-  font-weight: 700;
-}
-code.grouped .group {
-  white-space: nowrap;
-}
-code.grouped .dim {
-  opacity: 0.5;
-}
-/* an address book entry: the name and address, "Remove" at the right */
-.book-entry {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.5rem;
-  align-items: center;
-  margin: 0.5rem 0;
-}
-.book-entry p {
-  margin: 0;
-}
-.check-code {
-  font-size: 1.2em;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-.qr-box {
-  display: flex;
-  justify-content: center;
-  margin: 8px 0;
-}
-.reader-video {
-  width: 100%;
-  max-height: 320px;
-  background: #000;
-  border-radius: 8px;
-}
-.reader textarea {
-  width: 100%;
-  font-family: ui-monospace, monospace;
-  font-size: 12px;
-}
-
-/* A Safe's batch of dapp calls (screens/batch.tsx): its bar, and a site quieted after rejections */
-.batchbar {
-  display: block;
-  padding: 0.5rem 1rem;
-  background: var(--glacier);
-  color: var(--on-ink);
-  font-weight: 650;
-  text-align: center;
-  text-decoration: none;
-}
-.batchbar.quiet {
-  margin: 0;
-  background: var(--surface);
-  color: var(--ink);
-  font-weight: 400;
-  border-bottom: 1px solid var(--frost);
-}
-.batch-add {
-  margin-top: 0.75rem;
-}
-
-/* a screen's foot that stays in view at the bottom while the content above it scrolls, and sits in
-   its place at the end (the batch's cost and its Sign, #90); in its place only where the board's
-   dock holds the bottom */
-.foot {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  display: grid;
-  gap: 0.6rem;
-  margin: 0 -1rem;
-  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
-  background: var(--bg);
-  border-top: 1px solid var(--frost);
-}
-.with-dock .foot {
-  position: static;
-  border-top: 0;
-}
-
-/* the last answer, one line above the next request, the rest folded (#90) */
-.answered-last {
-  padding: 0 0.25rem;
-}
+/* The last answer, one line above the next request, the rest folded (#90). */
 .answered-last[open] {
-  display: grid;
-  gap: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
-/* a site's request that appeared by itself: its acting buttons greyed for a moment, Reject and
-   Close not (screens/dapp-ask.tsx, AskGuard; #90); the wrapper lays nothing out itself */
+/* A request that appeared by itself: its acting buttons dimmed for a moment, Reject and Close not
+   (AskGuard, #90); the wrapper lays nothing out itself. */
 .ask-guard {
   display: contents;
 }
-.ask-guard[aria-disabled='true'] button:not(.hold):not([data-testid='dapp-reject']):not([data-testid='dapp-close']) {
-  opacity: 0.5;
+
+.ask-guard[aria-disabled='true'] .btn:not(.btn--hold, [data-testid='dapp-reject'], [data-testid='dapp-close']) {
+  opacity: var(--disabled-opacity);
   cursor: default;
 }

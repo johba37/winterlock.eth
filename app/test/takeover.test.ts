@@ -47,7 +47,7 @@ const TERMS = refundTerms({ chains: [{ chainId: 11155111, name: 'Sepolia', curre
 const tx = (f: Partial<SafeTx>) => safeTx({ to: OTHER, nonce: 3n, ...f })
 
 describe('a call to the Safe itself', () => {
-  it('names what it calls; a cancel passes, and a change of owners where it may', () => {
+  it('names what it calls; a cancel passes, and a change of signers where it may', () => {
     expect(selfCallRefusal({ to: OTHER, value: 0n, data: enableModule }, SAFE, false)).toBeNull()
     expect(selfCallRefusal({ to: SAFE, value: 0n, data: '0x' }, SAFE, false)).toBeNull()
     expect(selfCallRefusal({ to: SAFE, value: 0n, data: enableModule }, SAFE, true)).toBe('enableModule')
@@ -60,20 +60,20 @@ describe('a call to the Safe itself', () => {
     expect(selfCallRefusal({ to: SAFE, value: 0n, data: '0x12345678' }, SAFE, true)).toBe('function 0x12345678')
   })
 
-  it('from a dapp: refused, owner changes included; a cancel passes', () => {
+  it('from a dapp: refused, signer changes included; a cancel passes', () => {
     for (const data of [enableModule, setGuard, setHandler, setup, addOwner]) {
       const r = takeoverRefusal(tx({ to: SAFE, data }), SAFE, 'dapp', null)
       expect(r?.rule).toBe('self')
-      expect(r?.text).toMatch(/Owners screen/)
+      expect(r?.text).toMatch(/Signers screen/)
     }
     expect(takeoverRefusal(cancelTx(SAFE, 3n), SAFE, 'dapp', null)).toBeNull()
     expect(takeoverRefusal(tx({ data: transfer, to: USDC }), SAFE, 'dapp', null)).toBeNull()
   })
 
-  it('from the queue: modules, guard, fallback handler and setup refused; a change of owners or threshold passes', () => {
+  it('from the queue: modules, guard, fallback handler and setup refused; a change of signers or threshold passes', () => {
     for (const data of [enableModule, setGuard, setHandler, setup, '0xdeadbeef' as Hex]) expect(takeoverRefusal(tx({ to: SAFE, data }), SAFE, 'queue', null)?.rule).toBe('self')
     expect(takeoverRefusal(tx({ to: SAFE, data: enableModule }), SAFE, 'queue', null)?.text).toBe(
-      'It calls the Safe itself (enableModule). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. Of the calls a Safe makes to itself, Winterlock signs only these: a cancel (an empty transaction that takes another one’s nonce, so that one can’t execute), a change of owners or threshold, removing a module, a guard or a module guard, and putting back Safe’s default fallback handler. In a batch it signs no change of owners or threshold, and for a site or dapp only a cancel.',
+      'It calls the Safe itself (enableModule). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add a signer. Of the calls a Safe makes to itself, Winterlock signs only these: a cancel (an empty transaction that takes another one’s nonce, so that one can’t execute), a change of signers or threshold, removing a module, a guard or a module guard, and putting back Safe’s default fallback handler. In a batch it signs no change of signers or threshold, and for a site or dapp only a cancel.',
     )
     for (const data of [addOwner, ownerChangeData([OWNER, STRANGER], { kind: 'remove', owner: STRANGER, threshold: 1 }), ownerChangeData([OWNER], { kind: 'threshold', threshold: 1 })]) {
       expect(takeoverRefusal(tx({ to: SAFE, data }), SAFE, 'queue', null)).toBeNull()
@@ -229,7 +229,7 @@ describe('confirming a transaction from the queue', () => {
     expect(await all(db, 'uses')).toEqual([])
   })
 
-  it('lets a cancel, a change of owners and a module’s removal through to the usual checks', async () => {
+  it('lets a cancel, a change of signers and a module’s removal through to the usual checks', async () => {
     const disableModule = encodeFunctionData({ abi: parseAbi(['function disableModule(address prevModule, address module)']), functionName: 'disableModule', args: ['0x0000000000000000000000000000000000000001', STRANGER] })
     for (const t of [cancelTx(SAFE, 3n), tx({ to: SAFE, data: addOwner }), tx({ to: SAFE, data: disableModule }), tx({ gasPrice: 7n, refundReceiver: FEE })]) {
       const { env, dev, hash, chain } = await withQueued(t)

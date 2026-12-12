@@ -45,7 +45,7 @@ test.describe('pictures for the store', () => {
     await p.screenshot({ path: joinPath(SHOTS!, `${name}.png`) })
   }
 
-  test('the welcome, a quote, the home, the switcher and the owner', async ({ browser, baseURL }) => {
+  test('the welcome, a quote, the home, the switcher and the signer', async ({ browser, baseURL }) => {
     test.setTimeout(900_000)
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
     // a side panel's size, at twice the pixels, so the store's pictures stay sharp

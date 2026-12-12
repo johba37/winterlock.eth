@@ -63,7 +63,7 @@ export async function browserAdminKey(): Promise<{ firstAdmin: KeyRef; owner: Ad
   const call = <T>(op: string) => ops[op]({}, () => {}) as T
   call('newAdminPhrase')
   const k = await readAdminKey(call<Uint8Array>('adminInfo'))
-  if (!k.ownerMatches) throw new Error('the owner doesn’t follow from the admin key')
+  if (!k.ownerMatches) throw new Error('the signer doesn’t follow from the admin key')
   const adminSeed = toHex(call<Uint8Array>('adminSeed'))
   call('forget')
   return { firstAdmin: { verifier: getAddress(k.verifier), key: k.key }, owner: getAddress(k.owner), adminSeed }

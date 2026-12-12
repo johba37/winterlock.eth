@@ -160,7 +160,7 @@ describe('a site’s requests', () => {
     const removal = () => answer(e, DEV, SITE, 1, 'eth_sendTransaction', [{ from: SAFE, to: SAFE, data: disable }])
     expect(await failure(removal())).toEqual({
       code: CODE.rejected,
-      message: 'the transaction calls the Safe itself (disableModule). A call to the Safe itself can change its owners, threshold, modules, guard or fallback handler: refused to a site or dapp',
+      message: 'the transaction calls the Safe itself (disableModule). A call to the Safe itself can change its signers, threshold, modules, guard or fallback handler: refused to a site or dapp',
     })
     expect(asks()).toHaveLength(0)
     expect(refusedAsks()).toMatchObject([{ origin: SITE, safe: SAFE, chain: 11155111, method: 'eth_sendTransaction', self: { where: 'the transaction', what: 'disableModule' }, code: CODE.rejected, count: 1 }])

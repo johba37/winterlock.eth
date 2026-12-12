@@ -2,7 +2,7 @@
 // starts on, the wallet's short layout, and when "Waiting for signatures" shows in it.
 
 import { describe, expect, it } from 'vitest'
-import { defaultAsset, plainWallet, showQueue } from '../src/lib/wallet-view'
+import { defaultAsset, keysLow, plainWallet, showWaiting } from '../src/lib/wallet-view'
 
 describe('the asset a new transfer starts on', () => {
   it('is ETH when the Safe holds ETH, whatever else it holds', () => {
@@ -31,10 +31,18 @@ describe('the Winterlock Wallet’s short layout', () => {
     expect(plainWallet(false, 1)).toBe(false)
   })
 
-  it('shows "Waiting for signatures" only while something is pending or a queue is away', () => {
-    expect(showQueue(true, 0, false)).toBe(false)
-    expect(showQueue(true, 1, false)).toBe(true)
-    expect(showQueue(true, 0, true)).toBe(true)
-    expect(showQueue(false, 0, false)).toBe(true)
+  it('shows the row of what waits only while something is pending or a queue is away', () => {
+    expect(showWaiting(0, false)).toBe(false)
+    expect(showWaiting(1, false)).toBe(true)
+    expect(showWaiting(0, true)).toBe(true)
+  })
+
+  it('shows the key tree once a tenth of its nonces are left, or 16', () => {
+    expect(keysLow(512, 512)).toBe(false)
+    expect(keysLow(52, 512)).toBe(false)
+    expect(keysLow(51, 512)).toBe(true)
+    expect(keysLow(16, 64)).toBe(true)
+    expect(keysLow(17, 64)).toBe(false)
+    expect(keysLow(0, 512)).toBe(true)
   })
 })

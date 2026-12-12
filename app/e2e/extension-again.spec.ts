@@ -95,9 +95,9 @@ test('a panel closed after "Keys deleted": the owner still compared, from storag
     // 12 words moved in: the owner they give is compared with the deleted record's
     await tab.goto(app)
     await t(tab, 'go-setup').click({ timeout: 30_000 })
-    await setPassword(tab)
     await t(tab, 'admin-browser').click({ timeout: 30_000 })
-    await t(tab, 'browser-have').click()
+    await setPassword(tab)
+    await t(tab, 'browser-have').click({ timeout: 30_000 })
     await t(tab, 'admin-phrase-input').fill(WORDS)
     await t(tab, 'admin-words-nowhere-else').check()
     await t(tab, 'admin-phrase-submit').click()

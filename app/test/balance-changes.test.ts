@@ -329,7 +329,7 @@ describe('the large outflow, with the gas refund', () => {
 })
 
 describe('the run’s call', () => {
-  it('is execTransaction without the refund, from the owner, with its approved-hash signature', () => {
+  it('is execTransaction without the refund, from the signer, with its approved-hash signature', () => {
     const tx = safeTx({ to: BOB, value: 5n, data: '0xabcd', nonce: 9n, safeTxGas: 70_000n, baseGas: 1n, gasPrice: 2n, gasToken: TOKEN, refundReceiver: OTHER_OWNER })
     const c = runCall(SAFE, tx, OWNER)
     expect(c.from).toBe(OWNER)
@@ -504,7 +504,7 @@ describe('where the estimate stands', () => {
 })
 
 describe('simulate, against a stand-in RPC', () => {
-  it('runs eth_simulateV1 first, with the override, from the first owner, and reads the moves', async () => {
+  it('runs eth_simulateV1 first, with the override, from the first signer, and reads the moves', async () => {
     const s = stand(
       base({
         simulate: () => ok([erc20(TOKEN, SAFE, BOB, 6_000n), eth(ETH_LOG_EIP7708, SAFE, BOB, 300n), eth(ETH_LOG_SIMULATE, SAFE, BOB, 300n), erc20(TOKEN, BOB, OWNER, 1n)]),
@@ -625,7 +625,7 @@ describe('simulate, against a stand-in RPC', () => {
     expect(JSON.stringify(n)).not.toContain('key-in-path')
   })
 
-  it('doesn’t run a used nonce, a Safe with its slots elsewhere, or a Safe without owners', async () => {
+  it('doesn’t run a used nonce, a Safe with its slots elsewhere, or a Safe without signers', async () => {
     const used = stand(base({ simulate: () => ok([]) }))
     expect(await simulate(used.ctx, SAFE, { ...TX, nonce: 3n })).toEqual({ kind: 'used', nonce: 3n })
     expect(used.asked.some((a) => a.method === 'eth_simulateV1')).toBe(false)

@@ -247,7 +247,7 @@ test.describe('AdminOwner: find your Safes', () => {
     await noSideScroll(p)
     await shot(p, '02-service-answer')
     // exact words: the warning before adding a Safe found for the owner
-    await expect(tid(p, 'find-anyone-adds')).toHaveText('Anyone can add your owner to a Safe of theirs without asking you. Add only a Safe you know.')
+    await expect(tid(p, 'find-anyone-adds')).toHaveText('Anyone can add your Winterlock signer to a Safe of theirs without asking you. Add only a Safe you know.')
     const before = await tid(p, 'joined-safe').count()
 
     // "Add", no keys of this browser there: the join flow for it, on its chain, nothing asked yet
@@ -259,7 +259,7 @@ test.describe('AdminOwner: find your Safes', () => {
     // the screen leads with the Safe, its address field folded away under it
     await expect(tid(p, 'join-target')).toHaveAttribute('data-safe', team)
     await expect(tid(p, 'join-safe-input')).toBeHidden()
-    await expect(p.locator('header.bar h1')).toHaveText('Join a Safe')
+    await expect(p.locator('.screen-bar h1')).toHaveText('Join a Safe')
     // setting up is the main action, "Check" a secondary one; the Safe's balance beside its need
     await expect(tid(p, 'join-check')).toHaveClass(/secondary/)
     await expect(tid(p, 'join-ask')).not.toHaveClass(/secondary/)
@@ -275,7 +275,7 @@ test.describe('AdminOwner: find your Safes', () => {
     await expect(tid(p, 'safe-switch')).toHaveAttribute('data-safe', team)
     await expect(tid(p, 'open-safe')).toHaveClass(/\bbutton\b/)
     // the title follows: joined; the field stays folded
-    await expect(p.locator('header.bar h1')).toHaveText('Safe joined')
+    await expect(p.locator('.screen-bar h1')).toHaveText('Safe joined')
     await expect(tid(p, 'join-safe-input')).toBeHidden()
     await noSideScroll(p)
     await shot(p, '04-joined')
@@ -380,8 +380,8 @@ test.describe('AdminOwner: find your Safes', () => {
     await expect(tid(p, 'service-switch-safe-service')).toBeInViewport()
   })
 
-  test('“Ask the relayer”: the Safes it served with the owner, each checked on chain; Add as before', async ({ browser, baseURL }) => {
-    test.skip(!lists, 'needs a relayer build that lists Safes by owner')
+  test('“Ask the relayer”: the Safes it served with the signer, each checked on chain; Add as before', async ({ browser, baseURL }) => {
+    test.skip(!lists, 'needs a relayer build that lists Safes by signer')
     test.setTimeout(600_000)
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
     const p = await (await browser.newContext({ viewport: PANEL })).newPage()

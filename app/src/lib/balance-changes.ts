@@ -409,7 +409,7 @@ export async function simulate(ctx: Ctx, safe: Address, tx: SafeTx): Promise<Sim
 }
 
 async function runAt(ctx: Ctx, safe: Address, tx: SafeTx, st: Awaited<ReturnType<typeof safeState>>): Promise<Simulation> {
-  if (!st.owners.length) return { kind: 'not-run', reason: 'the Safe has no owners to run it as' }
+  if (!st.owners.length) return { kind: 'not-run', reason: 'the Safe has no signers to run it as' }
   const [threshold, nonce] = await Promise.all([ctx.client.getStorageAt({ address: safe, slot: word(THRESHOLD_SLOT) }), ctx.client.getStorageAt({ address: safe, slot: word(NONCE_SLOT) })])
   if (BigInt(threshold ?? '0x0') !== BigInt(st.threshold) || BigInt(nonce ?? '0x0') !== BigInt(st.nonce))
     return { kind: 'not-run', reason: 'this Safe doesn’t keep its threshold and nonce where Safe’s contracts do' }

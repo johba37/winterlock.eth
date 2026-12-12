@@ -89,8 +89,8 @@ export type How = 'relayer' | 'service' | 'enrolled' | 'added' | 'own'
 export const HOW: Record<How, string> = {
   relayer: 'listed by the relayer',
   service: 'listed by Safe’s service',
-  enrolled: 'your owner has keys enrolled there',
-  added: 'it added your owner',
+  enrolled: 'your Winterlock signer has keys enrolled there',
+  added: 'it added your Winterlock signer',
   own: 'your Winterlock Wallet',
 }
 
@@ -231,7 +231,7 @@ export async function serviceSafes(db: IDBDatabase, list: OwnersList, owner: Add
 const NO_SAFE_SERVICE = 'Safe’s Transaction Service doesn’t serve it, so only the relayer’s list was asked there.'
 
 /** A found address's problem when it is a Safe whose getOwners doesn't list the owner now. */
-const NOT_LISTED = 'It doesn’t list your owner now.'
+const NOT_LISTED = 'It doesn’t list your Winterlock signer now.'
 /** ... when its reads revert or return nothing: a contract, but not a Safe. */
 const NOT_A_SAFE = 'It doesn’t answer as a Safe does.'
 
@@ -276,7 +276,7 @@ export async function relayerList(db: IDBDatabase, chain: ChainConfig): Promise<
  * checksummed owner, a limit of 100), so a 400 is the relayer's refusal of the chain. */
 function relayerTrouble(e: unknown, chain: ChainConfig): string {
   if (e instanceof ServiceError) {
-    if (e.status === 404) return 'This relayer doesn’t list Safes by owner.'
+    if (e.status === 404) return 'This relayer doesn’t list Safes by signer.'
     if (e.status === 429) return 'The relayer is busy: try again later.'
     if (e.status === 400) return `The relayer doesn’t serve ${chain.name}.`
   }
@@ -347,10 +347,10 @@ export async function findOnChain(env: { db: IDBDatabase }, owner: Address, step
       const ctx = await ctxFor(env.db, chain.id)
       const head = await ctx.client.getBlockNumber({ cacheTime: 0 })
       const m = new Map<string, How[]>()
-      step(`Searching ${chain.name} for the Safes your owner enrolled keys for`)
+      step(`Searching ${chain.name} for the Safes your Winterlock signer enrolled keys for`)
       const enrolled = await searchBack(ctx, { address: owner, topics: [ENROLLED] }, head)
       for (const l of enrolled.logs) if (l.topics[1] && isAddressEqual(l.address, owner)) add(m, getAddress(`0x${l.topics[1].slice(26)}`), 'enrolled')
-      step(`Searching ${chain.name} for the Safes that added your owner`)
+      step(`Searching ${chain.name} for the Safes that added your Winterlock signer`)
       const added = await searchBack(ctx, { topics: [ADDED_OWNER, pad(owner, { size: 32 }).toLowerCase() as Hex] }, head)
       for (const l of added.logs) if (l.topics[0]?.toLowerCase() === ADDED_OWNER && l.topics[1]?.toLowerCase() === pad(owner, { size: 32 }).toLowerCase()) add(m, getAddress(l.address), 'added')
       const own = soloSafe(owner)

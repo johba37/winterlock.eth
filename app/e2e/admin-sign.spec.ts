@@ -85,7 +85,7 @@ test.describe('AdminOwner: transactions through the relayer', () => {
     await tid(page, 'to-input').fill(BOB)
     await tid(page, 'amount-input').fill('0.01')
     await tid(page, 'review').click()
-    await expect(tid(page, 'relayer-cost')).toContainText('including the first set-up of your owner on this Safe.', { timeout: 60_000 })
+    await expect(tid(page, 'relayer-cost')).toContainText('including the first set-up of your Winterlock signer on this Safe.', { timeout: 60_000 })
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0')
     // the nonce and the setup's gas under Details (#93)
     await expect(tid(page, 'relayer-cost')).not.toContainText('Nonce')
@@ -115,7 +115,7 @@ test.describe('AdminOwner: transactions through the relayer', () => {
       h2,
     )
     confirmAs(h2, await other.sign({ hash: h2 }))
-    await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
     await expect(page.locator(`[data-testid="queue-item"][data-hash="${h2}"]`)).toBeVisible({ timeout: 30_000 })
     await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${h2}`)
     // every listed signature valid: no warning before Confirm (#69)

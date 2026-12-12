@@ -105,7 +105,7 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
 
   const txPage = (p: Page, baseURL: string, safe: Address, h: Hex) => p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${h}`)
 
-  test('a replacement uses the last key; a copy’s cancel is refused; the same owner’s second browser cancels with its own', async ({ browser, baseURL }) => {
+  test('a replacement uses the last key; a copy’s cancel is refused; the same signer’s second browser cancels with its own', async ({ browser, baseURL }) => {
     test.setTimeout(900_000)
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
     const ctxA = await browser.newContext()
@@ -154,14 +154,13 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await expect(tid(a, 'keys-notice')).toHaveAttribute('data-left', '1')
     await expect(tid(a, 'keys-notice')).toContainText('last key at this nonce')
     await expect(tid(a, 'keys-notice')).toContainText('After this, this browser can sign no other transaction at nonce 0.')
-    await expect(tid(a, 'last-key-hold')).toHaveText('Hold to sign and propose')
+    await expect(tid(a, 'last-key-hold').locator('[data-s="rest"]')).toHaveText('Hold to sign and propose')
     await expect(tid(a, 'keys-notice')).toHaveCount(1)
     await expect(tid(a, 'sign-propose')).toHaveCount(0)
-    // what decides right above the hold; how it goes on from here below it (#93)
+    // what decides right above the hold (#93)
     const hold = (await tid(a, 'last-key-hold').boundingBox())!
     expect((await tid(a, 'keys-notice').boundingBox())!.y).toBeLessThan(hold.y)
     expect((await tid(a, 'review-competes').boundingBox())!.y).toBeLessThan(hold.y)
-    expect((await tid(a, 'review-how').boundingBox())!.y).toBeGreaterThan(hold.y)
     // let go early: nothing is signed
     await press(a, 'last-key-hold', 300)
     await a.waitForTimeout(500)
@@ -225,7 +224,7 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await expect(tid(pa, 'keys-notice')).toHaveAttribute('data-left', '1')
     await expect(tid(pa, 'keys-notice')).toContainText('After this, this browser can sign no other transaction at nonce 0.')
     await expect(tid(pa, 'reject-sign')).toHaveCount(0)
-    await expect(tid(pa, 'last-key-hold')).toHaveText('Hold to sign the cancel')
+    await expect(tid(pa, 'last-key-hold').locator('[data-s="rest"]')).toHaveText('Hold to sign the cancel')
     await press(pa, 'last-key-hold', HOLD)
     await expect(tid(pa, 'error')).toContainText('key log is out of date', { timeout: 120_000 })
     await expect(tid(pa, 'error')).toContainText('nonce 0')
@@ -245,7 +244,7 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await expect(tid(b, 'first-time')).toHaveCount(0)
     await expect(tid(b, 'recipient-pending')).toHaveAttribute('data-n', '3')
     await expect(tid(b, 'recipient-pending')).toHaveAttribute('data-nonces', '0')
-    await expect(tid(b, 'recipient-pending')).toContainText('each signed by an owner')
+    await expect(tid(b, 'recipient-pending')).toContainText('each signed by a signer')
     await txPage(b, baseURL!, safe, ho)
     await expect(tid(b, 'nonce-keys')).toHaveAttribute('data-left', '2', { timeout: 60_000 })
     // the relayer's queue holds the owner's two proposals at nonce 0: no third
@@ -256,7 +255,7 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await tid(b, 'reject').click()
     await expect(tid(b, 'reject-panel')).toBeVisible()
     // a 2-of-2: until the cancel is executed, what it cancels can still be
-    await expect(tid(b, 'reject-what')).toContainText('The cancel needs the signatures of 2 owners like any transaction: until it is executed, the pending one can still be.')
+    await expect(tid(b, 'reject-what')).toContainText('The cancel needs the signatures of 2 signers like any transaction: until it is executed, the pending one can still be.')
     await expect(tid(b, 'confirm')).toHaveCount(0)
     await expect(tid(b, 'keys-notice')).toHaveAttribute('data-left', '2')
     await expect(tid(b, 'keys-notice')).toContainText('Signing this uses one and leaves one.')
@@ -273,7 +272,7 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     // it competes with the cancel B signed there (#75)
     await expect(tid(b, 'competes-line')).toHaveAttribute('data-hashes', hc.toLowerCase(), { timeout: 60_000 })
     await expect(tid(b, 'signed-at-link')).toHaveText('your cancel', { timeout: 60_000 })
-    await expect(tid(b, 'last-key-hold')).toHaveText('Hold to confirm')
+    await expect(tid(b, 'last-key-hold').locator('[data-s="rest"]')).toHaveText('Hold to confirm')
     await expect(tid(b, 'confirm')).toHaveCount(0)
     await press(b, 'last-key-hold', 300)
     await b.waitForTimeout(500)
@@ -303,7 +302,7 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     svc.txs.get(hc.toLowerCase())!.confirmations.push({ owner: other.address, signature: await other.sign({ hash: hc }), signatureType: 'EOA', submissionDate: new Date().toISOString() })
     // the queue marks both fully signed transactions at nonce 0: the cancel pays the relayer, the
     // other owner's transfer doesn't
-    await b.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await b.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
     const entry = (h: Hex) => b.locator(`[data-testid="queue-item"][data-hash="${h}" i]`)
     await expect(entry(hc).getByTestId('queue-ready')).toHaveAttribute('data-state', 'send', { timeout: 60_000 })
     await expect(entry(ho).getByTestId('queue-ready')).toHaveAttribute('data-state', 'no-relayer')

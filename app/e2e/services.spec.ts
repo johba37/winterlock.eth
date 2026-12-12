@@ -15,7 +15,7 @@ test('Settings lists the outside services; Safe’s service switched off stays o
   // the services that can't be switched off have no switch
   for (const id of ['rpc', 'relayer', 'walletconnect']) await expect(tid(page, `service-switch-${id}`)).toHaveCount(0)
   // what the relayer learns from Find your Safes
-  await expect(tid(page, 'service-relayer')).toContainText('When you click “Ask the relayer” under Find your Safes, it gets your owner’s address')
+  await expect(tid(page, 'service-relayer')).toContainText('When you click “Ask the relayer” under Find your Safes, it gets your Winterlock signer’s address')
   // 4byte.directory is off until switched on
   await expect(tid(page, 'service-switch-selector-names')).not.toBeChecked()
   await expect(tid(page, 'service-selector-names')).toContainText('Off until you switch it on.')
@@ -25,7 +25,7 @@ test('Settings lists the outside services; Safe’s service switched off stays o
   await expect(queues).toHaveAttribute('data-queues', 'two')
   await expect(queues).toContainText('then a copy to Safe’s Transaction Service, at api.safe.global')
   await tid(page, 'service-switch-safe-service').uncheck()
-  await expect(tid(page, 'service-off-safe-service')).toContainText('co-owners who use Safe’s app don’t see your proposals')
+  await expect(tid(page, 'service-off-safe-service')).toContainText('co-signers who use Safe’s app don’t see your proposals')
   // switched off: the relayer's queue only, and Safe's service isn't mentioned there
   await expect(queues).toHaveAttribute('data-queues', 'one')
   await expect(queues).toContainText('Proposals and confirmations go to one queue, the relayer’s')

@@ -42,7 +42,7 @@ test.describe('AdminOwner: joining a Safe', () => {
     chain.stop()
   })
 
-  test('waits for the owners, then the relayer sets it up', async ({ page, baseURL }) => {
+  test('waits for the signers, then the relayer sets it up', async ({ page, baseURL }) => {
     await useLocalRpc(page, baseURL!, chain.url)
     // the relayer: this run's, on the fork; before the pairing, which it must hold
     await page.goto(`${baseURL}/#/settings`)
@@ -66,7 +66,7 @@ test.describe('AdminOwner: joining a Safe', () => {
     await tid(page, 'go-join').click()
     await tid(page, 'join-safe-input').fill(safe.toLowerCase())
     await expect(tid(page, 'join-check')).not.toHaveClass(/secondary/)
-    await expect(page.locator('header.bar h1')).toHaveText('Join a Safe')
+    await expect(page.locator('.screen-bar h1')).toHaveText('Join a Safe')
     await tid(page, 'join-check').click()
     await expect(tid(page, 'join-state')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 })
     // the Safe leads the screen; the field and "Check" folded away under it
@@ -89,7 +89,7 @@ test.describe('AdminOwner: joining a Safe', () => {
     await expect(tid(page, 'open-safe')).toHaveClass(/\bbutton\b/)
     await expect(tid(page, 'open-safe')).not.toHaveClass(/secondary/)
     await expect(tid(page, 'safe-switch')).toHaveAttribute('data-safe', getAddress(safe))
-    await expect(page.locator('header.bar h1')).toHaveText('Safe joined')
+    await expect(page.locator('.screen-bar h1')).toHaveText('Safe joined')
     await expect(tid(page, 'join-safe-input')).toBeHidden()
     // exact words: the fold over the field, once joined
     await expect(tid(page, 'join-another').locator('summary')).toHaveText('Join another Safe')
@@ -145,7 +145,7 @@ test.describe('AdminOwner: joining a Safe', () => {
       return { owner, request: (await tid(page, 'request-qr').getAttribute('data-value'))! }
     }
     const back = async () => {
-      await page.locator('a.back').click()
+      await page.locator('a.screen-bar__back').click()
       await expect(tid(page, 'key-reader')).toBeVisible()
     }
     const first = await tryPairing(a)
