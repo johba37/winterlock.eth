@@ -27,7 +27,7 @@ import { enabledChains } from '../lib/chains'
 import { type AdminDeviceRecord, type Basis, type KeyRef, type OpRecord, getAdminDevice, ops, putOp, writeStrict } from '../lib/db'
 import { RelayerError } from '../lib/relayer'
 import { type Finding, findAdoption } from '../lib/relearn'
-import { ErrorLine, Panel, Progress, Qr, Screen, useAction } from '../ui'
+import { ErrorLine, Panel, Progress, Qr, Screen, Term, useAction } from '../ui'
 import { useAdminDevice } from './admin'
 import { SignOperation } from './admin-sign'
 import { CodeReader } from './reader'
@@ -463,10 +463,13 @@ function Choose(props: { onChoose(d: Device): void }) {
   return (
     <>
       <Panel tone="warn" testid="move-why">
-        <p>Your admin key is in this browser now: anything that takes over this browser controls your Winterlock signer. Move it to an offline device, and this browser keeps only its own key, in its slot.</p>
+        <p>Your admin key is in this browser now: anything that takes over this browser controls your Winterlock signer.</p>
         <p>
-          The device makes <strong>12 new words</strong>, and the key they give becomes your admin key on every chain where your Winterlock signer is. There the words this browser holds then control nothing, and this browser deletes them. The slots stay as they are:
-          this browser and your other devices go on signing.
+          Move it to an offline device, which makes{' '}
+          <Term tip="Their key becomes your admin key on every chain where your Winterlock signer is. There the words this browser holds then control nothing, and this browser deletes them: a key that has been in this browser stays as exposed as the browser was. The slots stay as they are: this browser and your other devices go on signing.">
+            12 new words
+          </Term>
+          .
         </p>
       </Panel>
       <div class="actions">
@@ -477,7 +480,6 @@ function Choose(props: { onChoose(d: Device): void }) {
           To the admin app on an offline phone
         </button>
       </div>
-      <p class="t-muted t-small">Not with the 12 words this browser holds: a key that has been in this browser stays as exposed as the browser was.</p>
     </>
   )
 }
@@ -489,12 +491,15 @@ function ChooseFromDevice(props: { source: Device; busy: boolean; onChoose(d: De
     <>
       <Panel testid="move-why">
         <p>
-          Your admin key is on your {deviceName(props.source)}. Move it to <strong>12 new words</strong>, and the key they give becomes your admin key on every chain where your Winterlock signer is; there the words your {deviceName(props.source)} holds now then control nothing. The slots stay as
-          they are: your devices go on signing.
-        </p>
-        <p>
-          Recommended after the phone’s app data was cleared, and after a board was set up again from its words: a device that no longer knows what its words signed could sign another operation under a number they signed for before. New words start
-          with a complete list.
+          Your admin key is on your {deviceName(props.source)}. Moving it to{' '}
+          <Term
+            tip={`Their key becomes your admin key on every chain where your Winterlock signer is; there the words your ${deviceName(props.source)} holds now then control nothing. The slots stay as they are: your devices go on signing.`}
+          >
+            12 new words
+          </Term>{' '}
+          is{' '}
+          <Term tip="A device that no longer knows what its words signed could sign another operation under a number they signed for before. New words start with a complete list.">recommended</Term> after the
+          phone’s app data was cleared, or a board was set up again from its words.
         </p>
       </Panel>
       <div class="actions">

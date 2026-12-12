@@ -21,7 +21,7 @@ import { type ChainOffer, chainOffer, relayerUrl } from '../lib/relayer'
 import { chainTrouble, plainErrors } from '../lib/rpc-errors'
 import { isSoloSafe } from '../lib/solo'
 import { fmtBalance } from '../lib/safe'
-import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
+import { ErrorLine, Explorer, Panel, Progress, Screen, ShortAddr, Term, go, useAction } from '../ui'
 import { Blockie } from './switcher'
 import { useAdminDevice } from './admin'
 import { SafeSettingsCheck } from './guards'
@@ -39,8 +39,21 @@ const TEXTS = {
   /** under Details (join-details) */
   keysDetail: (whose: string, chain: string) =>
     `The keys are one-time keys, two for each of ${whose} next ${LEAVES} nonces, so that a transaction can be replaced or cancelled once, in a key tree. The relayer then sets up your Winterlock signer on ${chain} and enrols the tree, so that your Winterlock signer accepts this browser’s signatures there.`,
+  /** what the setup costs (join-cost): one line, its sentence in a tip. Free where the relayer's
+   * setups are; else paid back later, from the Safe's ETH */
+  freeLine: (chain: string) => `The setup is free on ${chain}`,
+  freeTip: (chain: string, it: string) => `On ${chain} setups are free: the relayer pays for them, and ${it} pays nothing back and needs no ETH for one.`,
+  grantWallet: (usdc: string) => ` Your wallet’s first setup also gives it ${usdc} test USDC, once for each signer, while the relayer’s supply lasts.`,
+  grantSafe: (usdc: string) => ` A Safe’s first setup also gives it ${usdc} test USDC, once for each Safe and signer, while the relayer has some.`,
+  paidLine: 'Paid back later',
+  paidTip: (It: string) => `The relayer pays for this first setup. ${It} pays it back with its next transaction through the relayer. ${It} needs at least 0.001 ETH for that.`,
+  needs: (it: string) => `: ${it} needs at least 0.001 ETH`,
   /** after the 0.001 ETH it needs (join-cost) */
-  holds: (eth: string) => `It holds ${eth} ETH now.`,
+  holds: (eth: string) => ` and holds ${eth} ETH now`,
+  /** a Safe that doesn't list the owner yet (join-state "not-listed"): what its signers do, in a tip */
+  addsLine: 'One of the Safe’s signers adds this address',
+  addsTip: (safeApp: boolean) =>
+    `In their wallet, one of the Safe’s signers adds this address as a signer${safeApp ? ' (in Safe{Wallet}: Settings, then Setup, then Add new signer)' : ''}, and as many signers as the Safe needs sign that.`,
   /** once joined (join-tree) */
   joined: (count: number, whose: string) => `Its keys are enough for ${count} of ${whose} transactions.`,
   /** under Details once joined */
@@ -188,7 +201,7 @@ function JoinOn(props: { safe?: string; chain: ChainConfig; pick?: (id: number) 
               <span class="list-row__main">
                 <span class="list-row__title">{wallet ? TEXTS.walletName : TEXTS.safeName}</span>
                 <span class="list-row__meta">
-                  {chain.name} · <span class="mono">{`${safe.slice(0, 10)}…${safe.slice(-8)}`}</span>
+                  {chain.name} · <ShortAddr value={safe} />
                 </span>
               </span>
             </li>
@@ -210,7 +223,7 @@ function JoinOn(props: { safe?: string; chain: ChainConfig; pick?: (id: number) 
             <Panel title="Your Safe’s signers add your Winterlock signer first">
               <OwnerAddress address={dev.owner} />
               <p>
-                In their wallet, one of the Safe’s signers adds this address as a signer{chain.safeApp ? <> (in Safe{'{'}Wallet{'}'}: Settings, then Setup, then Add new signer)</> : null}, and as many signers as the Safe needs sign that. <strong>Compare the first and last 8 characters</strong> with the ones you wrote down.
+                <Term tip={TEXTS.addsTip(!!chain.safeApp)}>{TEXTS.addsLine}</Term>. <strong>Compare the first and last 8 characters</strong> with the ones you wrote down.
               </p>
               <p class="t-muted t-small">This page looks again every 15 seconds.</p>
               <button type="button" class="btn btn--secondary" onClick={() => read(safe)}>
@@ -231,18 +244,17 @@ function JoinOn(props: { safe?: string; chain: ChainConfig; pick?: (id: number) 
                 {TEXTS.makesKeys(whose)}
               </p>
               <p class="t-muted t-small" data-testid="join-cost" data-balance={balance?.toString()}>
-                {offer?.freeSetups
-                  ? `On ${chain.name} setups are free: the relayer pays for them, and ${it} pays nothing back and needs no ETH for one.${
-                      offer.grantUsdc
-                        ? wallet
-                          ? ` Your wallet’s first setup also gives it ${fmtBalance(offer.grantUsdc, 6)} test USDC, once for each signer, while the relayer’s supply lasts.`
-                          : ` A Safe’s first setup also gives it ${fmtBalance(offer.grantUsdc, 6)} test USDC, once for each Safe and signer, while the relayer has some.`
-                        : ''
-                    }`
-                  : wallet
-                    ? 'The relayer pays for this first setup. Your wallet pays it back with its next transaction through the relayer. Your wallet needs at least 0.001 ETH for that.'
-                    : 'The relayer pays for this first setup. The Safe pays it back with its next transaction through the relayer. The Safe needs at least 0.001 ETH for that.'}
-                {!offer?.freeSetups && balance !== null && ` ${TEXTS.holds(fmtBalance(balance, 18))}`}
+                {offer?.freeSetups ? (
+                  <>
+                    <Term tip={`${TEXTS.freeTip(chain.name, it)}${offer.grantUsdc ? (wallet ? TEXTS.grantWallet : TEXTS.grantSafe)(fmtBalance(offer.grantUsdc, 6)) : ''}`}>{TEXTS.freeLine(chain.name)}</Term>.
+                  </>
+                ) : (
+                  <>
+                    <Term tip={TEXTS.paidTip(wallet ? 'Your wallet' : 'The Safe')}>{TEXTS.paidLine}</Term>
+                    {TEXTS.needs(it)}
+                    {balance !== null && TEXTS.holds(fmtBalance(balance, 18))}.
+                  </>
+                )}
               </p>
               <button class="btn btn--primary" type="button" data-testid="join-ask" disabled={act.busy} onClick={ask}>
                 Set up this browser for {it}

@@ -8,7 +8,7 @@ import { type Earlier, wipe } from '../lib/db'
 import { networksLine } from '../lib/l2'
 import { isIOS, mayHoldKeys } from '../lib/platform'
 import { PRIVACY_PAGE } from '../lib/services'
-import { Addr, Panel, Screen, go } from '../ui'
+import { Addr, Panel, Screen, Term, go } from '../ui'
 
 /** The last release with the earlier setup. */
 export const EARLIER_RELEASE = 'https://github.com/winterlock-eth/winterlock/releases/tag/extension-v0.1.0'
@@ -104,23 +104,27 @@ export function EarlierSetup(props: { earlier: Earlier }) {
     <Screen title="The earlier setup" testid="earlier-setup">
       <Panel tone="warn">
         <p>
-          This browser was set up the earlier way, {e.kind === 'board' ? 'with a board as your member key' : 'with a 24-word recovery phrase'}. This version no
-          longer supports that setup: it is set up with an admin key instead.
+          This browser was set up the earlier way, {e.kind === 'board' ? 'with a board as your member key' : 'with a 24-word recovery phrase'}, which this version no longer supports:{' '}
+          <Term tip="This version is set up with an admin key instead. Your Safes keep the earlier signer, which works on-chain as before: nothing here changes them.">your Safes keep that signer</Term>.
         </p>
-        <p>
-          Your Safes keep that signer, which works on-chain as before: nothing here changes them.{' '}
-          {e.kind === 'board' ? 'Your board still signs' : 'Your 24 words still sign'} for it in the last release with the earlier setup,{' '}
+        <p class="t-small">
+          {e.kind === 'board' ? 'Your board still signs' : 'Your 24 words still sign'} for it in{' '}
           <a href={EARLIER_RELEASE} target="_blank" rel="noopener noreferrer" data-testid="earlier-release">
             extension 0.1.0
           </a>
-          , for example to add your new signer to a Safe or to move test funds out.
+          ,{' '}
+          <Term tip="The last release with the earlier setup: there you can, for example, add your new signer to a Safe or move test funds out.">the last release with it</Term>.
         </p>
         <Addr label="Earlier signer" value={e.owner} testid="earlier-owner" />
       </Panel>
       <Panel title="Start again with this version" tone="danger">
         <p class="t-small">
-          Deletes what this browser holds for the earlier setup: {e.kind === 'board' ? 'the board’s record and the gas key the board gave it' : 'its device key and gas key'}. The record of what was signed here stays. {e.kind === 'board' ? 'The board keeps its keys.' : 'Your 24 words still give your member key and gas key.'} Then set
-          up this browser with your admin key.
+          Deletes what this browser holds for the earlier setup: {e.kind === 'board' ? 'the board’s record and the gas key the board gave it' : 'its device key and gas key'}.{' '}
+          <Term
+            tip={`The record of what was signed here stays. ${e.kind === 'board' ? 'The board keeps its keys.' : 'Your 24 words still give your member key and gas key.'} Then set up this browser with your admin key.`}
+          >
+            What stays
+          </Term>
         </p>
         {confirm ? (
           <div class="actions row">

@@ -5,6 +5,7 @@
 
 import { encodeFunctionData, parseAbi, parseEther, toHex } from 'viem'
 import { putSetting } from '../lib/db'
+import { lock } from '../lib/vault'
 import { siteAsks } from './chrome'
 import { BOB, CAROL, CHAIN, PAYEE, SAFE, SITE, WAITING_HASH, WALLET, type World, book, paired, password, safes, settings, site, waiting } from './world'
 
@@ -149,6 +150,17 @@ export const STATES: State[] = [
   { id: 'receive', label: 'Receive: the Winterlock Wallet’s address', route: `/safe/${CHAIN}/${WALLET}/receive`, seed: wallet },
   { id: 'move-in', label: 'I have a wallet: move your funds in', route: `/safe/${CHAIN}/${WALLET}/receive/move`, seed: wallet },
   { id: 'owners', label: 'Signers and threshold: the team Safe’s three', route: `/safe/${CHAIN}/${SAFE}/owners`, seed: home },
+  { id: 'join-wallet', label: 'Keys for your wallet: this browser joins the Winterlock Wallet', route: `/join/${WALLET}/${CHAIN}`, seed: wallet },
+  { id: 'move-admin', label: 'Move your admin key: from the phone to new words', route: '/admin-key/move', seed: home },
+  {
+    id: 'locked',
+    label: 'Locked: the password asked again',
+    route: '/',
+    seed: async (db, w) => {
+      await home(db, w)
+      await lock(db)
+    },
+  },
   { id: 'settings', label: 'Settings: networks, the relayer, outside services', route: '/settings', seed: home },
   { id: 'site-connect', label: 'A site asks to connect', route: '/', seed: home, then: ask(SITE, 'eth_requestAccounts') },
   { id: 'phishing', label: 'Phishing warning: a listed site', route: '/', seed: home, then: ask(LISTED, 'eth_requestAccounts') },

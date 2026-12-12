@@ -1,5 +1,5 @@
 // Find your Safes, on the owner's screen (lib/find-safes.ts): three ways, the relayer's first, each
-// run only on its click, each led by one line on what it gets, the rest under a fold. The answers
+// run only on its click, what each gets and finds under a fold over its button. The answers
 // make one list, under the button pressed last: each Safe once, with every way that found it, and
 // what the chain says of it (owners, threshold, ETH balance), read after the click; the member's
 // own Safes first, marked, with "Open" where the others have "Add". Each way's answer beyond its
@@ -28,7 +28,7 @@ import { type BookEntry, addressBook } from '../lib/recipients'
 import { relayerUrl } from '../lib/relayer'
 import { type RpcReason, plainErrors } from '../lib/rpc-errors'
 import { SAFE_SERVICE_ID, serviceOn } from '../lib/services'
-import { ErrorLine, Panel, Progress, ShortAddr, go, useAction } from '../ui'
+import { ErrorLine, Panel, Progress, ShortAddr, Term, go, useAction } from '../ui'
 import { Blockie } from './switcher'
 
 type Way = 'relayer' | 'service' | 'chain'
@@ -41,8 +41,11 @@ type Stop = RpcReason | 'capped'
 type Linked = readonly [string, string, string]
 
 const TEXTS = {
-  /** the only place the owner's address is named (find-intro) */
-  intro: (owner: string) => `Look for the Safes that list your Winterlock signer, to add them here. Each way below gets your Winterlock signer’s address, ${owner}, and your IP address, only when you click it.`,
+  /** the panel's one line (find-intro), and a term after it whose tip is the only place the
+   * owner's address is named */
+  intro: 'Look for the Safes that list your Winterlock signer, to add them here.',
+  onClick: 'Nothing is asked until you click',
+  privacy: (owner: string) => `Each way below gets your Winterlock signer’s address, ${owner}, and your IP address, only when you click it.`,
   /** each way's one line (find-relayer-says, find-service-says, find-chain-says) */
   relayerGets: (host: string, chains: string) => `The relayer (${host}) gets your Winterlock signer’s address, and answers for ${chains}.`,
   serviceGets: (chains: string) => `Safe’s Transaction Service gets your Winterlock signer’s address, and answers for ${chains}.`,
@@ -53,8 +56,9 @@ const TEXTS = {
   /** the same button once its way has answered (data-asked="yes"): the answer, kept while the
    * panel is open, may be minutes old */
   askAgain: { relayer: 'Ask the relayer again', service: 'Ask Safe’s service again', chain: 'Search the chain again' } satisfies Record<Way, string>,
-  /** the fold under each line (find-relayer-more, find-service-more, find-chain-more) */
-  more: 'What it finds',
+  /** the fold over each way's button (find-relayer-more, find-service-more, find-chain-more): who
+   * gets the address (find-relayer-says, …), then what it finds */
+  more: 'What it gets and finds',
   relayerMore: 'The Safes it knows with your Winterlock signer: those it set up your Winterlock signer in, or queued or sent a transaction for. Each one is then checked on the chain through your RPC endpoint.',
   serviceMore: 'The Safes it knows with your Winterlock signer, whichever app made them. Each one is then checked on the chain through your RPC endpoint.',
   chainMore:
@@ -320,7 +324,7 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
   return (
     <Panel title="Find your Safes" testid="find-safes">
       <p class="t-small" data-testid="find-intro">
-        {TEXTS.intro(short)}
+        {TEXTS.intro} <Term tip={TEXTS.privacy(short)}>{TEXTS.onClick}</Term>.
       </p>
       <div class="actions">
         <WayLine testid="find-relayer" says={TEXTS.relayerGets(relayerHost, names)} more={TEXTS.relayerMore} />
@@ -357,18 +361,16 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
   )
 }
 
-/** A way's one line on what it gets, and the rest under a fold. */
+/** Under a fold over a way's button: who gets the address, then what it finds. */
 function WayLine(props: { testid: string; says: string; more: string }) {
   return (
-    <div>
-      <p class="t-small" data-testid={`${props.testid}-says`}>
+    <details data-testid={`${props.testid}-more`}>
+      <summary class="t-small t-muted">{TEXTS.more}</summary>
+      <p class="t-small t-muted" data-testid={`${props.testid}-says`}>
         {props.says}
       </p>
-      <details data-testid={`${props.testid}-more`}>
-        <summary class="t-small t-muted">{TEXTS.more}</summary>
-        <p class="t-small t-muted">{props.more}</p>
-      </details>
-    </div>
+      <p class="t-small t-muted">{props.more}</p>
+    </details>
   )
 }
 

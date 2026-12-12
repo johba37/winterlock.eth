@@ -32,7 +32,7 @@ import {
   vaultView,
   watchVault,
 } from '../lib/vault'
-import { ErrorLine, HeaderAlerts, HeaderExtra, HoldButton, Panel, Progress, Screen, go, useAction } from '../ui'
+import { ErrorLine, HeaderAlerts, HeaderExtra, HoldButton, Panel, Progress, Screen, Term, go, useAction } from '../ui'
 import { passwordRoute } from './setup'
 
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -49,6 +49,10 @@ const TEXTS = {
     'Someone with a copy of this browser’s files then needs your password to get your keys. The copy still shows your Safes, the sites you connected and what you signed. The password doesn’t stop malware on this computer, or anyone using this browser while Winterlock is unlocked.',
   createWhen: 'You type it after the browser restarts or the extension updates, and after an hour without use. You can change the time in Settings → Password and lock.',
   problem: { short: `That password is too short: use at least ${MIN_LENGTH} characters.`, differ: 'The two passwords differ.' } satisfies Record<PasswordProblem, string>,
+  /** under the fields: the least length, and why longer is better in a tip */
+  length: `At least ${MIN_LENGTH} characters;`,
+  longer: 'longer is better',
+  longerTip: 'A copy of this browser’s files can be tried against it without limit.',
   // a forgotten password (Forgotten): `d` where the record says where the admin key is
   forgotLead: (d: AdminDevice | null) =>
     `Nobody can recover the password. To go on, delete Winterlock’s keys here, then set this browser up again with your admin key: ${d === 'browser' ? 'your 12 words' : d ? `your ${deviceName(d)}` : 'your 12 words, or the phone or board that holds it'}. Make sure you have ${d === 'browser' ? 'them' : 'it'} before you delete. Your Safes and their funds stay where they are.`,
@@ -71,8 +75,9 @@ const TEXTS = {
         : 'It locked when the browser restarted or Winterlock was updated.',
   // after the hold-to-delete (KeysDeleted)
   deletedTitle: 'Keys deleted',
-  deletedWhat:
-    'The keys Winterlock kept in this browser are deleted, with the list of your Safes and the settings. One thing stays: the record of what your admin key signed. It stops your admin key from signing two changes that clash.',
+  deletedWhat: 'The keys Winterlock kept in this browser are deleted, with the list of your Safes and the settings.',
+  deletedStays: 'One thing stays',
+  deletedStaysTip: 'The record of what your admin key signed. It stops your admin key from signing two changes that clash.',
   // the settings went too: `link` is a link to Settings
   deletedSettings: {
     before: 'Your settings are back to the defaults, the relayer and the RPC endpoints included. If you had named your own, name them again in ',
@@ -80,6 +85,8 @@ const TEXTS = {
     after: ' first: setting this browser up already sends requests to them.',
   },
   deletedNeed: (d: AdminDevice | null) => (d === 'phone' || d === 'board' ? `What you need now: your ${deviceName(d)}, which holds your admin key.` : 'What you need now: your 12 words.'),
+  /** the old key left in its slot: one line, and what to do in its tip */
+  deletedSlotLine: (slot: number | null) => (slot ? `This browser’s old key is still in slot ${slot}` : 'This browser’s old key may still be in a slot'),
   deletedSlot: (slot: number | null) =>
     slot
       ? `This browser’s old key is still in slot ${slot} of your Winterlock signer. Once this browser is set up again, take it out under “Your Winterlock signer and keys”.`
@@ -92,6 +99,7 @@ const TEXTS = {
   againLater: 'Later',
   // Settings (LockSettings)
   settingsIntro: 'Choose when Winterlock locks by itself, lock it now, or change your password.',
+  settingsRiskLabel: 'What the lock protects',
   settingsRisk: 'The keys Winterlock keeps in this browser are encrypted with your password. While it is unlocked, malware on this computer or anything that takes over this browser can use them.',
   autoLockLabel: 'Lock automatically',
   saved: 'Saved',
@@ -277,7 +285,9 @@ export function CreatePassword(props: { migrate: boolean; path?: string }) {
           The same again
           <input class="input" type="password" data-testid="password-again" autocomplete="new-password" value={b} onInput={(e) => setB((e.target as HTMLInputElement).value)} />
         </label>
-        <p class="t-muted t-small">At least 8 characters. A copy of this browser’s files can be tried against it without limit, so a longer one is better.</p>
+        <p class="t-muted t-small">
+          {TEXTS.length} <Term tip={TEXTS.longerTip}>{TEXTS.longer}</Term>.
+        </p>
         {problem && (
           <p class="error" role="alert" data-testid="password-problem" data-problem={problem}>
             {TEXTS.problem[problem]}
@@ -375,7 +385,9 @@ export function KeysDeleted(props: { admin?: string; slot?: number; owner?: stri
   return (
     <Screen title={TEXTS.deletedTitle} back="/" testid="keys-deleted">
       <Panel>
-        <p data-testid="keys-deleted-what">{TEXTS.deletedWhat}</p>
+        <p data-testid="keys-deleted-what">
+          {TEXTS.deletedWhat} <Term tip={TEXTS.deletedStaysTip}>{TEXTS.deletedStays}</Term>.
+        </p>
         <p data-testid="keys-deleted-settings">
           {TEXTS.deletedSettings.before}
           <a href="#/settings" data-testid="keys-deleted-settings-link">
@@ -387,7 +399,7 @@ export function KeysDeleted(props: { admin?: string; slot?: number; owner?: stri
           {TEXTS.deletedNeed(admin)}
         </p>
         <p data-testid="keys-deleted-slot" data-slot={slot ?? ''}>
-          {TEXTS.deletedSlot(slot)}
+          <Term tip={TEXTS.deletedSlot(slot)}>{TEXTS.deletedSlotLine(slot)}</Term>.
         </p>
       </Panel>
       <div class="actions">
@@ -469,8 +481,9 @@ export function LockSettings() {
   }
   return (
     <Panel title="Password and lock" testid="lock-panel">
-      <p class="t-small">{TEXTS.settingsIntro}</p>
-      <p class="t-muted t-small">{TEXTS.settingsRisk}</p>
+      <p class="t-small">
+        {TEXTS.settingsIntro} <Term tip={TEXTS.settingsRisk}>{TEXTS.settingsRiskLabel}</Term>
+      </p>
       <label>
         {TEXTS.autoLockLabel}
         <select class="input" data-testid="auto-lock" value={String(m)} onChange={(e) => choose(Number((e.target as HTMLSelectElement).value))}>
