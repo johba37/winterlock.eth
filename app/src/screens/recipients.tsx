@@ -21,7 +21,8 @@ export const TEXTS = {
   contractTokens: 'A contract can’t refuse tokens: if it can’t send them on, they stay there forever.',
   kindsSummary: 'Which wallets Winterlock recognises',
   kinds: 'A Safe, an ERC-4337 account and an EIP-7702 account (an ordinary account with delegated code). This contract answers as none of them. It may still be a wallet of another kind, or a contract made to pass funds on: Winterlock can’t tell.',
-  /** under a look-alike's comparison, which shows both addresses in lower case */
+  /** above a look-alike's comparison, which shows both addresses in lower case: where the case
+   * changes from the address under the field */
   caseNote: 'Shown in lower case: upper and lower case don’t change an address.',
   /** the address-book offer, folded: for an address, and for such a contract under its warning */
   bookSummary: 'Add this address to your address book',
@@ -80,14 +81,15 @@ export function RecipientAddress(props: { address: string; testid?: string }) {
 function Compare(props: { a: string; aLabel: string; b: string; bLabel: string }) {
   return (
     <div class="small" data-testid="look-alike-compare">
+      {/* where the case changes from the address under the field: said first (#98) */}
+      <div class="muted" data-testid="case-note">
+        {TEXTS.caseNote}
+      </div>
       <div>
         {props.aLabel}: <GroupedAddress address={props.a} other={props.b} />
       </div>
       <div>
         {props.bLabel}: <GroupedAddress address={props.b} other={props.a} />
-      </div>
-      <div class="muted" data-testid="case-note">
-        {TEXTS.caseNote}
       </div>
     </div>
   )

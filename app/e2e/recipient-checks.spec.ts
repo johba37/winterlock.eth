@@ -229,8 +229,9 @@ test.describe('recipient checks before a transfer', () => {
     await expect(compare.locator('.group')).toHaveCount(20)
     await expect(compare.locator('code')).toHaveText([compared(fake), compared(BOB)])
     await expect(compare.locator('code').first()).toHaveAttribute('data-case', 'lower')
-    // exact words: why the two are in lower case
+    // exact words: why the two are in lower case, said where the case changes, above them (#98)
     await expect(compare.getByTestId('case-note')).toHaveText('Shown in lower case: upper and lower case don’t change an address.')
+    expect((await compare.getByTestId('case-note').boundingBox())!.y).toBeLessThan((await compare.locator('code').first().boundingBox())!.y)
     await expect(compare.locator('code').first().locator('mark').first()).toBeVisible()
     expect(await compare.locator('code').nth(1).locator('.group').last().locator('mark').count()).toBe(0)
     // the red warning says enough: no first-transfer notice, no offer to add it
