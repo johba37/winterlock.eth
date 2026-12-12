@@ -20,6 +20,7 @@ import { type AbiFunction, type AbiParameter, type Address, type Hex, decodeFunc
 import { CHAINS } from './chains'
 import { printable } from './dapp'
 import { formatUnits } from './safe'
+import { when } from './approvals'
 
 // --- the bundled registry ---
 
@@ -419,7 +420,8 @@ function duration(v: bigint): string {
 function date(v: bigint, encoding: unknown): string {
   if (encoding === 'blockheight') return `block ${v}`
   if (v > 8_640_000_000_000n) return formatUnits(v, 0)
-  return new Date(Number(v) * 1000).toISOString().replace('.000Z', 'Z')
+  // as the app's own approvals show a time (approvals.ts), so that one screen has one format (#78)
+  return when(v)
 }
 
 function unit(v: bigint, params: Record<string, any>): string {
