@@ -57,7 +57,7 @@ const TEXTS = {
   forgotDetails: [
     'Your 12 words give back your admin key, and with it your owner. They don’t give back this browser’s own keys: those were made here at random and exist nowhere else. Without the password, nobody can open them.',
     'So you start again: delete Winterlock’s keys here, with the list of your Safes and the settings, and set this browser up with your admin key. It gives this browser a new key; then you take the old one out and join your Safes again.',
-    'One thing stays: the record of what your admin key signed. It keeps the key from signing two changes that clash. Removing the extension deletes this record too.',
+    'One thing stays: the record of what your admin key signed. It stops your admin key from signing two changes that clash. Removing the extension deletes this record too.',
     'If you lose both your password and your admin key, nobody can give your owner a new key, you included: a Safe that needs your owner’s signature stays locked.',
   ],
   // the locked screen (Unlock)
@@ -70,7 +70,13 @@ const TEXTS = {
   // after the hold-to-delete (KeysDeleted)
   deletedTitle: 'Keys deleted',
   deletedWhat:
-    'The keys Winterlock kept in this browser are deleted, with the list of your Safes and the settings. One thing stays: the record of what your admin key signed. It keeps the key from signing two changes that clash.',
+    'The keys Winterlock kept in this browser are deleted, with the list of your Safes and the settings. One thing stays: the record of what your admin key signed. It stops your admin key from signing two changes that clash.',
+  // the settings went too: `link` is a link to Settings
+  deletedSettings: {
+    before: 'Your settings are back to the defaults, the relayer and the RPC endpoints included. If you had named your own, name them again in ',
+    link: 'Settings',
+    after: ' first: setting this browser up already sends requests to them.',
+  },
   deletedNeed: (d: AdminDevice | null) => (d === 'phone' || d === 'board' ? `What you need now: your ${deviceName(d)}, which holds your admin key.` : 'What you need now: your 12 words.'),
   deletedSlot: (slot: number | null) =>
     slot
@@ -79,7 +85,7 @@ const TEXTS = {
   deletedAction: (d: AdminDevice | null) => (d === 'phone' || d === 'board' ? `Set up this browser again with my ${deviceName(d)}` : 'Set up this browser again from my 12 words'),
   // once this browser is paired again with the same owner (AgainDone): the old key's slot
   againTitle: 'This browser is set up again',
-  againSlot: (slot: number) => `This browser’s old key is still in slot ${slot} of your owner. Take it out now.`,
+  againSlot: (slot: number) => `This browser’s old key is still in slot ${slot} of your owner. Take it out now: it is of no use any more, and it takes up one of your owner’s three slots.`,
   againTakeOut: (slot: number) => `Take the old key out of slot ${slot}`,
   againLater: 'Later',
   // Settings (LockSettings)
@@ -360,6 +366,13 @@ export function KeysDeleted(props: { admin?: string; slot?: number; owner?: stri
     <Screen title={TEXTS.deletedTitle} back="/" testid="keys-deleted">
       <Panel>
         <p data-testid="keys-deleted-what">{TEXTS.deletedWhat}</p>
+        <p data-testid="keys-deleted-settings">
+          {TEXTS.deletedSettings.before}
+          <a href="#/settings" data-testid="keys-deleted-settings-link">
+            {TEXTS.deletedSettings.link}
+          </a>
+          {TEXTS.deletedSettings.after}
+        </p>
         <p data-testid="keys-deleted-need" data-admin={admin ?? ''}>
           {TEXTS.deletedNeed(admin)}
         </p>

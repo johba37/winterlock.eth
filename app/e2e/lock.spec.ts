@@ -232,6 +232,8 @@ test('a password before the setup; a reload locks; a wrong password; lock now; s
   // the next screen says what went and what is needed now; this browser wasn't paired yet: no slot known
   await expect(t(page, 'keys-deleted')).toBeVisible({ timeout: 30_000 })
   await expect(t(page, 'keys-deleted-what')).toBeVisible()
+  // the settings went too, the relayer's and the RPC endpoints' among them: a link to set them again
+  await expect(t(page, 'keys-deleted-settings-link')).toHaveAttribute('href', '#/settings')
   await expect(t(page, 'keys-deleted-need')).toHaveAttribute('data-admin', '')
   await expect(t(page, 'keys-deleted-slot')).toHaveAttribute('data-slot', '')
   expect(await raw(page, 'settings', 'vault')).toBeUndefined()
