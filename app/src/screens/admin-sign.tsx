@@ -295,6 +295,9 @@ export function SignOperation(props: SignOperationProps) {
     })
   }
 
+  /** the operation on its panels, for the tests: number, kind and slot */
+  const opData = { 'data-number': op.number, 'data-op': op.op.kind, 'data-slot': 'slot' in op.op ? op.op.slot : undefined }
+
   const code = props.code && (
     <p class="check-code" data-testid="check-code">
       {props.code}
@@ -322,8 +325,8 @@ export function SignOperation(props: SignOperationProps) {
 
   if (adminDevice === 'board' && earlier)
     return (
-      <Panel title={`Operation ${op.number}: the board signed another one`} tone="warn" testid="board-earlier">
-        <p data-testid="board-earlier-why">
+      <Panel title={`Operation ${op.number}: the board signed another one`} tone="warn" testid="board-earlier" data={opData}>
+        <p data-testid="board-earlier-why" data-op={earlier.rec.op.kind} data-slot={'slot' in earlier.rec.op ? earlier.rec.op.slot : undefined}>
           Under number {op.number} the board signed another operation that this browser asked for before ({opWords(earlier.rec.op)}), and it signs no other under that number. Sign that one again on the board; then this one gets the next number.
         </p>
         {relearnedLine}
@@ -340,7 +343,7 @@ export function SignOperation(props: SignOperationProps) {
 
   if (adminDevice === 'board')
     return (
-      <Panel title={props.title} testid="board-sign-panel">
+      <Panel title={props.title} testid="board-sign-panel" data={opData}>
         {code ? (
           <>
             <p>
@@ -365,7 +368,7 @@ export function SignOperation(props: SignOperationProps) {
 
   if (adminDevice === 'browser')
     return (
-      <Panel title={props.title} testid="browser-sign-panel">
+      <Panel title={props.title} testid="browser-sign-panel" data={opData}>
         {props.what}
         <ErrorLine error={here.error} />
         {here.busy || autoPending ? (
@@ -380,7 +383,7 @@ export function SignOperation(props: SignOperationProps) {
 
   if (scanned)
     return (
-      <Panel title={`Operation ${op.number}: an answer this browser didn’t ask for`} tone="warn" testid="phone-other">
+      <Panel title={`Operation ${op.number}: an answer this browser didn’t ask for`} tone="warn" testid="phone-other" data={opData}>
         <p data-testid="phone-other-what">
           Under number {op.number} your admin key signed an operation that this browser didn’t ask for: another browser of yours may have. On your owner as it is now, it <strong>{scanned.effect}</strong>.
         </p>
@@ -445,7 +448,7 @@ export function SignOperation(props: SignOperationProps) {
           {toRelearn}
         </Panel>
       )}
-      <Panel title={props.title}>
+      <Panel title={props.title} testid="phone-sign-panel" data={opData}>
         {relearnedLine}
         <p>Open “Sign a request” in the admin app and scan this code.</p>
         <div class="qr-box" data-testid="request-qr" data-value={op.request}>
@@ -470,8 +473,8 @@ export function SignOperation(props: SignOperationProps) {
         )}
       </Panel>
       {refused && (
-        <Panel title={`Operation ${op.number}: the phone signed another one`} tone="warn" testid="phone-earlier">
-          <p data-testid="phone-earlier-why">
+        <Panel title={`Operation ${op.number}: the phone signed another one`} tone="warn" testid="phone-earlier" data={opData}>
+          <p data-testid="phone-earlier-why" data-asked={asked.length}>
             Under number {op.number} the phone signed another operation, and it signs no other under that number.{' '}
             {asked.length ? `This browser asked for ${asked.map((r) => opWords(r.op)).join(', or ')} under it before. ` : 'This browser didn’t ask for it: another browser of yours may have. '}
             In the admin app, open “What this phone signed”, pick operation {op.number} and show its answer again: read it here. Then this one gets the next number.

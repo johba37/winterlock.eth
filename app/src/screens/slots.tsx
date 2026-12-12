@@ -62,7 +62,8 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
   const [answered, setAnswered] = useState<OpRecord | null>(null)
   /** what the slot holds as the operation is planned: the key it takes out */
   const [held, setHeld] = useState<{ key: KeyRef; setting: number } | null>(null)
-  const [clash, setClash] = useState<string | null>(null)
+  /** `why`, for the tests: tab, stopped, used-up, taken (another operation under the number), unchanged */
+  const [clash, setClash] = useState<{ text: string; why: string } | null>(null)
   const [unread, setUnread] = useState<string | null>(null)
   const [rows, setRows] = useState<{ [chain: number]: ApplyState }>({})
 
@@ -127,7 +128,7 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
       await putOp(env.db, rec)
     } catch (e) {
       if (!/already another operation/.test(String(e))) throw e
-      setClash(`Another tab of yours kept another operation under number ${rec.number} first: this answer is never used. Sign it again, and it gets the next number.`)
+      setClash({ why: 'tab', text: `Another tab of yours kept another operation under number ${rec.number} first: this answer is never used. Sign it again, and it gets the next number.` })
       return
     }
     setAnswered(rec)
@@ -152,15 +153,15 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
         await handInUnsent(env, owner, dev.firstAdmin, enabledChains()[0], { mine: rec })
       } catch (e) {
         if (e instanceof Stopped) {
-          setClash(e.carried ? e.message : `${e.message} Sign it again: it is planned on your owner as it is now.`)
+          setClash({ why: 'stopped', text: e.carried ? e.message : `${e.message} Sign it again: it is planned on your owner as it is now.` })
           return
         }
         if (e instanceof UsedUp) {
-          setClash(`${e.message} Slot ${props.slot} keeps its key there. Sign it again, and it gets the next number.`)
+          setClash({ why: 'used-up', text: `${e.message} Slot ${props.slot} keeps its key there. Sign it again, and it gets the next number.` })
           return
         }
         if (e instanceof RelayerError && e.status === 409) {
-          setClash(`Another browser of yours handed in operation ${rec.number} just before this one: this one is never used. Sign it again, and it gets the next number.`)
+          setClash({ why: 'taken', text: `Another browser of yours handed in operation ${rec.number} just before this one: this one is never used. Sign it again, and it gets the next number.` })
           return
         }
         throw e
@@ -170,7 +171,7 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
       const keeps = `Slot ${props.slot} keeps the key it holds. Sign it again to take that one out: it gets the next number.`
       const now = await ownerNow(env, owner)
       const out = outcomeOn(now.remote, now.states, rec, dev.firstAdmin)
-      if (out.kind === 'unchanged') setClash(`${unchangedText(rec.number, rec.op, out.held)} ${keeps}`)
+      if (out.kind === 'unchanged') setClash({ why: 'unchanged', text: `${unchangedText(rec.number, rec.op, out.held)} ${keeps}` })
       step('The relayer sends it on each chain where your owner is')
       const got = await Promise.all(enabledChains().map((c) => applyOn(env, c, owner, dev.firstAdmin, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })), undefined, rec)))
       // done only for this operation: another one under its number, and this one is never used
@@ -178,13 +179,13 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
       if (other?.kind === 'other')
         setClash(
           other.unsure
-            ? `${other.reason} Slot ${props.slot} keeps its key there. Sign it again, and it gets the next number.`
-            : `${other.reason} This one is never used, and slot ${props.slot} keeps its key there. Sign it again, and it gets the next number.`,
+            ? { why: 'used-up', text: `${other.reason} Slot ${props.slot} keeps its key there. Sign it again, and it gets the next number.` }
+            : { why: 'taken', text: `${other.reason} This one is never used, and slot ${props.slot} keeps its key there. Sign it again, and it gets the next number.` },
         )
       const unchanged = got.find((s) => s.kind === 'unchanged')
-      if (unchanged && !other) setClash(`${unchanged.reason} ${keeps}`)
+      if (unchanged && !other) setClash({ why: 'unchanged', text: `${unchanged.reason} ${keeps}` })
       const stopped = got.find((s) => s.kind === 'stopped')
-      if (stopped && !other && !unchanged) setClash(stopped.reason)
+      if (stopped && !other && !unchanged) setClash({ why: 'stopped', text: stopped.reason })
     })
   }
 
@@ -239,8 +240,8 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
         </>
       )}
       {clash && (
-        <Panel title="Sign it again" testid="empty-clash">
-          <p>{clash}</p>
+        <Panel title="Sign it again" testid="empty-clash" data={{ 'data-reason': clash.why }}>
+          <p>{clash.text}</p>
           <button type="button" data-testid="empty-again" onClick={() => start()}>
             Sign it again
           </button>

@@ -242,7 +242,7 @@ export function ReadAdminKey() {
           <Panel title="Your owner" tone="ok" testid="owner-read">
             <OwnerAddress address={read.owner} />
             {read.moved !== undefined && (
-              <p data-testid="owner-moved">
+              <p data-testid="owner-moved" data-number={read.moved}>
                 The {device === 'phone' ? 'admin app' : 'board'} became this owner’s admin key with operation {read.moved}: it signs for this owner only.
               </p>
             )}
@@ -556,7 +556,7 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
   // below level 5 a board computes another owner's address and refuses this version's slot requests
   const old = st.protocol < SLOT_EXPECT_LEVEL
   return (
-    <Panel title="Your board" testid="board-admin-state" tone={old || (st.state === 'unlocked' && !st.admin) || st.state === 'damaged' ? 'warn' : 'plain'}>
+    <Panel title="Your board" testid="board-admin-state" data={{ 'data-state': old ? 'old' : st.state }} tone={old || (st.state === 'unlocked' && !st.admin) || st.state === 'damaged' ? 'warn' : 'plain'}>
       {old && (
         <p data-testid="board-old">
           This board runs firmware {st.version}, which can’t be an admin device for this version of Winterlock. Update it to firmware 0.4.0 or later at winterlock.eth.limo/board/, then connect it again.
@@ -643,7 +643,8 @@ export function PairDevice() {
   const [code, setCode] = useState<string | null>(null)
   /** the relayer's list wasn't read (why), or another browser's operation holds this number there */
   const [unread, setUnread] = useState<string | null>(null)
-  const [clash, setClash] = useState<string | null>(null)
+  /** `why`, for the tests: tab, stopped, used-up, taken (another operation under the number), unchanged, not-in-slot */
+  const [clash, setClash] = useState<{ text: string; why: string } | null>(null)
   /** the pairing is answered, and neither the relayer nor a chain shows it under its number yet */
   const [waiting, setWaiting] = useState<{ number: number; rec: OpRecord; why: string } | null>(null)
   /** every slot holds a key: the member picks one to replace */
@@ -726,7 +727,7 @@ export function PairDevice() {
       await putOp(env.db, rec)
     } catch (e) {
       if (!/already another operation/.test(String(e))) throw e
-      setClash(`Another tab of yours kept another operation under number ${op!.number} first: this answer is never used. Pair again: it gets the next number.`)
+      setClash({ why: 'tab', text: `Another tab of yours kept another operation under number ${op!.number} first: this answer is never used. Pair again: it gets the next number.` })
       return
     }
     await handInThenRecord(p!, op!.number, rec, step)
@@ -755,15 +756,15 @@ export function PairDevice() {
         whose = await whoseNumber(env, chain, owner, rec, p.firstAdmin!)
       } catch (e) {
         if (e instanceof Stopped) {
-          setClash(e.carried ? e.message : `${e.message} Pair again: it is planned on your owner as it is now.`)
+          setClash({ why: 'stopped', text: e.carried ? e.message : `${e.message} Pair again: it is planned on your owner as it is now.` })
           return
         }
         if (e instanceof UsedUp) {
-          setClash(`${e.message} This browser is not paired. Pair it again: it gets the next number.`)
+          setClash({ why: 'used-up', text: `${e.message} This browser is not paired. Pair it again: it gets the next number.` })
           return
         }
         if (e instanceof RelayerError && e.status === 409) {
-          setClash(`${short(e)} This browser’s operation ${number} is never used. Pair it again: it gets the next number.`)
+          setClash({ why: 'taken', text: `${short(e)} This browser’s operation ${number} is never used. Pair it again: it gets the next number.` })
           return
         }
         setWaiting({ number, rec, why: short(e) })
@@ -772,8 +773,8 @@ export function PairDevice() {
       if (whose.kind === 'other') {
         setClash(
           whose.unsure
-            ? `Number ${number} of your owner is used up, and operation ${number} didn’t do this. This browser is not paired. Pair it again: it gets the next number.`
-            : `Operation ${number} of your owner is another operation. This browser’s operation ${number} is never used. Pair it again: it gets the next number.`,
+            ? { why: 'used-up', text: `Number ${number} of your owner is used up, and operation ${number} didn’t do this. This browser is not paired. Pair it again: it gets the next number.` }
+            : { why: 'taken', text: `Operation ${number} of your owner is another operation. This browser’s operation ${number} is never used. Pair it again: it gets the next number.` },
         )
         return
       }
@@ -789,7 +790,7 @@ export function PairDevice() {
       const out = outcomeOn(now.remote, now.states, rec, p.firstAdmin!)
       const again = 'This browser is not paired. Pair again: it takes the next number and a slot that is empty now.'
       if (out.kind === 'unchanged') {
-        setClash(`${unchangedText(number, rec.op, out.held)} ${again}`)
+        setClash({ why: 'unchanged', text: `${unchangedText(number, rec.op, out.held)} ${again}` })
         return
       }
       const mineIn = ownerSlots(now.list, now.states).some((s) => s.key?.key.toLowerCase() === p.device!.publicKey.toLowerCase())
@@ -798,7 +799,7 @@ export function PairDevice() {
           setWaiting({ number, rec, why: `Your owner’s operations below number ${number} can’t all be read yet.` })
           return
         }
-        setClash(`Slot ${p.slot} doesn’t hold this browser’s key. ${again}`)
+        setClash({ why: 'not-in-slot', text: `Slot ${p.slot} doesn’t hold this browser’s key. ${again}` })
         return
       }
     }
@@ -851,7 +852,7 @@ export function PairDevice() {
         </Panel>
       )}
       {waiting && p && !clash && (
-        <Panel title={`Operation ${waiting.number}: signed, and waiting for the relayer`} tone="warn" testid="pair-waiting">
+        <Panel title={`Operation ${waiting.number}: signed, and waiting for the relayer`} tone="warn" testid="pair-waiting" data={{ 'data-number': waiting.number }}>
           <p>
             Your admin key signed operation {waiting.number}: it puts this browser’s key into slot {p.slot}. This browser is paired once the relayer holds the operation, where your owner’s other browsers read it before they pick a number.
           </p>
@@ -906,8 +907,8 @@ export function PairDevice() {
         </Panel>
       )}
       {clash && (
-        <Panel title="Pair this browser again" testid="pair-clash">
-          <p>{clash}</p>
+        <Panel title="Pair this browser again" testid="pair-clash" data={{ 'data-reason': clash.why }}>
+          <p>{clash.text}</p>
           <button type="button" data-testid="pair-again" onClick={() => start()}>
             Pair again
           </button>

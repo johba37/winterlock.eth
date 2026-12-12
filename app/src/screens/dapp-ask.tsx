@@ -361,7 +361,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         </p>
       )}
       {quoted && (
-        <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
+        <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)} data-debt={!quoted.debt ? 'none' : wallet && created ? 'create' : 'setup'}>
           {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
           {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? 'creating your Winterlock Wallet and setting up your owner on it' : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}. Nonce{' '}
           <code>{String(quoted.tx.nonce)}</code>.

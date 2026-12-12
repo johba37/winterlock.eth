@@ -51,7 +51,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
   const [listed, setListed] = useState<Hit[]>([])
   const [fails, setFails] = useState<string | null>(null)
   const [balance, setBalance] = useState<bigint | null>(null)
-  const [done, setDone] = useState<{ text: string; hash: string } | null>(null)
+  const [done, setDone] = useState<{ text: string; hash: string; nonce: number; key: string } | null>(null)
   // the Safe as this browser sees it, whether this screen created it, and a 1-of-1 Safe's
   // transaction sent through the relayer
   const [av, setAv] = useState<AdminSafeView | null>(null)
@@ -185,7 +185,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
     const q = quoted!
     const r = await act.run((step) => (q.left !== undefined ? proposeAt(app.env, admin, props.chain, props.safe, q as QuotedAt, step) : adminProposeTx(app.env, admin, props.chain, props.safe, q.tx, step)))
     if (r) recordRecipient(app.env.db, props.chain, props.safe, review!.to).catch(() => {})
-    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.note ?? 'The other owners confirm it in Safe’s app or this app.'}${r.refund ? ` ${r.refund}` : ''}`, hash: r.hash })
+    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.note ?? 'The other owners confirm it in Safe’s app or this app.'}${r.refund ? ` ${r.refund}` : ''}`, hash: r.hash, nonce: r.nonce, key: r.slot === 0 ? 'first' : 'second' })
   }
 
   // signed and handed in, or proposed: what happened leads the screen
@@ -248,7 +248,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
             <SentResult sent={sent} explorer={chainById(props.chain).explorer} busy={act.busy} onAgain={handInAgain} back={() => go(`/safe/${props.chain}/${props.safe}`)} wallet={wallet} />
           ) : done ? (
             <>
-              <p class="okline" data-testid="done" data-hash={done.hash}>
+              <p class="okline" data-testid="done" data-hash={done.hash} data-state="proposed" data-nonce={done.nonce} data-key={done.key}>
                 {done.text}
               </p>
               <button type="button" onClick={() => go(`/safe/${props.chain}/${props.safe}/tx/${done.hash}`)}>
@@ -274,7 +274,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
           {!result && <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} ethTaken={!fails} wallet={wallet} />}
           {!result && <ListWarning hits={listed} onAllowed={(h) => setListed((l) => l.filter((x) => x !== h))} />}
           {quoted && (
-            <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
+            <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)} data-debt={!quoted.debt ? 'none' : wallet && created ? 'create' : 'setup'}>
               {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
               {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? 'creating your Winterlock Wallet and setting up your owner on it' : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}.
               {!plain && (
@@ -376,7 +376,7 @@ export function SentResult(props: { sent: Sent; explorer: string; busy: boolean;
   const text = relayedLine(relay, props.wallet)
   return (
     <>
-      <p class="okline" data-testid="done" data-hash={hash} data-tx={relay?.txHash ?? ''}>
+      <p class="okline" data-testid="done" data-hash={hash} data-tx={relay?.txHash ?? ''} data-state={relayedState(relay)}>
         {text} {relay?.txHash && <Explorer base={props.explorer} tx={relay.txHash} />}
       </p>
       <button type="button" onClick={props.back}>
@@ -384,6 +384,11 @@ export function SentResult(props: { sent: Sent; explorer: string; busy: boolean;
       </button>
     </>
   )
+}
+
+/** Where a transaction the relayer took stands, as `relayedLine` says it: for the tests. */
+export function relayedState(relay: RelayedView | null): 'executed' | 'call-failed' | 'waiting' | 'sent' {
+  return relay?.status === 'included' ? (relay.callSuccess === false ? 'call-failed' : 'executed') : relay?.status === 'waiting' ? 'waiting' : 'sent'
 }
 
 /** Where a transaction the relayer took stands, in one line, from its view (null: it gave none yet).

@@ -44,9 +44,10 @@ export function Mark() {
   )
 }
 
-export function Panel(props: { title?: string; children: ComponentChildren; tone?: 'warn' | 'ok' | 'plain'; testid?: string }) {
+/** `data`: `data-*` attributes that carry the panel's state for the tests (a number, a slot, a reason). */
+export function Panel(props: { title?: string; children: ComponentChildren; tone?: 'warn' | 'ok' | 'plain'; testid?: string; data?: Record<`data-${string}`, string | number | undefined> }) {
   return (
-    <section class={`panel ${props.tone ?? 'plain'}`} data-testid={props.testid}>
+    <section class={`panel ${props.tone ?? 'plain'}`} data-testid={props.testid} {...props.data}>
       {props.title && <h2>{props.title}</h2>}
       {props.children}
     </section>

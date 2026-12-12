@@ -383,7 +383,7 @@ export function MoveAdminKey() {
       {stage.kind === 'sign' && <DeviceSigns stage={stage} source={source} owner={owner} busy={act.busy} onHalf={withHalf} />}
       {stage.kind === 'current' && source !== 'browser' && (
         <>
-          <Panel testid="move-current">
+          <Panel testid="move-current" data={{ 'data-source': source, 'data-device': stage.device, 'data-number': stage.rec.number }}>
             <p>
               The {deviceName(stage.device)} signed. Now your {deviceName(source)} signs operation {stage.rec.number} with your admin key: it moves your admin key to the {deviceName(stage.device)}’s key, {shortKey((stage.rec.op as { key: KeyRef }).key)}. The slots stay as they are.
             </p>
@@ -462,7 +462,7 @@ export function MoveAdminKey() {
 function Choose(props: { onChoose(d: Device): void }) {
   return (
     <>
-      <Panel tone="warn" testid="move-why">
+      <Panel tone="warn" testid="move-why" data={{ 'data-source': 'browser' }}>
         <p>Your admin key is in this browser now: anything that takes over this browser controls your owner. Move it to an offline device, and this browser keeps only its own key, in its slot.</p>
         <p>
           The device makes <strong>12 new words</strong>, and the key they give becomes your admin key on every chain where your owner is. There the words this browser holds then control nothing, and this browser deletes them. The slots stay as they are:
@@ -487,7 +487,7 @@ function Choose(props: { onChoose(d: Device): void }) {
 function ChooseFromDevice(props: { source: Device; busy: boolean; onChoose(d: Device): void; onNewWords(): void }) {
   return (
     <>
-      <Panel testid="move-why">
+      <Panel testid="move-why" data={{ 'data-source': props.source }}>
         <p>
           Your admin key is on your {deviceName(props.source)}. Move it to <strong>12 new words</strong>, and the key they give becomes your admin key on every chain where your owner is; there the words your {deviceName(props.source)} holds now then control nothing. The slots stay as
           they are: your devices go on signing.
@@ -533,7 +533,7 @@ function WordsWritten(props: { rec: OpRecord & { device: Device }; busy: boolean
   const key = (props.rec.op as { key: KeyRef }).key
   return (
     <Panel tone="warn" testid="move-written">
-      <p data-testid="move-written-key">
+      <p data-testid="move-written-key" data-key={key.key}>
         Operation {props.rec.number} moves your admin key to key <strong>{shortKey(key)}</strong>. After this step only the 12 words your phone showed when it signed this move sign for your admin key. Hand it in only if you have them written down.
       </p>
       <label>
@@ -654,7 +654,7 @@ function BoardFinish(props: { number: number; newKey: KeyRef; where: string[]; o
   }
   if (finished)
     return (
-      <Panel testid="move-finished">
+      <Panel testid="move-finished" data={{ 'data-key': props.newKey.key }}>
         <p>
           The board signs with the new words now: key {shortKey(props.newKey)}. The words it signed with before sign nothing on it any more. On a chain that hasn’t applied operation {props.number}, they still count: keep their paper as safe as the new
           one.
@@ -667,7 +667,7 @@ function BoardFinish(props: { number: number; newKey: KeyRef; where: string[]; o
       </Panel>
     )
   return (
-    <Panel title="Finish the move on the board" testid="move-finish">
+    <Panel title="Finish the move on the board" testid="move-finish" data={{ 'data-number': props.number }}>
       <p>
         {props.where.join(' and ')} {props.where.length === 1 ? 'has' : 'have'} applied operation {props.number}: your admin key there is key {shortKey(props.newKey)}, the new words’ key. The board is still on the old words’ key, and signs nothing until
         you finish the move on it.
@@ -881,7 +881,7 @@ function SendMove(props: { rec: OpRecord; device: Device; source: Source; owner:
       {moved && (
         <div data-testid="move-done" data-done={done ? 'yes' : 'no'}>
           <p>
-            <strong>Your admin key is on your {deviceName(device)} now</strong>, with new words: key <span data-testid="move-new-key">{rec.op.kind === 'update' ? shortKey(rec.op.key) : ''}</span>. Its 12 words are your backup: keep them apart from this browser.
+            <strong>Your admin key is on your {deviceName(device)} now</strong>, with new words: key <span data-testid="move-new-key" data-key={rec.op.kind === 'update' ? rec.op.key.key : undefined}>{rec.op.kind === 'update' ? shortKey(rec.op.key) : ''}</span>. Its 12 words are your backup: keep them apart from this browser.
             {props.source === 'browser' ? ' This browser deleted the words it held.' : ''}
           </p>
           <p>

@@ -189,7 +189,7 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
   const [plan, setPlan] = useState<UndoPlan | null>(null)
   const [quoted, setQuoted] = useState<Quoted | null>(null)
   const [sent, setSent] = useState<Sent | null>(null)
-  const [done, setDone] = useState<{ text: string; hash: Hex } | null>(null)
+  const [done, setDone] = useState<{ text: string; hash: Hex; nonce: number; key: string } | null>(null)
   const act = useAction()
 
   async function quote(p: UndoPlan) {
@@ -216,6 +216,8 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
       setDone({
         text: `Proposed at nonce ${r.proposed.nonce} and signed with your ${r.proposed.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.proposed.note ?? 'The other owners confirm it in this app or in Safe’s app.'}`,
         hash: r.proposed.hash,
+        nonce: r.proposed.nonce,
+        key: r.proposed.slot === 0 ? 'first' : 'second',
       })
   }
   async function handInAgain() {
@@ -253,7 +255,7 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
         <SentResult sent={sent} explorer={c.explorer} busy={act.busy} onAgain={handInAgain} back={props.onClose} />
       ) : done ? (
         <>
-          <p class="okline" data-testid="done" data-hash={done.hash}>
+          <p class="okline" data-testid="done" data-hash={done.hash} data-state="proposed" data-nonce={done.nonce} data-key={done.key}>
             {done.text}
           </p>
           <div class="actions row">

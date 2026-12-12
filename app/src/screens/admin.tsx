@@ -103,7 +103,7 @@ export function AdminHome(props: { back?: string }) {
       {first && <Panel testid="make-own-first">{makeOwnOffer}</Panel>}
       <Panel title="Your owner">
         <OwnerAddress address={dev.owner} />
-        <p class="muted small">
+        <p class="muted small" data-testid="home-slot" data-slot={dev.slot} data-setting={dev.setting} data-admin={dev.adminDevice} data-kept={answered}>
           This browser’s key is in slot {dev.slot}, put there by operation {dev.setting}. Your admin key is {dev.adminDevice === 'browser' ? 'in this browser too' : `on your ${dev.adminDevice === 'phone' ? 'phone' : 'board'}`}. The app keeps {answered} signed admin operation{answered === 1 ? '' : 's'}.
         </p>
         {dev.adminDevice !== 'browser' && (
@@ -206,7 +206,7 @@ function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRec
         {status === 'removed' && `Slot ${props.dev.slot} doesn’t hold this browser’s key here: it doesn’t sign for your wallet or your Safes on ${chain.name}.`}
       </p>
       {state.exists && (
-        <p class="muted small" data-testid={`chain-${chain.id}-counter`}>
+        <p class="muted small" data-testid={`chain-${chain.id}-counter`} data-applied={state.counter} data-behind={behind}>
           {state.counter} admin operation{state.counter === 1 ? '' : 's'} applied
           {behind > 0 ? `; ${behind} more signed, not sent here yet` : ''}.
         </p>

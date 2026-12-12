@@ -28,7 +28,7 @@ import { LastKeyGate } from './last-key'
 import { targetsOf } from '../lib/warning-lists'
 import { removesGuard } from '../lib/safe-undo'
 import { Describe, NotAtService, QueuesAway, useTokens } from './safe-shared'
-import { relayedLine } from './send'
+import { relayedLine, relayedState } from './send'
 
 /** Why a listed signature doesn't count, in a few words. */
 const NOT_COUNTED: Record<Refusal, string> = {
@@ -50,7 +50,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   const [col, setCol] = useState<Collected | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [k, setK] = useState(0)
-  const [done, setDone] = useState<{ text: string; tx?: string } | null>(null)
+  /** `state`, for the tests: confirmed (with the `key` for the nonce, first or second), or as `relayedState` */
+  const [done, setDone] = useState<{ text: string; tx?: string; state: string; key?: string } | null>(null)
   const [rejecting, setRejecting] = useState(false)
   const [rejected, setRejected] = useState<Rejected | null>(null)
   // why Winterlock doesn't sign it, if it doesn't (lib/takeover.ts)
@@ -88,7 +89,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
 
   async function doConfirm() {
     const r = await act.run((step) => adminConfirm(app.env, admin, props.chain, props.safe, props.hash, step))
-    if (r) setDone({ text: r.note ?? `Confirmed with your ${r.slot === 0 ? 'first' : 'second and last'} one-time key for this nonce.` })
+    if (r) setDone({ text: r.note ?? `Confirmed with your ${r.slot === 0 ? 'first' : 'second and last'} one-time key for this nonce.`, state: 'confirmed', key: r.slot === undefined ? undefined : r.slot === 0 ? 'first' : 'second' })
     setK(k + 1)
   }
   async function doReject() {
@@ -103,7 +104,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
     if (v) {
       setRelay(v)
       if (v.status === 'refused') act.setError(`The relayer refused it: ${v.reason ?? 'no reason given'}.`)
-      else setDone({ text: relayedLine(v, wallet), tx: v.status === 'included' ? v.txHash : undefined })
+      else setDone({ text: relayedLine(v, wallet), tx: v.status === 'included' ? v.txHash : undefined, state: relayedState(v) })
     }
     setK(k + 1)
   }
@@ -157,7 +158,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
             {hashOk === true && !rec.isExecuted && <TakeoverCheck chain={props.chain} safe={props.safe} tx={t} onRefused={setRefused} />}
             {hashOk === true && !rec.isExecuted && <BalanceChanges chain={props.chain} safe={props.safe} tx={t} relayer={relayable} wallet={wallet} />}
             {hashOk === true && t.gasPrice > 0n && (
-              <p class="small" data-testid="tx-refund">
+              <p class="small" data-testid="tx-refund" data-payee={relayable ? 'relayer' : 'other'}>
                 {relayable ? `${wallet ? 'Your wallet' : 'The Safe'} pays the relayer` : <>{wallet ? 'Your wallet' : 'The Safe'} repays <code>{t.refundReceiver}</code></>} at most{' '}
                 {!BigInt(t.gasToken)
                   ? `${formatUnits(mostPaid(t), 18)} ETH`
@@ -249,7 +250,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
             <Panel>
               <ErrorLine error={act.error} />
               {done && (
-                <p class="okline" data-testid="done" data-tx={done.tx}>
+                <p class="okline" data-testid="done" data-tx={done.tx} data-state={done.state} data-key={done.key}>
                   {done.text} {done.tx && <Explorer base={c.explorer} tx={done.tx} />}
                 </p>
               )}
@@ -314,7 +315,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 </div>
               )}
               {rejected && (
-                <p class="okline" data-testid="rejected" data-hash={rejected.hash}>
+                <p class="okline" data-testid="rejected" data-hash={rejected.hash} data-state={rejected.confirmed ? 'confirmed' : 'proposed'} data-nonce={rejected.nonce} data-key={rejected.slot === 0 ? 'first' : 'second'}>
                   {rejected.note ??
                     `${rejected.confirmed ? 'Confirmed the cancel' : 'Proposed a cancel'} at nonce ${rejected.nonce}, signed with your ${rejected.slot === 0 ? 'first' : 'second and last'} one-time key for it.`}
                   {rejected.refund ? ` ${rejected.refund}` : ''}{' '}
@@ -326,7 +327,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
             </Panel>
           )}
           {rec.isExecuted && done?.tx && (
-            <p class="okline" data-testid="done" data-tx={done.tx}>
+            <p class="okline" data-testid="done" data-tx={done.tx} data-state={done.state} data-key={done.key}>
               {done.text} <Explorer base={c.explorer} tx={done.tx} />
             </p>
           )}

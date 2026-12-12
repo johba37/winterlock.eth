@@ -97,7 +97,7 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
   const [review, setReview] = useState<{ view: OwnerChangeView; fails: string | null; data: Hex } | null>(null)
   const [quoted, setQuoted] = useState<Quoted | null>(null)
   const [sent, setSent] = useState<Sent | null>(null)
-  const [done, setDone] = useState<{ text: string; hash: string } | null>(null)
+  const [done, setDone] = useState<{ text: string; hash: string; nonce: number; key: string } | null>(null)
   const act = useAction()
 
   useEffect(() => {
@@ -182,7 +182,7 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
   }
   async function propose() {
     const r = await act.run((step) => adminProposeTx(app.env, admin, props.chain, props.safe, quoted!.tx, step))
-    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.note ?? 'The other owners confirm it in this app or in Safe’s app.'}`, hash: r.hash })
+    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.note ?? 'The other owners confirm it in this app or in Safe’s app.'}`, hash: r.hash, nonce: r.nonce, key: r.slot === 0 ? 'first' : 'second' })
   }
   function back() {
     setForm(null)
@@ -215,7 +215,7 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
         </Panel>
       )}
       {st && kinds && !av?.toCreate && !review && (
-        <Panel title={`${st.threshold} of ${n} owner${n === 1 ? '' : 's'} must sign`} testid="owners-list">
+        <Panel title={`${st.threshold} of ${n} owner${n === 1 ? '' : 's'} must sign`} testid="owners-list" data={{ 'data-threshold': st.threshold, 'data-owners': n }}>
           <ul class="list small">
             {st.owners.map((o, i) => (
               <li key={o} class="item" data-testid={`owner-${i}`} data-kind={kinds.get(o.toLowerCase())}>
@@ -333,7 +333,7 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
             <SentResult sent={sent} explorer={c.explorer} busy={act.busy} onAgain={handInAgain} back={back} wallet={isSoloSafe(props.safe, me)} />
           ) : done ? (
             <>
-              <p class="okline" data-testid="done" data-hash={done.hash}>
+              <p class="okline" data-testid="done" data-hash={done.hash} data-state="proposed" data-nonce={done.nonce} data-key={done.key}>
                 {done.text}
               </p>
               <button type="button" onClick={() => go(`/safe/${props.chain}/${props.safe}/tx/${done.hash}`)}>

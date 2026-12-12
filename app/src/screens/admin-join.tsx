@@ -156,7 +156,7 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
           {state.kind === 'setup' && <SetupPanel state={state} explorer={chainById(chain.id).explorer} onAgain={ask} busy={act.busy} />}
           {state.kind === 'joined' && (
             <Panel title={wallet ? 'This browser signs for your wallet' : 'This browser signs for this Safe'} tone="ok">
-              <p>
+              <p data-testid="join-tree" data-start={state.tree.start} data-end={state.tree.start + 2 ** (state.tree.height - 1) - 1}>
                 Its key tree covers {wallet ? 'your wallet’s' : 'the Safe’s'} nonces {state.tree.start} to {state.tree.start + 2 ** (state.tree.height - 1) - 1}.
               </p>
               <p>

@@ -114,7 +114,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
   // the free creation is the first step there: a transfer waits for it
   const createFirst = !!aview?.toCreate && !aview.problem && !!offer?.freeSetups
   const stateLine = state && !aview?.toCreate && (
-    <p class="small" data-testid="safe-state">
+    <p class="small" data-testid="safe-state" data-threshold={state.threshold} data-owners={state.owners.length}>
       {state.threshold} of {state.owners.length} owners, next nonce <code>{state.nonce}</code>, Safe v{state.version}
       {isOwner && (
         <>
@@ -181,7 +181,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
               <p>Its address is fixed already, so it can receive ETH and tokens on {c.name} now. Your owner is its only owner.</p>
               {offer?.freeSetups ? (
                 <>
-                  <p data-testid="create-free">
+                  <p data-testid="create-free" data-grant={offer.grantUsdc ? String(offer.grantUsdc) : '0'}>
                     On {c.name} the relayer creates it for free: your wallet, your owner on it and this browser’s keys, in one transaction at its own cost, which your wallet never pays back.
                     {offer.grantUsdc ? ` The relayer also gives your wallet ${formatUnits(offer.grantUsdc, 6)} test USDC to start, once for each owner, while its supply lasts: enough for a few transactions and their fees.` : ''}
                   </p>
@@ -225,7 +225,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
       )}
       {aview && !aview.toCreate && aview.isOwner && aview.problem && (
         <Panel title="This browser can’t sign here" tone="warn" testid="tree-panel">
-          <p data-testid="chain-problem">{aview.problem}</p>
+          <p data-testid="chain-problem" data-behind={aview.behind ? 'yes' : 'no'}>{aview.problem}</p>
           {aview.behind && (
             <p>
               <a href={`#/join/${props.safe}`} data-testid="go-join-safe">
