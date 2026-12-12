@@ -91,3 +91,51 @@ test('links to the parts of Settings scroll there; Networks lists only the chain
   await expect(tid(page, 'service-switch-safe-service')).toBeInViewport()
   await expect(tid(page, 'service-switch-safe-service')).toBeFocused()
 })
+
+test('another relayer: Settings says whose the kept-data lines are; the joined-before sentence only with an old key tree', async ({ page, baseURL }) => {
+  await page.goto(`${baseURL}/#/settings`)
+  const more = tid(page, 'service-more-relayer')
+  await more.locator('summary').click()
+  await expect(more).toContainText('When the relayer or its node fails on a request')
+  await expect(tid(page, 'service-other-relayer')).toHaveCount(0)
+  // named in Relayer, above: said once the fold opens again
+  await tid(page, 'relayer-edit').click()
+  await tid(page, 'relayer-input').fill('https://relayer.example')
+  await tid(page, 'relayer-save').click()
+  await expect(tid(page, 'relayer-url')).toHaveText('https://relayer.example')
+  await more.locator('summary').click()
+  await more.locator('summary').click()
+  await expect(tid(page, 'service-other-relayer')).toHaveText(
+    'You chose another relayer (relayer.example). What it keeps, and for how long, is its operator’s to say: the lines below describe the default relayer.',
+  )
+  await tid(page, 'relayer-edit').click()
+  await page.getByRole('button', { name: 'Use the default' }).click()
+  await more.locator('summary').click()
+  await more.locator('summary').click()
+  await expect(tid(page, 'service-other-relayer')).toHaveCount(0)
+
+  // no key tree from before the relayer-first rule: Safe's service off says nothing of one
+  await tid(page, 'service-switch-safe-service').uncheck()
+  await expect(tid(page, 'service-off-safe-service')).toContainText('and you don’t see theirs.')
+  await expect(tid(page, 'service-off-safe-service')).not.toContainText('joined a Safe before')
+  // one made before it (relayerFirst unset); no salt, which would hold a secret in the clear and
+  // ask for a password first
+  await page.evaluate(
+    () =>
+      new Promise<void>((done, fail) => {
+        const open = indexedDB.open('winterlock')
+        open.onerror = () => fail(open.error)
+        open.onsuccess = () => {
+          const t = open.result.transaction('trees', 'readwrite')
+          const safe = '0x00000000000000000000000000000000000000aa'
+          t.objectStore('trees').put({ id: 'old', chain: 11155111, safe, safeLower: safe, owner: safe, device: 1, generation: 1, start: 0, height: 2, root: '0x02', cache: '0x', createdAt: 0 })
+          t.oncomplete = () => (open.result.close(), done())
+          t.onerror = () => fail(t.error)
+        }
+      }),
+  )
+  await page.reload()
+  await expect(tid(page, 'service-off-safe-service')).toContainText(
+    'If this browser joined a Safe before 10 December 2026 (Winterlock 0.2.1 or older), it signs nothing for that Safe while the service is off',
+  )
+})

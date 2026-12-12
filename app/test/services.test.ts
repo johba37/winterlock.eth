@@ -3,8 +3,10 @@
 
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { type TreeRecord, putTree } from '../src/lib/db'
 import { queuesAt } from '../src/lib/queues'
 import { CONNECTED_SITES, SAFE_SERVICE_ID, SERVICES, ServiceOff, needService, serviceOn, setServiceOn } from '../src/lib/services'
+import { holdsTreeBeforeRule } from '../src/lib/stale'
 import { freshDb } from './helpers'
 
 describe('outside services', () => {
@@ -45,5 +47,16 @@ describe('outside services', () => {
     const q = await queuesAt('http://127.0.0.1:9', 11155111, false)
     expect(q.service).toBeNull()
     expect((await queuesAt('http://127.0.0.1:9', 11155111, true)).service).not.toBeNull()
+  })
+
+  it('tells whether this browser holds a key tree from before the relayer-first rule (Safe’s service off then matters)', async () => {
+    const { db } = await freshDb()
+    const safe = '0x00000000000000000000000000000000000000aa'
+    const tree: TreeRecord = { id: 'a', chain: 11155111, safe, owner: safe, device: 1, generation: 1, start: 0, height: 2, salt: '0x01', root: '0x02', cache: '0x', createdAt: 0 }
+    expect(await holdsTreeBeforeRule(db)).toBe(false)
+    await putTree(db, { ...tree, relayerFirst: true })
+    expect(await holdsTreeBeforeRule(db)).toBe(false)
+    await putTree(db, { ...tree, id: 'b' })
+    expect(await holdsTreeBeforeRule(db)).toBe(true)
   })
 })

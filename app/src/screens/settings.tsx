@@ -7,8 +7,9 @@ import { ctxFor, forgetContexts, rpcUrlFor, short } from '../lib/chain'
 import { CHAINS, enabledChains, safeUrl } from '../lib/chains'
 import { putSetting } from '../lib/db'
 import { persisted } from '../lib/platform'
-import { putRelayerUrl, relayerUrl } from '../lib/relayer'
+import { DEFAULT_RELAYER, putRelayerUrl, relayerUrl } from '../lib/relayer'
 import { CONNECTED_SITES, type OutsideService, PRIVACY_PAGE, SERVICES, serviceOn, setServiceOn } from '../lib/services'
+import { holdsTreeBeforeRule } from '../lib/stale'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 import { LockSettings } from './lock'
 import { AddressBookSetting } from './recipients'
@@ -116,6 +117,13 @@ const host = (u: string) => {
     return u
   }
 }
+const origin = (u: string) => {
+  try {
+    return new URL(u).origin
+  } catch {
+    return u
+  }
+}
 
 /** The relayer that sets up the owner on a chain (lib/relayer.ts), and keeps the queue that
  * signatures reach first (lib/queues.ts). */
@@ -196,13 +204,20 @@ function OutsideServices(props: { at?: string; ready: boolean }) {
   const [on, setOn] = useState<Record<string, boolean>>({})
   const [saved, setSaved] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // the relayer this browser uses, read again when a fold opens (Relayer, above, can change it)
+  const [relayer, setRelayer] = useState<string | null>(null)
+  const [beforeRule, setBeforeRule] = useState(false)
+  const readRelayer = () => relayerUrl(app.env.db).then(setRelayer, () => {})
   useEffect(() => {
     ;(async () => {
       const o: Record<string, boolean> = {}
       for (const s of SERVICES) o[s.id] = await serviceOn(app.env.db, s.id)
       setOn(o)
     })()
+    readRelayer()
+    holdsTreeBeforeRule(app.env.db).then(setBeforeRule, () => {})
   }, [])
+  const otherRelayer = relayer !== null && origin(relayer) !== origin(DEFAULT_RELAYER)
   const loaded = Object.keys(on).length > 0
   useEffect(() => {
     if (props.at && props.ready && loaded) reveal(props.at)
@@ -222,6 +237,7 @@ function OutsideServices(props: { at?: string; ready: boolean }) {
       setError(short(e))
     }
   }
+  const whenOff = (s: OutsideService) => (beforeRule && s.whenOffBeforeRule ? `${s.whenOff} ${s.whenOffBeforeRule}` : s.whenOff)
   const entry = (s: OutsideService) => {
     const isOn = on[s.id] ?? s.defaultOn
     return (
@@ -256,15 +272,23 @@ function OutsideServices(props: { at?: string; ready: boolean }) {
         )}
         {s.switchable && !isOn && s.whenOff && (
           <p class="small" data-testid={`service-off-${s.id}`}>
-            While it is off: {s.whenOff}
+            While it is off: {whenOff(s)}
           </p>
         )}
-        <details class="small" data-testid={`service-more-${s.id}`}>
+        <details class="small" data-testid={`service-more-${s.id}`} onToggle={s.defaultKeeps ? readRelayer : undefined}>
           <summary aria-label={`More about ${s.name}`}>More</summary>
           {s.more.map((m) => (
             <p key={m}>{m}</p>
           ))}
-          {s.switchable && isOn && s.whenOff && <p>While it is off: {s.whenOff}</p>}
+          {s.defaultKeeps && otherRelayer && (
+            <p data-testid="service-other-relayer">
+              You chose another relayer ({host(relayer!)}). What it keeps, and for how long, is its operator’s to say: the lines below describe the default relayer.
+            </p>
+          )}
+          {s.defaultKeeps?.map((m) => (
+            <p key={m}>{m}</p>
+          ))}
+          {s.switchable && isOn && s.whenOff && <p>While it is off: {whenOff(s)}</p>}
         </details>
       </div>
     )

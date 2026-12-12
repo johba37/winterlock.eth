@@ -31,6 +31,12 @@ export interface OutsideService {
   chosenAt?: { at: 'networks' | 'relayer'; label: string }
   /** what stops working while it is off: starts lower-case, after "While it is off:" */
   whenOff?: string
+  /** Safe's service: what being off means for a key tree made before the relayer-first rule, said
+   * after `whenOff` only while this browser holds one (holdsTreeBeforeRule, stale.ts) */
+  whenOffBeforeRule?: string
+  /** the relayer: what the default relayer keeps, and for how long, after the rest of `more`;
+   * Settings says above them when the member has named another relayer */
+  defaultKeeps?: string[]
 }
 
 export const SAFE_SERVICE_ID = 'safe-service'
@@ -69,14 +75,16 @@ export const SERVICES: OutsideService[] = [
     name: 'The relayer',
     gets: 'Gets each transaction and admin operation as you sign it, with its signatures; most of its queue can be read by anyone.',
     more: [
+      `By default it is ${host(DEFAULT_RELAYER)}.`,
       'It sets your owner up in your Safes, quotes its fee, and sends your Safes’ transactions to the chain.',
       'For that it gets your Safes’ and your owner’s addresses, your owner’s admin operations, and the transactions you approve with their signatures, and keeps them in its queue, so that co-owners can confirm, no one-time key signs twice, and a browser of yours can read your admin operations before it pairs.',
       'The app also asks it for your Safes’ pending transactions when it reads their queues.',
-      'It keeps these records while the service runs, and its backups keep a copy for 14 days; most of its queue can be read by anyone, and what it sends is public on the chain.',
       'When you click “Ask the relayer” under Find your Safes, it gets your owner’s address and answers with the Safes it knows for it.',
+    ],
+    defaultKeeps: [
+      'It keeps these records while the service runs, and its backups keep a copy for 14 days; most of its queue can be read by anyone, and what it sends is public on the chain.',
       'It uses your IP address only to limit how often one address may call it, in memory, and doesn’t store it; the web server in front of it keeps no logs.',
-      'When a request fails, the relayer’s log can hold the request’s address on the relayer (which can name a Safe, an owner or a transaction), for about eight weeks. When a request fails with an error, the relayer’s operator gets an alert through Telegram, and that alert can include the same address.',
-      `By default it is ${host(DEFAULT_RELAYER)}.`,
+      'When the relayer or its node fails on a request, the relayer’s log can hold the request’s URL (which can name a Safe, an owner or a transaction), for about eight weeks. When the relayer itself fails, its operator gets an alert through Telegram, which can include the same URL.',
     ],
     switchable: false,
     defaultOn: true,
@@ -97,10 +105,11 @@ export const SERVICES: OutsideService[] = [
     ],
     switchable: true,
     defaultOn: true,
-    // its second sentence: a key tree without relayerFirst (stale.ts), made before the relayer-first
-    // rule of 2026-12-10, which extension 0.2.2 was the first to ship
-    whenOff:
-      'co-owners who use Safe’s app don’t see your proposals and confirmations, and you don’t see theirs. If this browser joined a Safe before 10 December 2026 (Winterlock 0.2.1 or older), it signs nothing for that Safe while the service is off, because some of its signatures from then may be only at Safe’s service.',
+    whenOff: 'co-owners who use Safe’s app don’t see your proposals and confirmations, and you don’t see theirs.',
+    // a key tree without relayerFirst (stale.ts), made before the relayer-first rule of 2026-12-10,
+    // which extension 0.2.2 was the first to ship
+    whenOffBeforeRule:
+      'If this browser joined a Safe before 10 December 2026 (Winterlock 0.2.1 or older), it signs nothing for that Safe while the service is off, because some of its signatures from then may be only at Safe’s service.',
   },
   {
     id: 'walletconnect',
