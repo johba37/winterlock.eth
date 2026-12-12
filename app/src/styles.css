@@ -383,3 +383,207 @@ canvas.oled {
 .batch-add {
   margin-top: var(--space-3);
 }
+
+/* ---- Lines and folds ------------------------------------------------------------------------- */
+
+/* A call that fails now, in one colour wherever it is said: a caution's; red is for what Winterlock
+   refuses (screens/balance-changes.tsx). */
+.cautionline {
+  font-weight: var(--weight-semibold);
+  color: var(--text-violet);
+}
+
+/* A short address or a name kept on one line. */
+.nowrap {
+  white-space: nowrap;
+}
+
+/* What a fold holds, spaced as a panel's lines; and paragraphs one after another where no column
+   spaces them. */
+.fold,
+.spaced {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+details > .fold,
+details > .spaced {
+  margin-top: var(--space-2);
+}
+
+/* The message to sign, whole, in a fold of its own: no scroll box inside the scrolling panel. */
+.sign-msg__body.whole {
+  max-height: none;
+  overflow: visible;
+}
+
+/* A part of Settings a link scrolled to, marked for a moment (screens/settings.tsx). */
+[data-shown=''] {
+  outline: var(--focus-w) solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* ---- Rows with a Safe's picture, outside the switcher's menu --------------------------------- */
+
+.list-row:has(> .switcher__picture) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+/* A queue's entry, with its Hide or Unhide under it (screens/safe-home.tsx). */
+.list > li.entry {
+  display: flex;
+  flex-direction: column;
+}
+
+.list > li.entry > .btn {
+  align-self: flex-end;
+}
+
+/* ---- Find your Safes (screens/find-safes.tsx): one ruled entry per Safe ---------------------- */
+
+.found-list,
+.found,
+.found-head,
+.answer {
+  min-width: 0;
+}
+
+.found,
+.answer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-block: var(--space-3);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+/* One of the member's own Safes, first in the list. */
+.found.mine {
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--rule-w-strong) solid var(--state-amber);
+}
+
+/* Its picture and short address, whole and on one line; the button beside them, or under them
+   where there is no room. */
+.found-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.found-head .who {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.found-head .who code {
+  white-space: nowrap;
+}
+
+.found-head .btn {
+  flex: none;
+}
+
+/* ---- A site's requests ----------------------------------------------------------------------- */
+
+/* The bar's Open, with its chevron (screens/dapp-ask.tsx). */
+.dappbar-open {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* A call's description or a guess at its function, with the call (screens/readable.tsx). */
+.readable-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-block: var(--space-1);
+}
+
+/* The batch's screen: a site's requests, each with its Remove (screens/batch.tsx). */
+.batch-item + .batch-item {
+  padding-top: var(--space-2);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+/* ---- Recipients (screens/recipients.tsx) ----------------------------------------------------- */
+
+/* An address in groups of 4, a line breaking only between groups. */
+code.grouped {
+  font-weight: var(--weight-regular);
+  overflow-wrap: normal;
+}
+
+code.grouped strong {
+  font-weight: var(--weight-bold);
+}
+
+code.grouped .group {
+  white-space: nowrap;
+}
+
+/* An address book entry: the name and address, Remove at the right. */
+.book-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+}
+
+/* ---- Settings, Outside services (screens/settings.tsx) --------------------------------------- */
+
+/* Each service ruled, its title smaller than the panel's. */
+.service {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.service h3 {
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+}
+
+.service details > :not(summary) {
+  margin-top: var(--space-2);
+}
+
+.service details h4 {
+  font-size: inherit;
+  font-weight: var(--weight-semibold);
+}
+
+.service details ul {
+  padding-inline-start: var(--space-5);
+}
+
+/* Its on and off: a checkbox with its words beside it; the design system has no switch. */
+.switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+label.switch {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-body);
+  cursor: pointer;
+}
+
+/* A setting just saved: the light's colour, as a step that worked. */
+.saved {
+  font-weight: var(--weight-semibold);
+  color: var(--text-amber);
+}

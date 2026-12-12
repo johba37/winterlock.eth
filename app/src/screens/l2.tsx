@@ -8,7 +8,7 @@ import { type Whose, l2Long, l2Short, noSafeAppLine } from '../lib/l2'
 export function L2Short(props: { chain: ChainConfig; whose: Whose }) {
   if (!props.chain.l2) return null
   return (
-    <p class="small muted" data-testid="l2-short" data-chain={props.chain.id}>
+    <p class="t-small t-muted" data-testid="l2-short" data-chain={props.chain.id}>
       {l2Short(props.chain.name, props.whose)}
     </p>
   )
@@ -18,7 +18,7 @@ export function L2Short(props: { chain: ChainConfig; whose: Whose }) {
 export function L2Long(props: { chain: ChainConfig; whose: Whose }) {
   if (!props.chain.l2) return null
   return (
-    <p class="small" data-testid="l2-long" data-chain={props.chain.id}>
+    <p class="t-small" data-testid="l2-long" data-chain={props.chain.id}>
       {l2Long(props.chain.name, props.whose)}
     </p>
   )
@@ -28,7 +28,7 @@ export function L2Long(props: { chain: ChainConfig; whose: Whose }) {
 export function NoSafeApp(props: { chain: ChainConfig }) {
   if (props.chain.safeApp) return null
   return (
-    <p class="small muted" data-testid="no-safe-app" data-chain={props.chain.id}>
+    <p class="t-small t-muted" data-testid="no-safe-app" data-chain={props.chain.id}>
       {noSafeAppLine(props.chain.name)}
     </p>
   )

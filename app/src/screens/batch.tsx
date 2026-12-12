@@ -341,7 +341,7 @@ export function BatchBar() {
         </p>
       ))}
       {refused.map((r) => (
-        <p key={`${r.origin} ${r.chain}`} class="batchbar quiet" data-testid="site-chain-refused" data-origin={r.origin}>
+        <p key={`${r.origin} ${r.chain}`} class="note note--pending t-small" data-testid="site-chain-refused" data-origin={r.origin}>
           {r.origin} asked to use {r.chain}, and was refused. {r.why}{' '}
           <button type="button" class="btn btn--secondary" data-testid="site-chain-ok" onClick={() => dismissChainRefusal(r)}>
             OK
