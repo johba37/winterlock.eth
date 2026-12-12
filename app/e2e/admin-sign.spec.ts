@@ -75,6 +75,9 @@ test.describe('AdminOwner: transactions through the relayer', () => {
     await expect.poll(async () => (await relayer.get(`/setup/${setupId}`)).status, { timeout: 60_000 }).toBe('included')
     await tid(page, 'open-safe').click()
     await expect(tid(page, 'tree-state')).toHaveAttribute('data-left', '512', { timeout: 30_000 })
+    // a team Safe's key tree: under Details, folded (#69)
+    await expect(tid(page, 'safe-details').getByTestId('tree-state')).toBeHidden()
+    await expect(tid(page, 'tree-panel')).toHaveCount(0)
 
     // a transfer of 0.01 ETH, with the relayer's refund, which pays the setup back too
     const before = await chain.client().getBalance({ address: BOB })
@@ -112,6 +115,9 @@ test.describe('AdminOwner: transactions through the relayer', () => {
     await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
     await expect(page.locator(`[data-testid="queue-item"][data-hash="${h2}"]`)).toBeVisible({ timeout: 30_000 })
     await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${h2}`)
+    // every listed signature valid: no warning before Confirm (#69)
+    await expect(tid(page, 'signature')).toHaveAttribute('data-valid', 'true', { timeout: 60_000 })
+    await expect(tid(page, 'forged-warning')).toHaveCount(0)
     await tid(page, 'confirm').click()
     await expect(tid(page, 'sig-count')).toHaveAttribute('data-valid', '2', { timeout: 120_000 })
     await tid(page, 'execute').click()

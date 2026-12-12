@@ -7,7 +7,8 @@
 //   - Safe's service away: two browsers of a 2-of-2 propose, confirm and execute through the
 //     relayer's queue; a copy of the first, from before its proposal, refuses (the signature is
 //     pending in the relayer's queue only); then Safe's service back, but refusing confirmations
-//     (HTTP 422): the relayer's queue takes the second owner's.
+//     (HTTP 422): the relayer's queue takes the second owner's, and the screen names that signature
+//     as the one Safe's app doesn't show (#69).
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
@@ -191,6 +192,7 @@ test.describe('AdminOwner: the relayer’s queue, with Safe’s service away', (
     const item = b.p.locator(`[data-testid="queue-item"][data-hash="${h1}"]`)
     await expect(item).toBeVisible({ timeout: 30_000 })
     await expect(item.getByTestId('not-at-service')).toContainText('Only in the relayer’s queue')
+    await expect(item.getByTestId('not-at-service')).toHaveAttribute('data-what', 'transaction')
     await expect(tid(b.p, 'queue-away')).toHaveAttribute('data-source', 'service')
     await b.p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${h1}`)
     await tid(b.p, 'confirm').click()
@@ -216,6 +218,11 @@ test.describe('AdminOwner: the relayer’s queue, with Safe’s service away', (
     expect(svc.txs.get(h2.toLowerCase())!.confirmations).toHaveLength(1)
     expect((await relayer.get(`/queue/${SEPOLIA}/api/v2/multisig-transactions/${h2}/`)).confirmations).toHaveLength(2)
     await expect(tid(b.p, 'sig-count')).toHaveAttribute('data-valid', '2', { timeout: 60_000 })
+    // B's signature, valid and only in the relayer's queue, named as the one Safe's app doesn't show
+    await expect(tid(b.p, 'not-at-service')).toHaveAttribute('data-what', 'signatures')
+    await expect(tid(b.p, 'not-at-service')).toHaveAttribute('data-signers', b.owner)
+    await expect(b.p.locator(`[data-testid="signature"][data-signer="${b.owner}"]`)).toHaveAttribute('data-held', 'relayer')
+    await expect(b.p.locator(`[data-testid="signature"][data-signer="${a.owner}"]`)).toHaveAttribute('data-held', 'both')
     await tid(b.p, 'execute').click()
     await expect(tid(b.p, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
     expect(await chain.client().getBalance({ address: BOB })).toBe(before + parseEther('0.012'))

@@ -213,5 +213,6 @@ export async function joinSafe(p: Page, baseURL: string, safe: Address) {
   await p.goto(`${baseURL}/#/join`)
   await tid(p, 'safe-input').fill(`sep:${safe}`)
   await tid(p, 'join-submit').click()
-  await expect(tid(p, 'tree-state')).toBeVisible({ timeout: 60_000 })
+  // a team Safe's key tree is under Details (#69): there, not shown until unfolded
+  await expect(tid(p, 'tree-state')).toBeAttached({ timeout: 60_000 })
 }
