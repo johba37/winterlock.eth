@@ -154,6 +154,10 @@ test.describe('Approvals and what can take a Safe over', () => {
     const warning = tid(page, 'approval-warning')
     await expect(warning).toHaveText('Unlimited allowance: the spender may take all of this token your wallet holds now or receives later, until the allowance is changed')
     expect(await warning.evaluate((w) => !!(w.compareDocumentPosition(document.querySelector('[data-testid="approval-change"]')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true)
+    // under "Change the amount", the amount in the member's words, not "the call's" (#92, point 4)
+    await expect(tid(page, 'approval-edit-note')).toHaveText(
+      'A new amount replaces only the amount the site asked for, here in this browser. With a lower amount the site’s next step may fail, or it asks again. The relayer then quotes the transaction again before you sign.',
+    )
     await expect(tid(page, 'decode-warning')).toHaveCount(0)
     await expect(tid(page, 'create-first')).toBeVisible({ timeout: 60_000 })
     await tid(page, 'create-safe').click()

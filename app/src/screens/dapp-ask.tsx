@@ -616,7 +616,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       {/* an approval's warning first, before the button that changes its amount (#80) */}
       <ApprovalWarnings call={call} tokens={tokens} wallet={wallet} />
       <ReadableBlock reads={reads} />
-      {!sent && <ApprovalEdit call={call} original={asked} tokens={tokens} disabled={act.busy} onEdit={edit} />}
+      {!sent && <ApprovalEdit call={call} original={asked} tokens={tokens} disabled={act.busy} who={a.via ? 'dapp' : 'site'} onEdit={edit} />}
       {undescribed(decoding, reads?.names ?? new Map()).filter(notApproval(call, tokens)).map((w) => (
         <p key={w} class="error small" data-testid="decode-warning" data-not-decoded={w.endsWith(NOT_DECODED) ? 'yes' : undefined}>
           {w}

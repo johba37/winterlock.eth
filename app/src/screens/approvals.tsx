@@ -78,6 +78,9 @@ export const TEXTS = {
   /** an unlimited permit's one line before the buttons, in place of permitIs (data-testid="permit-no-change");
    * `who`: "site" or "dapp" */
   noChange: (who: string) => `The ${who} uses the signature with the amount it asked for, so the amount can’t be changed here. If you don’t want to allow an unlimited amount, reject it.`,
+  /** under "Change the amount" (data-testid="approval-edit-note", #92 point 4); `who`: "site" or "dapp" */
+  editNote: (who: string) =>
+    `A new amount replaces only the amount the ${who} asked for, here in this browser. With a lower amount the ${who}’s next step may fail, or it asks again. The relayer then quotes the transaction again before you sign.`,
   /** the button that puts the site's amount back, link-style (data-testid="approval-reset") */
   reset: 'Use the requested amount',
   /** an amount above the token's totalSupply() (#89; data-testid="approval-amount", "permit",
@@ -352,9 +355,10 @@ export const notApproval = (call: Call, tokens: Tokens) => {
 /**
  * A dapp's approve, increaseAllowance or Permit2 approve: the member may change its amount before
  * anything is signed. The call's data is encoded again in this browser with the new amount; the
- * dapp learns of it from the transaction it gets back. `original`: the call as the dapp asked.
+ * dapp learns of it from the transaction it gets back. `original`: the call as the dapp asked;
+ * `who`: "site" or "dapp", as the screen calls it.
  */
-export function ApprovalEdit(props: { call: Call; original: Call; tokens: Tokens; disabled: boolean; onEdit: (c: Call) => void }) {
+export function ApprovalEdit(props: { call: Call; original: Call; tokens: Tokens; disabled: boolean; who?: 'site' | 'dapp'; onEdit: (c: Call) => void }) {
   const a = approvalOf(props.call)
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState('')
@@ -418,7 +422,9 @@ export function ApprovalEdit(props: { call: Call; original: Call; tokens: Tokens
           )}
         </div>
       )}
-      <p class="muted small">A new amount changes only the call’s amount, here in this browser. With a lower amount the site’s next step may fail, or it asks again. The relayer then quotes the transaction again before you sign.</p>
+      <p class="muted small" data-testid="approval-edit-note">
+        {TEXTS.editNote(props.who ?? 'site')}
+      </p>
     </div>
   )
 }
