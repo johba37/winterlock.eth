@@ -19,10 +19,10 @@ export const TEXTS = {
   /** a refused request's heading (data-testid="dapp-refusal") */
   refusedTitle: 'Winterlock doesn’t sign this',
   /** under the reason, where the site hears it (data-testid="dapp-refusal-next", data-told="yes") */
-  nextTold: (who: string) => `Nothing was signed. Close it, and the ${who} is told why. If you expected this request, the ${who} needs another way: Winterlock won’t sign this one.`,
+  nextTold: (who: string) => `Nothing was signed. Close it, and the ${who} is told why. If you expected this request, the ${who} has to ask in another form: Winterlock won’t sign this one.`,
   /** where the reason is about the member's own accounts (data-testid="dapp-refusal-next", data-told="no") */
   nextPrivate: (who: string) =>
-    `Nothing was signed. Close it, and the ${who} is told only that you rejected it: the reason is about your own accounts, and stays here. If you expected this request, the ${who} needs another way: Winterlock won’t sign this one.`,
+    `Nothing was signed. Close it, and the ${who} is told only that you rejected it: the reason is about your own accounts, and stays here. If you expected this request, the ${who} has to ask in another form: Winterlock won’t sign this one.`,
   close: 'Close',
   /** the fold with the request's data (data-testid="dapp-refusal-request") */
   whatAsked: (who: string) => `What the ${who} asked to sign`,
@@ -63,7 +63,7 @@ export function MessageNotes(props: { a: Ask }) {
 /**
  * A refused message, as a refusal (#81): the heading and reason first, Close at hand, and what the
  * site asked folded under them (`children`, with `account`, the account it was asked of). Closed,
- * the site hears the reason with -32602 (closeRefused); one refused for what this browser knows
+ * the site hears why with -32602 (closeRefused); one refused for what this browser knows
  * (`privately`) is answered as a rejection, 4001, so that the site doesn't learn it.
  */
 export function RefusedMessage(props: { a: Ask; account: ComponentChildren; children: ComponentChildren }) {
@@ -80,7 +80,7 @@ export function RefusedMessage(props: { a: Ask; account: ComponentChildren; chil
         {told ? TEXTS.nextTold(who) : TEXTS.nextPrivate(who)}
       </p>
       <div class="actions row">
-        <button type="button" data-testid="dapp-close" onClick={() => (told ? closeRefused(props.a, refused) : reject(props.a))}>
+        <button type="button" data-testid="dapp-close" onClick={() => (told ? closeRefused(props.a, w.check!) : reject(props.a))}>
           {TEXTS.close}
         </button>
       </div>

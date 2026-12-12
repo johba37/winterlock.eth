@@ -135,7 +135,7 @@ export function TypedFields(props: { typed: Typed; safe: Address; wallet: boolea
  * and the fold with the typed data in full and the registry's reading. `open`: everything shown,
  * nothing folded (a refused request's data, itself in a fold).
  */
-export function TypedMessage(props: { typed: Typed; chain: number; safe: Address; wallet: boolean; open?: boolean }) {
+export function TypedMessage(props: { typed: Typed; chain: number; safe: Address; wallet: boolean; who: 'site' | 'dapp'; open?: boolean }) {
   const t = props.typed
   // the registry: names of contracts in the fields, and whether it reads this message (the fold says so)
   const [reg, setReg] = useState<Awaited<ReturnType<typeof registry>> | null>(null)
@@ -172,7 +172,7 @@ export function TypedMessage(props: { typed: Typed; chain: number; safe: Address
   return (
     <>
       {t.permit ? (
-        <PermitView permit={t.permit} chain={props.chain} safe={props.safe} wallet={props.wallet} />
+        <PermitView permit={t.permit} chain={props.chain} safe={props.safe} wallet={props.wallet} who={props.who} />
       ) : (
         <>
           {kind}

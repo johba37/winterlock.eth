@@ -96,6 +96,9 @@ test.describe('the message screen’s guards', () => {
     await expect(tid(page, 'dapp-hash-like')).toContainText('This message is 32 bytes long, the length of a hash.')
     await expect(tid(page, 'dapp-sign')).toHaveCount(0)
     await expect(tid(page, 'dapp-no-1271')).toHaveCount(0)
+    await expect(tid(page, 'dapp-signature-note')).toHaveText(
+      'The site gets your wallet’s signature (EIP-1271): anyone the site shows it to can check that your wallet signed this message. This browser’s key signs it. Before the site gets it, Winterlock asks your wallet’s contract whether the signature holds: a read that costs nothing and sends no transaction.',
+    )
     await snap(page, '1-hash-like')
     const hold = tid(page, 'dapp-sign-hold')
     await expect(hold).toHaveText('Hold to sign anyway')
@@ -154,7 +157,7 @@ test.describe('the message screen’s guards', () => {
     await expect(tid(page, 'dapp-message')).toBeHidden()
     await expect(tid(page, 'dapp-message')).toContainText('SafeTx')
     for (const id of ['dapp-sign', 'dapp-sign-hold', 'dapp-reject', 'dapp-hash-like']) await expect(tid(page, id)).toHaveCount(0)
-    await expect(page.getByText('The site gets your wallet’s signature (EIP-1271)')).toHaveCount(0)
+    await expect(tid(page, 'dapp-signature-note')).toHaveCount(0)
     await snap(page, '2-refused')
     // the request, unfolded: its fields named, the JSON whole, with no scroll box of its own
     await tid(page, 'dapp-refusal-request').locator('summary').click()
@@ -193,16 +196,14 @@ test.describe('the message screen’s guards', () => {
     const o = await ask(page, site, safe, 'eth_signTypedData_v4', [safe, JSON.stringify(order)])
     await toPanel(page)
     await expect(tid(page, 'dapp-refusal-reason')).toHaveText(
-      'It is addressed to your wallet: it names your wallet as the contract that checks it (its verifyingContract). Signed, it could count as your wallet’s approval of something done in its name. Winterlock gives such a signature only on its own screens, never to a site.',
+      'It names your wallet as the contract that checks it (its verifyingContract). A signature on it could be used as your wallet’s own approval, of a transaction for example. Winterlock gives such a signature only on its own screens, never to a site.',
     )
     await expect(tid(page, 'dapp-refusal-next')).toHaveAttribute('data-told', 'yes')
     await expect(tid(page, 'dapp-close')).toBeInViewport()
     await snap(page, '3-own-wallet')
     await tid(page, 'dapp-close').click()
     await expect.poll(async () => (await answer(page, o))?.error?.code).toBe(-32602)
-    expect((await answer(page, o))!.error!.message).toBe(
-      'Winterlock doesn’t sign this: It is addressed to your wallet: it names your wallet as the contract that checks it (its verifyingContract). Signed, it could count as your wallet’s approval of something done in its name. Winterlock gives such a signature only on its own screens, never to a site.',
-    )
+    expect((await answer(page, o))!.error!.message).toBe('The typed data names the connected account as its verifyingContract. Winterlock doesn’t sign such data for a site.')
     await expect(tid(page, 'dapp-refused')).toHaveCount(0)
 
     // an unlimited permit asked as a message: held to sign, with Sign not the first button (#80, #81)
@@ -232,9 +233,11 @@ test.describe('the message screen’s guards', () => {
     await toPanel(page)
     await expect(tid(page, 'permit')).toHaveAttribute('data-unlimited', 'yes')
     await expect(tid(page, 'permit')).toContainText('from your wallet')
-    await expect(tid(page, 'permit-signature-until')).toHaveText('2030-01-01 00:00 UTC')
-    await expect(tid(page, 'permit-allowance-ends')).toHaveText('never by itself: it stays until it is changed')
-    await expect(tid(page, 'permit-no-change')).toBeVisible()
+    await expect(tid(page, 'permit-signature-until')).toHaveText('until 2030-01-01 00:00 UTC')
+    await expect(tid(page, 'permit-allowance-ends')).toHaveText('never on its own (it stays until it is changed)')
+    await expect(tid(page, 'permit-no-change')).toHaveText(
+      'The site uses the signature with the amount it asked for, so the amount can’t be changed here. If you don’t want to allow an unlimited amount, reject it.',
+    )
     await expect(tid(page, 'dapp-buttons')).toHaveAttribute('data-hold', 'unlimited')
     await expect(tid(page, 'dapp-sign')).toHaveCount(0)
     const permitHold = tid(page, 'dapp-sign-hold')

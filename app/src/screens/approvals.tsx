@@ -21,21 +21,23 @@ export const TEXTS = {
   from: (it: string) => `from ${it}`,
   /** setApprovalForAll's line (data-testid="tx-summary" data-approval="all") */
   holds: (it: string) => `that ${it} holds`,
-  /** the permits' two dates, labelled (data-testid="permit-dates") */
+  /** the permits' two dates, labelled (data-testid="permit-dates"): "{label}: {value}" */
   allowanceEnds: 'The allowance ends',
-  signatureUntil: 'The site can use the signature until',
+  signatureUntil: 'The site can use the signature',
+  /** the signature's value where it has a deadline (data-testid="permit-signature-until") */
+  until: (date: string) => `until ${date}`,
   /** an EIP-2612 or DAI allowance has no end of its own (data-testid="permit-allowance-ends") */
-  noEnd: 'never by itself: it stays until it is changed',
+  noEnd: 'never on its own (it stays until it is changed)',
   /** Permit2's expiration 0 (data-testid="permit-allowance-ends") */
   sameBlock: 'in the block that sets it (expiration 0)',
   /** DAI's expiry 0 (data-testid="permit-signature-until") */
-  anyTime: 'any time: it has no end (expiry 0)',
+  anyTime: 'at any time (expiry 0: it has no end)',
   /** a Permit2 transfer permit's allowance (data-testid="permit-allowance-ends") */
   oneTransfer: 'after one transfer',
   /** Permit2 batches with more than one end: after each token (data-testid="permit-detail") */
   detailEnds: (date: string) => `, until ${date}`,
-  /** an unlimited permit (data-testid="permit-no-change") */
-  noChange: 'The site sends the amount it asked for, so it can’t be changed here. If you don’t want to allow an unlimited amount, reject it.',
+  /** an unlimited permit (data-testid="permit-no-change"); `who`: "site" or "dapp" */
+  noChange: (who: string) => `The ${who} uses the signature with the amount it asked for, so the amount can’t be changed here. If you don’t want to allow an unlimited amount, reject it.`,
   /** the button that puts the site's amount back, link-style (data-testid="approval-reset") */
   reset: 'Use the requested amount',
 }
@@ -245,8 +247,10 @@ function usePermitTokens(chain: number, p: Permit): Tokens {
 }
 
 /** A permit's dates, labelled (#80): when the allowance it sets ends, and until when the site can
- * use the signature. `allowance` is undefined where each token has its own end (a Permit2 batch). */
-function PermitDates(props: { allowance?: string; signature: string }) {
+ * use the signature (its deadline; 'any' for DAI's expiry 0). `allowance` is undefined where each
+ * token has its own end (a Permit2 batch). */
+function PermitDates(props: { allowance?: string; signature: bigint | 'any' }) {
+  const any = props.signature === 'any'
   return (
     <div class="small" data-testid="permit-dates">
       {props.allowance !== undefined && (
@@ -256,8 +260,8 @@ function PermitDates(props: { allowance?: string; signature: string }) {
       )}
       <p>
         <span class="muted">{TEXTS.signatureUntil}:</span>{' '}
-        <strong data-testid="permit-signature-until" style={{ whiteSpace: 'nowrap' }}>
-          {props.signature}
+        <strong data-testid="permit-signature-until" style={any ? undefined : { whiteSpace: 'nowrap' }}>
+          {props.signature === 'any' ? TEXTS.anyTime : TEXTS.until(when(props.signature))}
         </strong>
       </p>
     </div>
@@ -267,7 +271,7 @@ function PermitDates(props: { allowance?: string; signature: string }) {
 /** A site's typed data that is a permit: the approval it gives, once its signature is used. One
  * summary, its two dates labelled (#80); the typed data itself is in the fold under it
  * (screens/typed-message.tsx). `wallet`: the site's Safe is the member's own, "your wallet". */
-export function PermitView(props: { permit: Permit; chain: number; safe: Address; wallet?: boolean }) {
+export function PermitView(props: { permit: Permit; chain: number; safe: Address; wallet?: boolean; who?: 'site' | 'dapp' }) {
   const p = props.permit
   const tokens = usePermitTokens(props.chain, p)
   const it = props.wallet ? 'your wallet' : 'the Safe'
@@ -284,7 +288,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
             <strong>A permit (EIP-2612).</strong> It allows <Who a={p.spender} /> to take <strong>{amountText(p.value, p.token, tokens)}</strong>
             <TokenNote token={p.token} /> {TEXTS.from(it)}.
           </p>
-          <PermitDates allowance={TEXTS.noEnd} signature={when(p.deadline)} />
+          <PermitDates allowance={TEXTS.noEnd} signature={p.deadline} />
         </>
       )}
       {p.kind === 'dai' && (
@@ -303,7 +307,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
               </>
             )}
           </p>
-          <PermitDates allowance={p.allowed ? TEXTS.noEnd : undefined} signature={p.expiry === 0n ? TEXTS.anyTime : when(p.expiry)} />
+          <PermitDates allowance={p.allowed ? TEXTS.noEnd : undefined} signature={p.expiry === 0n ? 'any' : p.expiry} />
         </>
       )}
       {p.kind === 'permit2' && (
@@ -320,7 +324,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
               </li>
             ))}
           </ul>
-          <PermitDates allowance={oneEnd ? ends(p.details[0].expiration) : undefined} signature={when(p.sigDeadline)} />
+          <PermitDates allowance={oneEnd ? ends(p.details[0].expiration) : undefined} signature={p.sigDeadline} />
         </>
       )}
       {p.kind === 'permit2-transfer' && (
@@ -336,7 +340,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
               </li>
             ))}
           </ul>
-          <PermitDates allowance={TEXTS.oneTransfer} signature={when(p.deadline)} />
+          <PermitDates allowance={TEXTS.oneTransfer} signature={p.deadline} />
           {p.witness && <p class="small">With more data ({p.witness}), which the spender’s contract checks: it is in the typed data below.</p>}
         </>
       )}
@@ -347,7 +351,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
       ))}
       {unlimited && (
         <p class="small" data-testid="permit-no-change">
-          {TEXTS.noChange}
+          {TEXTS.noChange(props.who ?? 'site')}
         </p>
       )}
       <p class="muted small">

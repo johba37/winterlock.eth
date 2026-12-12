@@ -40,7 +40,7 @@ export const TEXTS = {
   howChain: 'An estimate on the chain’s current state: the chain can change before the transaction executes.',
   howBehind: ' The transactions queued before it are not run first.',
   howListed:
-    ' Only ETH and token transfers are listed, the allowances the transaction’s own calls set (read from the calls, not from the run), and the most the transaction pays for its sending: not owner changes, not tokens that change balances without a Transfer event (wrapping and unwrapping WETH are listed).',
+    ' Listed: ETH and token transfers, the allowances the transaction’s own calls set, and the most the transaction pays for its sending. The allowances are read from the calls, not from the run, so one that a contract sets further in isn’t listed. Not listed: owner changes, and tokens that change balances without a Transfer event (wrapping and unwrapping WETH are listed).',
   /** an allowance the transaction's calls set (data-testid="balance-change-allowance", #80): each
    * pair is the words before and after the spender's short address, then the amount, e.g.
    * "Allows 0x1FD721…A056A2 to take: unlimited USDC" */

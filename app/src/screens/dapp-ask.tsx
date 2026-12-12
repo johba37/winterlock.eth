@@ -71,11 +71,11 @@ export const TEXTS = {
   yourWallet: 'Your wallet',
   /** the request's panel title ("From your wallet", "Sign as your wallet"), and the connected sites ("sees your wallet") */
   wallet: 'your wallet',
-  /** a message's note (EIP-1271) */
+  /** a message's note (EIP-1271; data-testid="dapp-signature-note") */
   signature: (who: 'site' | 'dapp', wallet: boolean) =>
     wallet
-      ? `The ${who} gets your wallet’s signature (EIP-1271): anyone the ${who} shows it to can check that your wallet signed this message. This browser’s key signs it; your wallet checks the signature before the ${who} gets it.`
-      : `The ${who} gets this Safe’s signature (EIP-1271): anyone the ${who} shows it to can check that this Safe signed this message. This browser’s key signs it; the Safe checks the signature before the ${who} gets it.`,
+      ? `The ${who} gets your wallet’s signature (EIP-1271): anyone the ${who} shows it to can check that your wallet signed this message. This browser’s key signs it. Before the ${who} gets it, Winterlock asks your wallet’s contract whether the signature holds: a read that costs nothing and sends no transaction.`
+      : `The ${who} gets this Safe’s signature (EIP-1271): anyone the ${who} shows it to can check that this Safe signed this message. This browser’s key signs it. Before the ${who} gets it, Winterlock asks the Safe’s contract whether the signature holds: a read that costs nothing and sends no transaction.`,
   /** data-testid="relayer-cost" with data-debt="create" */
   creating: 'creating your wallet and setting up your owner on it',
   /** data-testid="create-first" */
@@ -275,7 +275,7 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       )}
       {w.view.typed && (
         <div data-testid="dapp-message">
-          <TypedMessage typed={w.view.typed} chain={site.chain} safe={site.safe} wallet={wallet} open={open} />
+          <TypedMessage typed={w.view.typed} chain={site.chain} safe={site.safe} wallet={wallet} who={a.via ? 'dapp' : 'site'} open={open} />
         </div>
       )}
     </>
@@ -301,7 +301,9 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       {account}
       {message(false)}
       <MessageNotes a={a} />
-      <p class="muted small">{TEXTS.signature(a.via ? 'dapp' : 'site', wallet)}</p>
+      <p class="muted small" data-testid="dapp-signature-note">
+        {TEXTS.signature(a.via ? 'dapp' : 'site', wallet)}
+      </p>
       <ErrorLine error={act.error} />
       {act.busy ? <Progress step={act.step} started={act.started} /> : <MessageButtons a={a} onSign={sign} />}
     </Panel>

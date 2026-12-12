@@ -11,7 +11,7 @@
 //   - warned, and held to sign: a personal_sign of 32 bytes, the length of a hash.
 //
 // The site hears why a request was refused (closeRefused: -32602, "Winterlock doesn't sign this:
-// …"), unless the reason rests on what this browser knows: that an address other than the site's
+// …", or a sentence of its own for the site's developers), unless the reason rests on what this browser knows: that an address other than the site's
 // own Safe is the member's, or that a hash is one it signed. Then the site hears an ordinary
 // rejection (4001), so that asking can't tell it which addresses and hashes are the member's. The
 // site's own Safe is the address it is connected to: naming it tells the site nothing new (#81).
@@ -39,6 +39,9 @@ import { soloSafe } from './solo'
 export interface MessageCheck {
   /** why Winterlock doesn't sign it: the member can only close the request */
   refused?: string
+  /** what the site hears with -32602 where it isn't "Winterlock doesn't sign this: {refused}": a
+   * sentence for the site's developers */
+  told?: string
   /** a personal_sign of 32 bytes, the length of a hash: a warning, and hold to sign */
   hashLike?: boolean
   /** the reason rests on what this browser knows (the member's accounts, hashes it signed or
@@ -64,21 +67,22 @@ const SAFE_TYPES: { [primaryType: string]: string } = {
   SafeOp: 'It is an operation of Safe’s 4337 module (SafeOp) in the form of a message. Signed, it could count as your Safe’s approval of that operation in a Safe that has your Safe as an owner.',
 }
 
-/** The refusal of typed data addressed to one of the member's own accounts (#81): in plain words,
- * and the same words reach the site where it may hear them. `it`: the account as the member knows
- * it ("your wallet", "this Safe", "your owner contract"), `whose` its possessive; `address`: for an
- * account other than the site's Safe, which the site knows already. On the screen in
- * data-testid="dapp-refusal-reason" (not the bar of requests refused before the panel,
- * data-testid="dapp-refused"). */
+/** The refusal of typed data addressed to one of the member's own accounts (#81), in plain words.
+ * `it`: the account as the member knows it ("your wallet", "this Safe", "your owner"), `whose` its
+ * possessive; `address`: for an account other than the site's Safe, which the site knows already.
+ * On the screen in data-testid="dapp-refusal-reason" (not the bar of requests refused before the
+ * panel, data-testid="dapp-refused"). */
 export const TEXTS = {
   ownAccount: (it: string, whose: string, address?: Address) =>
-    `It is addressed to ${it}${address ? ` (${address})` : ''}: it names ${address ? 'that address' : it} as the contract that checks it (its verifyingContract). Signed, it could count as ${whose} approval of something done in its name. Winterlock gives such a signature only on its own screens, never to a site.`,
+    `It names ${it}${address ? ` (${address})` : ''} as the contract that checks it (its verifyingContract). A signature on it could be used as ${whose} own approval, of a transaction for example. Winterlock gives such a signature only on its own screens, never to a site.`,
+  /** the same refusal as the site hears it, for the site's Safe (-32602): for its developers */
+  toSite: 'The typed data names the connected account as its verifyingContract. Winterlock doesn’t sign such data for a site.',
 }
 
 /** The site's own Safe, then the member's other accounts, as the refusal names them. */
 const SITE_SAFE = { wallet: ['your wallet', 'your wallet’s'], safe: ['this Safe', 'this Safe’s'] } as const
 const OTHER_ACCOUNT: Record<'owner' | 'wallet' | 'joined', readonly [string, string]> = {
-  owner: ['your owner contract', 'your owner contract’s'],
+  owner: ['your owner', 'your owner’s'],
   wallet: ['your Winterlock Wallet', 'your Winterlock Wallet’s'],
   joined: ['one of your Safes', 'that Safe’s'],
 }
@@ -113,7 +117,7 @@ async function typedCheck(db: IDBDatabase, safe: Address, td: { primaryType: str
   // the site's own Safe: the site knows it, and hears why
   if (own[1] === 'site') {
     const [it, whose] = SITE_SAFE[wallet ? 'wallet' : 'safe']
-    return { refused: TEXTS.ownAccount(it, whose) }
+    return { refused: TEXTS.ownAccount(it, whose), told: TEXTS.toSite }
   }
   const [it, whose] = OTHER_ACCOUNT[own[1]]
   return { refused: TEXTS.ownAccount(it, whose, getAddress(vc)), privately: true }
@@ -165,8 +169,8 @@ export async function messageCheck(db: IDBDatabase, site: Site, method: 'persona
 const knownHere = (why: string) => why === HASH_SIGNED || why === DIGEST_SIGNED
 
 /** The member closes a refused request whose reason the site may hear: it hears why, with
- * -32602. One refused for what this browser knows (`privately`) is answered as a rejection instead
- * (screens/message-guards.tsx). */
-export function closeRefused(a: Ask, why: string) {
-  a.fail(new RpcFail(CODE.params, `Winterlock doesn’t sign this: ${why}`))
+ * -32602 (`told`, or the reason). One refused for what this browser knows (`privately`) is
+ * answered as a rejection instead (screens/message-guards.tsx). */
+export function closeRefused(a: Ask, check: MessageCheck) {
+  a.fail(new RpcFail(CODE.params, check.told ?? `Winterlock doesn’t sign this: ${check.refused}`))
 }
