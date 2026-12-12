@@ -13,6 +13,9 @@
 // - A pairing the relayer hasn't taken writes no device record and waits; another browser's
 //   operation under its number, and it pairs under the next.
 // - All three slots full: a fourth browser replaces the key in slot 2, sent at once the same way.
+// - One browser's key in two slots (#67), as a compromised browser's request puts it there: each
+//   browser's list shows the keys and marks the two slots; emptying one says the key is still in the
+//   other, and offers its emptying.
 // - The phone keeps a log: a second browser's request under a number it signed another operation
 //   for is refused; the phone shows that answer again, the second browser shows what it does to the
 //   owner as it is now, hands it in once confirmed, and pairs under the next number.
@@ -96,6 +99,65 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
         { timeout: 300_000, intervals: [0] },
       )
       .toBe('joined')
+  }
+
+  /** An operation `number` that sets `key` into `slot` (empty), signed by the admin key in this
+   * browser, planned on the owner as it is now, kept answered in its list and handed to the relayer,
+   * not sent: what a compromised browser's request gets signed (#67). It goes on with the next
+   * operation sent (the relayer sends an owner's operations three times a day). The app's own
+   * modules, as the development server serves them. */
+  async function signedSet(p: Page, owner: Address, number: number, slot: number, key: { verifier: string; key: string }) {
+    const { adminSeed, firstAdmin } = await deviceRecord(p)
+    await p.evaluate(
+      async (a) => {
+        const { requestText, requestCbor, readAnswer } = await import('/src/lib/admin.ts' as string)
+        const { core, memberSession } = await import('/src/core/client.ts' as string)
+        const { putOp } = await import('/src/lib/db.ts' as string)
+        const { handInUnsent, ownerBelow } = await import('/src/lib/admin-apply.ts' as string)
+        const { chainById } = await import('/src/lib/chains.ts' as string)
+        const db = await new Promise<IDBDatabase>((res) => {
+          const r = indexedDB.open('winterlock')
+          r.onsuccess = () => res(r.result)
+        })
+        // the owner below the number, which the record keeps: the hand-in sends it only on that owner
+        const basis = await ownerBelow({ db, core: core() }, a.checksummed, a.firstAdmin, a.number)
+        if (!basis) throw new Error(`the owner below ${a.number} isn't read`)
+        const op = { kind: 'set', slot: a.slot, was: null, key: a.key }
+        const request = await requestText(a.owner, a.number, op)
+        const s = memberSession()
+        let cbor: Uint8Array
+        try {
+          await s.call('fromAdminSeed', { seed: new Uint8Array((a.seed.slice(2).match(/../g) ?? []).map((x: string) => parseInt(x, 16))) })
+          cbor = await s.call('adminSign', { request: await requestCbor(request) })
+        } finally {
+          s.end()
+        }
+        const call = (await readAnswer(cbor)).call()
+        await putOp(db, { owner: a.owner, number: a.number, op, request, basis, signer: call.signer, call: call.call, at: Date.now() })
+        await handInUnsent({ db, core: core() }, a.checksummed, a.firstAdmin, chainById(a.chain))
+        db.close()
+      },
+      { owner: owner.toLowerCase(), checksummed: owner, number, slot, key, seed: adminSeed as string, firstAdmin, chain: SEPOLIA },
+    )
+  }
+
+  /** The key a browser's pairing put into its slot, as its list keeps the operation. */
+  function pairedKey(p: Page, owner: Address, number: number): Promise<{ verifier: string; key: string }> {
+    return p.evaluate(
+      async (a) => {
+        const db = await new Promise<IDBDatabase>((res) => {
+          const r = indexedDB.open('winterlock')
+          r.onsuccess = () => res(r.result)
+        })
+        const rec = await new Promise<any>((res) => {
+          const g = db.transaction('ops', 'readonly').objectStore('ops').get([a.owner, a.number])
+          g.onsuccess = () => res(g.result)
+        })
+        db.close()
+        return rec.op.key
+      },
+      { owner: owner.toLowerCase(), number },
+    )
   }
 
   /** The owner's list at the relayer: numbers. */
@@ -513,5 +575,107 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     await expect.poll(status(p4), { timeout: 300_000, intervals: [2_000] }).toBe('active')
     await expect.poll(status(p2), { timeout: 300_000, intervals: [2_000] }).toBe('removed')
     await expect(tid(p4, 'slot-2')).toHaveAttribute('data-holds', 'this')
+  })
+
+  test('one browser’s key in two slots: both lists mark it, and emptying one says it is still in the other (#67)', async ({ browser, baseURL }) => {
+    test.setTimeout(900_000)
+    const p1 = await fresh(browser, baseURL!)
+    const { words, owner } = await newWords(p1, baseURL!)
+    await pairedAtOnce(p1, 1, 1)
+    const p2 = await fresh(browser, baseURL!)
+    expect(await haveWords(p2, baseURL!, words)).toBe(owner)
+    await toPairing(p2, 2, 2)
+    await signHere(p2)
+    const safe = await chain.createSafe([owner], 34n)
+    await join(p1, baseURL!, safe)
+    const k1 = await pairedKey(p1, owner, 1)
+    expect(k1.key.toLowerCase()).toBe((await deviceRecord(p1)).publicKey.toLowerCase())
+    const k1Is = new RegExp(`^${k1.key}$`, 'i')
+    const k1Short = new RegExp(`^${k1.key.slice(0, 10)}…${k1.key.slice(-4)}$`, 'i')
+    /** A browser's home, read afresh. */
+    const home = async (p: Page) => {
+      await p.goto(`${baseURL}/#/owner`)
+      await p.reload()
+    }
+    // operation 3 puts the first browser's key into slot 3 too, signed by the admin key in the
+    // second browser as a compromised browser's request would get it signed; the relayer holds it,
+    // and the chain applies it with the next operation sent
+    await signedSet(p2, owner, 3, 3, k1)
+    expect(await listed(owner)).toEqual([1, 2, 3])
+
+    // another browser's list: both slots show the key, and each names the other
+    await home(p2)
+    await expect(tid(p2, 'slot-1')).toHaveAttribute('data-holds', 'other', { timeout: 60_000 })
+    await expect(tid(p2, 'slot-3')).toHaveAttribute('data-holds', 'other')
+    for (const [slot, also] of [
+      [1, '3'],
+      [3, '1'],
+    ] as const) {
+      await expect(tid(p2, `slot-${slot}`)).toHaveAttribute('data-key', k1Is)
+      await expect(tid(p2, `slot-${slot}`)).toHaveAttribute('data-applied', slot === 1 ? 'yes' : 'no')
+      await expect(tid(p2, `slot-key-${slot}`)).toHaveText(k1Short)
+      await expect(tid(p2, `slot-twice-${slot}`)).toHaveAttribute('data-also', also)
+      await expect(tid(p2, `slot-twice-${slot}`)).toContainText(`This key is also in slot ${also}. Whoever holds it signs through either slot: to take it out, empty both.`)
+    }
+    await expect(tid(p2, 'slot-2')).toHaveAttribute('data-holds', 'this')
+    await expect(tid(p2, 'slot-twice-2')).toHaveCount(0)
+
+    // the first browser's own list: its pairing's slot, and the same key in slot 3, which it may empty
+    await home(p1)
+    await expect(tid(p1, 'slot-1')).toHaveAttribute('data-holds', 'this', { timeout: 60_000 })
+    await expect(tid(p1, 'slot-3')).toHaveAttribute('data-holds', 'same')
+    await expect(tid(p1, 'slot-3')).toContainText('this browser’s key')
+    await expect(tid(p1, 'slot-3')).toContainText(', also in slot 1, by operation 3')
+    for (const slot of [1, 3])
+      await expect(tid(p1, `slot-twice-${slot}`)).toContainText('This browser’s key is in slots 1 and 3. It signs through each of them, but this browser was paired into slot 1 only: take its key out of slot 3.')
+    await expect(tid(p1, 'empty-slot-1')).toHaveCount(0)
+
+    // the first browser takes it out of slot 3 (4, sent with 3): its own slot keeps it
+    await tid(p1, 'empty-slot-3').click()
+    await expect(tid(p1, 'browser-sign-panel')).toContainText('Operation 4: slot 3 is emptied', { timeout: 60_000 })
+    await expect(tid(p1, 'empty-also')).toHaveAttribute('data-also', '1')
+    await expect(tid(p1, 'empty-also')).toContainText('It is this browser’s key, which stays in slot 1, where this browser was paired')
+    await tid(p1, 'browser-sign').click()
+    await expect(tid(p1, `apply-${SEPOLIA}`)).toHaveAttribute('data-status', 'applied', { timeout: 300_000 })
+    await expect(tid(p1, 'empty-done')).toContainText('Slot 3 is empty on every chain where your owner is. This browser’s key stays in slot 1, where this browser was paired.')
+    await expect(tid(p1, 'empty-done')).not.toContainText('signs nothing more')
+    await expect(p1.locator('[data-testid^="empty-next-"]')).toHaveCount(0)
+    await home(p1)
+    await expect(tid(p1, 'slot-3')).toHaveAttribute('data-holds', 'empty', { timeout: 60_000 })
+    await expect(tid(p1, 'slot-twice-1')).toHaveCount(0)
+    await expect(tid(p1, `chain-${SEPOLIA}-status`)).toHaveAttribute('data-status', 'active')
+
+    // into slot 3 once more (5); the second browser empties slot 1 (6, sent with 5): the key is still
+    // in slot 3
+    await signedSet(p2, owner, 5, 3, k1)
+    expect(await listed(owner)).toEqual([1, 2, 3, 4, 5])
+    await home(p2)
+    await expect(tid(p2, 'slot-twice-1')).toHaveAttribute('data-also', '3', { timeout: 60_000 })
+    await tid(p2, 'empty-slot-1').click()
+    await expect(tid(p2, 'browser-sign-panel')).toContainText('Operation 6: slot 1 is emptied', { timeout: 60_000 })
+    await expect(tid(p2, 'empty-also')).toHaveAttribute('data-also', '3')
+    await expect(tid(p2, 'empty-also')).toContainText('Its key is also in slot 3: it still signs through that slot until you empty it too.')
+    await tid(p2, 'browser-sign').click()
+    await expect(tid(p2, `apply-${SEPOLIA}`)).toHaveAttribute('data-status', 'applied', { timeout: 300_000 })
+    await expect(tid(p2, 'empty-done')).toContainText('Slot 1 is empty on every chain where your owner is. Its key is still in slot 3: empty that one too.')
+    await expect(tid(p2, 'empty-done')).not.toContainText('signs nothing more')
+    // nothing more is planned until the member opens the next one
+    expect(await listed(owner)).toEqual([1, 2, 3, 4, 5, 6])
+    await tid(p2, 'empty-next-3').click()
+    await expect(tid(p2, 'browser-sign-panel')).toContainText('Operation 7: slot 3 is emptied', { timeout: 60_000 })
+    await expect(tid(p2, 'empty-held')).toContainText(new RegExp(`${k1.key.slice(0, 10)}…${k1.key.slice(-4)}`, 'i'))
+    await expect(tid(p2, 'empty-also')).toHaveCount(0)
+    await tid(p2, 'browser-sign').click()
+    await expect(tid(p2, `apply-${SEPOLIA}`)).toHaveAttribute('data-status', 'applied', { timeout: 300_000 })
+    await expect(tid(p2, 'empty-done')).toContainText('Slot 3 is empty on every chain where your owner is: its key signs nothing more.')
+    expect(await listed(owner)).toEqual([1, 2, 3, 4, 5, 6, 7])
+
+    // no slot holds the first browser's key: it is removed, and no list marks a key twice
+    await home(p2)
+    await expect(tid(p2, 'slot-1')).toHaveAttribute('data-holds', 'empty', { timeout: 60_000 })
+    await expect(tid(p2, 'slot-3')).toHaveAttribute('data-holds', 'empty')
+    await expect(p2.locator('[data-testid^="slot-twice-"]')).toHaveCount(0)
+    await home(p1)
+    await expect(tid(p1, `chain-${SEPOLIA}-status`)).toHaveAttribute('data-status', 'removed', { timeout: 60_000 })
   })
 })
