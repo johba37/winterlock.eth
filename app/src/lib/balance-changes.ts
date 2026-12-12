@@ -462,6 +462,20 @@ export async function runsAhead(ctx: Ctx): Promise<RunsAhead> {
 export interface TokenInfo {
   symbol?: string
   decimals?: number
+  /** its totalSupply(), for the tokens of the allowances the calls set (#89, unlimitedBy) */
+  supply?: bigint
+}
+
+const SUPPLY_ABI = parseAbi(['function totalSupply() view returns (uint256)'])
+
+/** A token's totalSupply(), or undefined where it doesn't answer one: then an allowance is unlimited
+ * only at the largest numbers (#89, unlimitedBy). */
+export async function tokenSupply(ctx: Ctx, token: Address): Promise<bigint | undefined> {
+  try {
+    return await ctx.client.readContract({ address: token, abi: SUPPLY_ABI, functionName: 'totalSupply' })
+  } catch {
+    return undefined
+  }
 }
 
 /** A token's symbol and decimals, each if it answers them (an NFT has no decimals). */
@@ -491,6 +505,9 @@ export interface Estimate {
   host: string
   /** each token's symbol and decimals, by its address in lower case */
   tokens: Record<string, TokenInfo>
+  /** what the Safe holds now of the tokens of the allowances the calls set, by address in lower case,
+   * where it answered (#89, moreThanHeld) */
+  held: Record<string, bigint>
   /** per holding with a net outflow: its share of what the Safe held; `refund`, the most of the gas
    * refund counted in it, `feeOnly`, the refund alone (netOutflows) */
   outflows: { key: string; asset: Asset; amount: bigint; refund?: bigint; feeOnly?: true; share: { percent: number; large: boolean } | null }[]
@@ -503,17 +520,33 @@ export async function estimate(ctx: Ctx, safe: Address, tx: SafeTx): Promise<Est
   const simulation = await simulate(ctx, safe, tx)
   const host = hostOf(ctx.rpcUrl)
   // the tokens of the allowances its calls set: the box lists those whenever the call doesn't fail
-  const allowed = approvalsIn(tx).flatMap((a) => (a.kind === 'all' ? [lower(a.collection)] : [lower(a.token)]))
+  const approvals = approvalsIn(tx)
+  const allowed = approvals.flatMap((a) => (a.kind === 'all' ? [lower(a.collection)] : [lower(a.token)]))
+  // of a token an amount is allowed of: its totalSupply() and what the Safe holds of it now (#89)
+  const amounts = [...new Set(approvals.flatMap((a) => (a.kind === 'all' ? [] : [lower(a.token)])))]
+  const held: Record<string, bigint> = {}
+  const allowanceReads = (tokens: Record<string, TokenInfo>) =>
+    Promise.all(
+      amounts.map(async (t) => {
+        const [supply, h] = await Promise.all([tokenSupply(ctx, getAddress(t)), balanceBefore(ctx, safe, { kind: 'erc20', token: getAddress(t) })])
+        if (supply !== undefined) tokens[t] = { ...tokens[t], supply }
+        if (h !== null) held[t] = h
+      }),
+    )
   if (simulation.kind !== 'ran' || !simulation.success) {
     const tokens: Record<string, TokenInfo> = {}
-    if (simulation.kind !== 'ran') await Promise.all([...new Set(allowed)].map(async (t) => (tokens[t] = await tokenLabel(ctx, getAddress(t)))))
-    return { simulation, host, tokens, outflows: [] }
+    if (simulation.kind !== 'ran') {
+      await Promise.all([...new Set(allowed)].map(async (t) => (tokens[t] = await tokenLabel(ctx, getAddress(t)))))
+      await allowanceReads(tokens)
+    }
+    return { simulation, host, tokens, held, outflows: [] }
   }
   const tokens: Record<string, TokenInfo> = {}
   const refund = refundOf(tx)
   // the refund's token is named too: its warning may stand alone, with no move of it
   const addrs = [...new Set([...simulation.moves, ...(refund ? [refund] : [])].flatMap((m) => (m.asset.kind === 'eth' ? [] : [lower(m.asset.token)])).concat(allowed))]
   await Promise.all(addrs.map(async (t) => (tokens[t] = await tokenLabel(ctx, getAddress(t)))))
+  await allowanceReads(tokens)
   const outflows = await Promise.all(
     [...netOutflows(simulation.moves, refund)].map(async ([key, { asset, amount, refund, feeOnly }]) => ({
       key,
@@ -524,7 +557,7 @@ export async function estimate(ctx: Ctx, safe: Address, tx: SafeTx): Promise<Est
       share: outflowShare(amount, await balanceBefore(ctx, safe, asset), !!refund),
     })),
   )
-  return { simulation, host, tokens, outflows }
+  return { simulation, host, tokens, held, outflows }
 }
 
 /** The allowances a transaction's own calls set (lib/approvals.ts, approvalOf): the call itself, or

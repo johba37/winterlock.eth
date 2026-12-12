@@ -4,7 +4,7 @@
 
 import { type Address, decodeFunctionData, encodeFunctionData, getAddress, hexToBytes, isAddress, numberToHex, padHex, parseAbi, size, toFunctionSelector, toHex, zeroAddress } from 'viem'
 import { exactUnits, feeUnits, outUnits, roundUnits } from './amounts'
-import { type Approval, TEXTS as APPROVAL_TEXTS, approvalOf, approvalWarnings, isUnlimited } from './approvals'
+import { type Approval, TEXTS as APPROVAL_TEXTS, type SupplyOf, approvalOf, approvalWarnings, unlimitedBy } from './approvals'
 import type { Hex } from './db'
 import { type OwnerChange, decodeOwnerChange } from './owner-calls'
 import { handlerRelease } from './safe-settings'
@@ -431,8 +431,9 @@ export const NOT_DECODED = 'Not decoded: check the raw call before signing'
 
 /** What a transaction does, decoded here rather than taken from a service (safe.py's decode).
  * `executed` is for the transaction another Safe's execTransaction runs: its own approveHash or
- * execTransaction isn't read, one level as on the board. */
-export function decode(t: SafeTx, safe: Address, executed = false): Decoding {
+ * execTransaction isn't read, one level as on the board. `supplyOf`: the tokens' totalSupply()
+ * where the screen has read it, for an allowance unlimited in practice (#89, unlimitedBy). */
+export function decode(t: SafeTx, safe: Address, executed = false, supplyOf?: SupplyOf): Decoding {
   const warnings: string[] = []
   const calls = batchCalls(t)
   if (t.operation === 1 && !calls) warnings.push('DELEGATECALL: the called code runs as the Safe itself and can change anything in it')
@@ -441,7 +442,7 @@ export function decode(t: SafeTx, safe: Address, executed = false): Decoding {
   if (t.gasPrice && BigInt(t.gasToken)) warnings.push(`The Safe pays its gas refund in the token ${t.gasToken}`)
   if (calls) {
     // each call decoded as the Safe making it; their warnings are the batch's
-    const inner = calls.map((call) => ({ call, decoding: decode(safeTx({ ...call, nonce: t.nonce }), safe) }))
+    const inner = calls.map((call) => ({ call, decoding: decode(safeTx({ ...call, nonce: t.nonce }), safe, false, supplyOf) }))
     inner.forEach((c, i) => warnings.push(...c.decoding.warnings.map((w) => `Call ${i + 1}: ${w}`)))
     return { decoded: { kind: 'batch', calls: inner }, warnings }
   }
@@ -458,20 +459,20 @@ export function decode(t: SafeTx, safe: Address, executed = false): Decoding {
       }
       if (exact('approve')) {
         const amount = d.args[1] as bigint
-        if (isUnlimited(amount)) warnings.push(APPROVAL_TEXTS.unlimited('the Safe'))
+        if (unlimitedBy(amount, 'token', supplyOf?.(t.to))) warnings.push(APPROVAL_TEXTS.unlimited('the Safe'))
         return { decoded: { kind: 'allowance', token: t.to, spender: getAddress(d.args[0] as Address), amount }, warnings }
       }
     } catch {
       /* not a transfer or an allowance */
     }
     const approval = approvalOf(t)
-    if (approval) return { decoded: { kind: 'approval', approval }, warnings: [...warnings, ...approvalWarnings(approval)] }
+    if (approval) return { decoded: { kind: 'approval', approval }, warnings: [...warnings, ...approvalWarnings(approval, 'the Safe', supplyOf)] }
   }
   // execTransaction on another Safe, in Solidity's own encoding and nothing after it: this Safe
   // executes one of that Safe's transactions, which is in the call
   const exec = !self && !executed && t.operation === 0 && t.value === 0n ? splitExec(t.data) : null
   if (exec && exec.rest === '0x') {
-    const inner = decode(exec.tx, t.to, true)
+    const inner = decode(exec.tx, t.to, true, supplyOf)
     warnings.push('This executes a transaction of another Safe: check that one too', ...inner.warnings.map((w) => `The executed transaction: ${w}`))
     return { decoded: { kind: 'exec', to: t.to, inner, signatures: size(exec.signatures) }, warnings }
   }

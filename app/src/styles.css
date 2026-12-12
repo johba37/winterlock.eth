@@ -506,6 +506,11 @@ details > .spaced {
   border-top: var(--rule-w) solid var(--rule);
 }
 
+/* The batch's Discard in its summary: a quiet button at the start, not a row. */
+.panel > .btn--quiet {
+  align-self: flex-start;
+}
+
 /* ---- Recipients (screens/recipients.tsx) ----------------------------------------------------- */
 
 /* An address in groups of 4, a line breaking only between groups. */
@@ -529,6 +534,28 @@ code.grouped .group {
   align-items: center;
   gap: var(--space-2);
   margin-block: var(--space-2);
+}
+
+/* ---- Settings, Networks (screens/settings.tsx) ----------------------------------------------- */
+
+/* The endpoint with Change beside it, what its test found under them (#96). */
+.rpc-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.rpc-line > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rpc-line > .btn {
+  flex: none;
+}
+
+.rpc-result {
+  margin-top: var(--space-1);
 }
 
 /* ---- Settings, Outside services (screens/settings.tsx) --------------------------------------- */
@@ -572,4 +599,24 @@ code.grouped .group {
 .saved {
   font-weight: var(--weight-semibold);
   color: var(--text-amber);
+}
+
+/* ---- A site's request (screens/dapp-ask.tsx) ------------------------------------------------- */
+
+/* The last answer, one line above the next request, the rest folded (#90). */
+.answered-last[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* A request that appeared by itself: its acting buttons dimmed for a moment, Reject and Close not
+   (AskGuard, #90); the wrapper lays nothing out itself. */
+.ask-guard {
+  display: contents;
+}
+
+.ask-guard[aria-disabled='true'] .btn:not(.btn--hold, [data-testid='dapp-reject'], [data-testid='dapp-close']) {
+  opacity: var(--disabled-opacity);
+  cursor: default;
 }

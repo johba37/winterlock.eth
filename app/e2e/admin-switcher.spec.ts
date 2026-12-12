@@ -1,8 +1,9 @@
 // The Safe switcher (screens/switcher.tsx, lib/current.ts), on a local fork of Sepolia with the
-// relayer's build running against it and Safe's service played by fake-service.ts: a member makes
-// their Winterlock Wallet from the switcher's menu and joins a team's Safe; the switcher at the top
-// names the chosen Safe and lists both; the home shows the one chosen, also after a reload; the
-// owner's screen is one step away. Spends nothing: nothing is sent to Sepolia itself.
+// relayer's build running against it and Safe's service played by fake-service.ts: before any Safe,
+// the switcher names the member's Winterlock Wallet as not created yet, with its address (#99); the
+// member chooses it from the menu, which opens its screen, and joins a team's Safe; the switcher at
+// the top names the chosen Safe and lists both; the home shows the one chosen, also after a reload;
+// the owner's screen is one step away. Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
 // relayer's build. E2E_SHOTS=<dir> keeps pictures of the switcher.
@@ -53,22 +54,36 @@ test.describe('the Safe switcher', () => {
     const { owner } = await newWords(p, baseURL!)
     await pairHere(p, 1)
 
-    // no Safe yet: the home is the owner's screen, led by making the Winterlock Wallet, and the
-    // switcher says so and offers the same
+    // no Safe yet: the home is the owner's screen, led by making the Winterlock Wallet; the switcher
+    // names that wallet, not created yet, with its address, and its menu offers it (#99)
     await p.goto(`${baseURL}/#/`)
     await expect(tid(p, 'admin-home')).toBeVisible()
     await expect(tid(p, 'make-own-first').getByTestId('make-own')).toBeVisible()
     await expect(tid(p, 'safe-switch')).toHaveAttribute('data-safe', '')
+    await expect(tid(p, 'switcher-uncreated')).toHaveText(/^Your wallet\s*Sepolia · not created yet/u, { timeout: 30_000 })
     await tid(p, 'safe-switch').click()
-    await expect(tid(p, 'menu-make-own')).toBeVisible()
+    const own = getAddress((await tid(p, 'menu-wallet').getAttribute('data-safe'))!)
+    const short = `${own.slice(0, 8)}…${own.slice(-6)}`
+    await expect(tid(p, 'switcher-address')).toHaveText(short)
+    await expect(tid(p, 'menu-wallet')).toHaveAttribute('data-made', 'no')
+    await expect(tid(p, 'menu-uncreated')).toHaveText(/^Your wallet\s*Sepolia · not created yet/u)
+    await expect(tid(p, 'menu-wallet')).toContainText(short)
+    await expect(tid(p, 'safe-option')).toHaveCount(0)
     await shot(p, '1-no-safe-menu')
-    await tid(p, 'menu-make-own').click()
+    if (SHOTS) {
+      await p.setViewportSize({ width: 360, height: 760 })
+      await shot(p, '1-no-safe-menu-360')
+      await p.setViewportSize({ width: 400, height: 760 })
+    }
+    await tid(p, 'menu-wallet').click()
 
-    // the Winterlock Wallet, made from the menu as the home's button makes it: it is the chosen Safe
+    // the Winterlock Wallet, chosen from the menu as the home's button makes it: its screen, and it is
+    // the chosen Safe, still not created
     await expect(tid(p, 'safe')).toBeVisible({ timeout: 60_000 })
-    const own = getAddress((await tid(p, 'safe-address').getAttribute('data-value'))!)
+    await expect(tid(p, 'safe-address')).toHaveAttribute('data-value', own)
     await expect(tid(p, 'safe-switch')).toHaveAttribute('data-safe', own)
-    await expect(tid(p, 'safe-switch')).toContainText('Winterlock Wallet')
+    await expect(tid(p, 'switcher-uncreated')).toHaveText(/^Your wallet\s*Sepolia · not created yet/u)
+    await expect(tid(p, 'switcher-address')).toHaveText(short)
 
     // a team's Safe joined: the switcher names it as soon as the join is done, and opening it
     // keeps it chosen
@@ -90,7 +105,7 @@ test.describe('the Safe switcher', () => {
     await tid(p, 'safe-switch').click()
     await expect(tid(p, 'safe-option')).toHaveCount(2)
     await expect(p.locator(`[data-testid="safe-option"][aria-current="true"]`)).toHaveAttribute('data-safe', getAddress(team))
-    await expect(tid(p, 'menu-make-own')).toHaveCount(0)
+    await expect(tid(p, 'menu-wallet')).toHaveCount(0)
     await shot(p, '2-menu-two-safes')
 
     // the Winterlock Wallet chosen from the menu: its screen, and the home after a reload

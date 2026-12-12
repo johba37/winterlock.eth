@@ -30,9 +30,10 @@
 
 import { type Address, type Hex, bytesToHex, getAddress, hexToBytes, isAddress, isAddressEqual, isHex } from 'viem'
 import { joinedSafes } from './admin-join'
-import { CODE, RpcFail } from './dapp'
+import { CODE, RpcFail, USER_REJECTED } from './dapp'
 import type { Ask, Site } from './dapp-ext'
 import { type DappTxRecord, type HeldRecord, type StatelessRecord, type UseRecord, all, getAdminDevice, setting } from './db'
+import { noteRejected } from './quiet'
 import { soloSafe } from './solo'
 
 /** What the checks found in a message request. */
@@ -60,11 +61,13 @@ export const OWNER_DOMAINS: Hex[] = [
   '0x8160f159f7e9b3a2b056683d91123182ba9a8aaad7545487da29f367ce66e11a',
 ]
 
-/** Typed data with these primary types is refused, whatever contract it names. */
-const SAFE_TYPES: { [primaryType: string]: string } = {
-  SafeTx: 'It is a Safe transaction (SafeTx) in the form of a message. Signed, it could count as your Safe’s approval of that transaction in a Safe that has your Safe as a signer. Winterlock signs transactions only as transactions.',
-  SafeMessage: 'It is a Safe’s own message type (SafeMessage). Signed, it could count as your Safe’s signature of a message of another Safe that has your Safe as a signer.',
-  SafeOp: 'It is an operation of Safe’s 4337 module (SafeOp) in the form of a message. Signed, it could count as your Safe’s approval of that operation in a Safe that has your Safe as a signer.',
+/** Typed data with these primary types is refused, whatever contract it names: in plain words, the
+ * site's Safe as the member knows it, `it`: "your wallet" or "this Safe" (#94 point 2). */
+const SAFE_TYPES: { [primaryType: string]: (it: string) => string } = {
+  SafeTx: (it) =>
+    `It is a Safe transaction in the form of a message (SafeTx). If ${it} is a signer of another Safe, this signature could approve a transaction of that Safe. Winterlock signs transactions only as transactions.`,
+  SafeMessage: (it) => `It is a Safe’s own kind of message (SafeMessage). If ${it} is a signer of another Safe, this signature could count as that Safe’s signature of a message.`,
+  SafeOp: (it) => `It is an operation of Safe’s 4337 module in the form of a message (SafeOp). If ${it} is a signer of another Safe, this signature could approve an operation of that Safe.`,
 }
 
 /** The refusal of typed data addressed to one of the member's own accounts (#81), in plain words.
@@ -107,11 +110,11 @@ async function ownAccounts(db: IDBDatabase, safe: Address): Promise<{ accounts: 
 
 /** What the checks found in typed data: refused, and whether the reason is the site's to hear. */
 async function typedCheck(db: IDBDatabase, safe: Address, td: { primaryType: string; domain?: { verifyingContract?: unknown } }): Promise<MessageCheck | null> {
+  const { accounts, wallet } = await ownAccounts(db, safe)
   const safeType = Object.hasOwn(SAFE_TYPES, td.primaryType) ? SAFE_TYPES[td.primaryType] : undefined
-  if (safeType) return { refused: safeType }
+  if (safeType) return { refused: safeType(SITE_SAFE[wallet ? 'wallet' : 'safe'][0]) }
   const vc = td.domain?.verifyingContract
   if (typeof vc !== 'string' || !isAddress(vc, { strict: false })) return null
-  const { accounts, wallet } = await ownAccounts(db, safe)
   const own = accounts.find(([a]) => isAddressEqual(a, vc))
   if (!own) return null
   // the site's own Safe: the site knows it, and hears why
@@ -168,9 +171,16 @@ export async function messageCheck(db: IDBDatabase, site: Site, method: 'persona
  * holds), rather than on the bytes alone. */
 const knownHere = (why: string) => why === HASH_SIGNED || why === DIGEST_SIGNED
 
-/** The member closes a refused request whose reason the site may hear: it hears why, with
- * -32602 (`told`, or the reason). One refused for what this browser knows (`privately`) is
- * answered as a rejection instead (screens/message-guards.tsx). */
+/** The member closes a refused request (screens/message-guards.tsx), and the panel goes straight
+ * on: no answer's screen, as the refusal has said what happens. A site that may hear the reason hears
+ * why, with -32602 (`told`, or the reason). One refused for what this browser knows (`privately`) is
+ * answered as the member's Reject is (4001, and one more rejection towards holding the site back,
+ * lib/quiet.ts), so that the site can't tell them apart; but not noted as the member's answer. */
 export function closeRefused(a: Ask, check: MessageCheck) {
+  if (check.privately) {
+    a.fail(new RpcFail(CODE.rejected, USER_REJECTED))
+    noteRejected(a.origin)
+    return
+  }
   a.fail(new RpcFail(CODE.params, check.told ?? `Winterlock doesn’t sign this: ${check.refused}`))
 }

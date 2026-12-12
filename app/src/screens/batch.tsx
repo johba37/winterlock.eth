@@ -3,6 +3,7 @@
 // batch's screen, where the member removes calls and signs them as one transaction. Also the bar
 // for sites quieted after the member rejected their requests (lib/quiet.ts).
 
+import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
@@ -36,14 +37,15 @@ import type { AdminDeviceRecord, Hex } from '../lib/db'
 import { refusePaymentToOwner } from '../lib/flows'
 import { QUIET, allowAgain, quietSites, watchQuiet } from '../lib/quiet'
 import { chainRefusals, dismissChainRefusal, watchChainRefusals } from '../lib/site-chains'
-import { type Call, NOT_DECODED, decode, safeTx } from '../lib/safe'
-import { undescribed } from '../lib/readable'
+import { type Call, decode, safeTx, tokensOf } from '../lib/safe'
+import { suppliesIn } from '../lib/approvals'
+import type { Tokens } from './approvals'
 import { isSoloSafe } from '../lib/solo'
 import { Amount, Chevron, ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, ScreenFoot, ShortAddr, Term, go, lean, useAction } from '../ui'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { LastKeyGate } from './last-key'
-import { BatchHow, Describe, TEXTS as SHARED, TxDetails, useChainOffer, useTokens } from './safe-shared'
+import { BatchHow, DecodeWarnings, Describe, TEXTS as SHARED, TxDetails, useChainOffer, useTokens } from './safe-shared'
 import { ReadableBlock, type Reads, useReadable } from './readable'
 import { relayedLine } from './send'
 
@@ -57,24 +59,24 @@ function useBatchTick(): number {
   return n
 }
 
-/** The tokens the calls name, for their symbols and decimals. */
+/** Permit2 names the token in the call data. Read its supply for the same allowance warning
+ * here and on a single request, even when only the arguments of a call changed (#89). */
 function useCallTokens(chain: number, safe: Address, calls: Call[]) {
   const t = useTokens(chain)
-  const key = calls.map((c) => `${c.to}${c.data.slice(0, 10)}`).join()
+  const key = calls.map((c) => `${c.to}:${c.data}`).join()
   useEffect(() => {
-    for (const c of calls) {
-      const d = decode(safeTx({ ...c, nonce: 0n }), safe).decoded
-      if (d.kind === 'erc20' || d.kind === 'allowance') t.want(d.token)
-    }
-  }, [key])
+    const tokens = calls.flatMap((c) => tokensOf(decode(safeTx({ ...c, nonce: 0n }), safe).decoded))
+    for (const token of new Set(tokens)) t.want(token)
+  }, [chain, safe, key])
   return t.tokens
 }
 
 /** One call as the Safe would make it: decoded, with its description or a guess at its function
  * (`reads`, the screen's), its ETH, its warnings: "Not decoded" goes where it is described (#78). */
-function CallView(props: { call: Call; safe: Address; tokens: Record<string, { symbol: string; decimals: number }>; reads?: Reads | null }) {
+function CallView(props: { call: Call; safe: Address; tokens: Tokens; reads?: Reads | null }) {
   const { call, safe } = props
-  const d = decode(safeTx({ ...call, nonce: 0n }), safe)
+  // the tokens' supplies, where read: an allowance unlimited in practice is warned of (#89)
+  const d = decode(safeTx({ ...call, nonce: 0n }), safe, false, suppliesIn(props.tokens))
   return (
     <>
       <Describe d={d.decoded} tokens={props.tokens} safe={safe} reads={props.reads} />
@@ -88,11 +90,7 @@ function CallView(props: { call: Call; safe: Address; tokens: Record<string, { s
           .
         </p>
       )}
-      {undescribed(d, props.reads?.names ?? new Map()).map((w) => (
-        <p key={w} class="error t-small" data-testid="decode-warning" data-not-decoded={w.endsWith(NOT_DECODED) ? 'yes' : undefined}>
-          {w}
-        </p>
-      ))}
+      <DecodeWarnings d={d} reads={props.reads} />
     </>
   )
 }
@@ -105,15 +103,22 @@ export const TEXTS = {
   wallet: 'your wallet',
   /** data-testid="batch-state", what "Add to batch" does: one call, or a site's calls asked together;
    * with the batch empty, or holding calls already (data-count) */
-  orThis: (it: string) => `Or put it in a batch for ${it}, and sign it later with other calls as one transaction.`,
-  orThisHolds: (it: string, calls: string) => `Or add it to the batch for ${it}, which holds ${calls} not signed yet, and sign them later as one transaction.`,
-  these: (it: string) => `They go in a batch for ${it}, which you sign as one transaction.`,
-  theseHolds: (it: string, calls: string) => `They go in the batch for ${it}, which holds ${calls} not signed yet: you sign them all as one transaction.`,
+  /** `fee`: the Safe's transactions go through the relayer, which takes one fee for the batch */
+  orThis: (it: string, fee: boolean) => `Or put it in a batch for ${it}, and sign it later with other calls as one transaction${fee ? ', with one fee for all of them' : ''}.`,
+  orThisHolds: (it: string, calls: string, fee: boolean) =>
+    `Or add it to the batch for ${it}, which holds ${calls} not signed yet, and sign them later as one transaction${fee ? ', with one fee for all of them' : ''}.`,
+  these: (it: string) => `They go in a batch for ${it}, which you sign on the batch’s screen as one transaction.`,
+  /** a site's calls of one call, where "Add to batch" is the only way: no "Or" (data-testid="batch-state" data-only="yes") */
+  itGoes: (it: string) => `It goes in a batch for ${it}, which you sign on the batch’s screen as one transaction.`,
+  itGoesHolds: (it: string, calls: string) => `It goes in the batch for ${it}, which holds ${calls} not signed yet: you sign them all on the batch’s screen as one transaction.`,
+  theseHolds: (it: string, calls: string) => `They go in the batch for ${it}, which holds ${calls} not signed yet: you sign them all on the batch’s screen as one transaction.`,
+  /** the fold under that sentence on a site's calls (data-testid="batch-more", #87) */
+  more: 'What happens next',
   /** a site's calls (data-testid="calls-summary"): one, or more (safe-shared.tsx's allOrNone) */
   oneCall: 'One call:',
-  /** data-testid="calls-sign-later" */
-  signLater: (who: string) => `You sign them on the batch’s screen. The ${who} gets its answer once the batch is sent.`,
-  /** a site's calls, estimated without the relayer's fee (data-testid="calls-fee-later") */
+  /** in that fold (data-testid="calls-site-waits") */
+  siteWaits: (who: string) => `The ${who} gets its answer once the batch is sent.`,
+  /** in that fold: a site's calls, estimated without the relayer's fee (data-testid="calls-fee-later") */
   feeLater: 'The relayer’s fee is quoted on the batch’s screen, with the whole batch.',
   /** a site's calls for the member's wallet before it is created (data-testid="calls-estimate-later") */
   estimateLater: (chain: string) => `Your wallet isn’t on ${chain} yet: what the batch moves is estimated on the batch’s screen, once the relayer has created your wallet.`,
@@ -139,6 +144,12 @@ export const TEXTS = {
   together: (n: number) => `${n} calls asked for together.`,
   /** a request's small button (data-testid="batch-remove") */
   remove: 'Remove',
+  /** the batch's small button, in its summary (data-testid="batch-discard") */
+  discard: 'Discard the batch',
+  /** the way to the wallet or the Safe once the batch is sent, and from a site's answer
+   * (screens/dapp-ask.tsx): the same words for the same move (#90) */
+  toWallet: 'Go to your wallet',
+  toSafe: 'Go to the Safe',
   /** data-testid="batch-cost" with a debt */
   creating: 'creating your wallet and setting up your Winterlock signer on it',
   /** data-testid="create-first" */
@@ -197,8 +208,11 @@ export function useAddToBatch(a: Ask, calls: Call[]) {
 
 type AddState = NonNullable<ReturnType<typeof useAddToBatch>>
 
-/** What "Add to batch" does, above the request's buttons: kept once the batch holds calls (#79). */
-export function BatchNote(props: { s: AddState | null; primary?: boolean }) {
+/** What "Add to batch" does, above the request's buttons: kept once the batch holds calls (#79).
+ * `more`: the rest, folded under its one sentence (#87). `only`: it is the request's only way, a
+ * site's calls, not one way among others. `relayer`: the Safe's transactions go through the
+ * relayer, so the batch pays one fee where the calls alone would pay one each. */
+export function BatchNote(props: { s: AddState | null; primary?: boolean; more?: ComponentChildren; only?: boolean; relayer?: boolean }) {
   const s = props.s
   if (!s) return null
   const many = s.calls.length > 1
@@ -207,12 +221,32 @@ export function BatchNote(props: { s: AddState | null; primary?: boolean }) {
     <div class="batch-add" data-testid="batch-add-panel" data-count={s.k}>
       {/* lean: a single call's batch is the foot's Add to batch alone */}
       {(many || !lean()) && (
-        <p class="t-muted t-small" data-testid="batch-state">
-          <Term tip={many ? (s.k ? TEXTS.theseHolds(s.it, holds) : TEXTS.these(s.it)) : s.k ? TEXTS.orThisHolds(s.it, holds) : TEXTS.orThis(s.it)}>
-            {many ? 'They go in a batch' : 'Or add it to a batch'}
+        <p class="t-muted t-small" data-testid="batch-state" data-only={props.only ? 'yes' : undefined} data-fee={props.relayer ? 'one' : undefined}>
+          <Term
+            tip={
+              many
+                ? s.k
+                  ? TEXTS.theseHolds(s.it, holds)
+                  : TEXTS.these(s.it)
+                : props.only
+                  ? s.k
+                    ? TEXTS.itGoesHolds(s.it, holds)
+                    : TEXTS.itGoes(s.it)
+                  : s.k
+                    ? TEXTS.orThisHolds(s.it, holds, !!props.relayer)
+                    : TEXTS.orThis(s.it, !!props.relayer)
+            }
+          >
+            {many ? 'They go in a batch' : props.only ? 'It goes in a batch' : 'Or add it to a batch'}
           </Term>
           {s.k ? `, with ${holds} in it` : ''}
         </p>
+      )}
+      {props.more && (
+        <details class="t-small" data-testid="batch-more">
+          <summary class="t-muted">{TEXTS.more}</summary>
+          {props.more}
+        </details>
       )}
       {s.full ? (
         <p class={props.primary ? 'error t-small' : 't-muted t-small'} data-testid="batch-full">
@@ -271,7 +305,7 @@ export function CallsAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   }, [])
   return (
     <Panel title={`From ${wallet ? TEXTS.wallet : 'the Safe'}`}>
-      <p class="t-small">
+      <p class="t-small" data-testid="dapp-account">
         <ShortAddr value={site.safe} /> on {chainById(site.chain).name}
       </p>
       <p data-testid="calls-summary">{calls.length === 1 ? TEXTS.oneCall : SHARED.allOrNone(calls.length)}</p>
@@ -284,23 +318,30 @@ export function CallsAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         ))}
       </ol>
       <ReadableBlock reads={reads} />
-      {typeof nonce === 'bigint' && (
-        <>
-          <BalanceChanges chain={site.chain} safe={site.safe} tx={safeTx({ ...batch, nonce })} wallet={wallet} />
-          <p class="t-muted t-small" data-testid="calls-fee-later">
-            <Term tip={TEXTS.feeLater}>Fee</Term>: quoted with the whole batch
-          </p>
-        </>
-      )}
+      {typeof nonce === 'bigint' && <BalanceChanges chain={site.chain} safe={site.safe} tx={safeTx({ ...batch, nonce })} wallet={wallet} />}
       {nonce === null && (
         <p class="t-muted t-small" data-testid="calls-estimate-later">
           {TEXTS.estimateLater(chainById(site.chain).name)}
         </p>
       )}
-      <p class="t-muted t-small" data-testid="calls-sign-later">
-        <Term tip={TEXTS.signLater(a.via ? 'dapp' : 'site')}>Signed on the batch’s screen</Term>
-      </p>
-      <BatchNote s={adding} primary />
+      {/* one sentence before the button, the rest folded (#87) */}
+      <BatchNote
+        s={adding}
+        primary
+        only
+        more={
+          <>
+            {typeof nonce === 'bigint' && (
+              <p class="t-muted" data-testid="calls-fee-later">
+                {TEXTS.feeLater}
+              </p>
+            )}
+            <p class="t-muted" data-testid="calls-site-waits">
+              {TEXTS.siteWaits(a.via ? 'dapp' : 'site')}
+            </p>
+          </>
+        }
+      />
       <div class="actions row">
         <BatchButton s={adding} primary />
         <button type="button" class="btn btn--secondary" data-testid="dapp-reject" onClick={() => reject(a)}>
@@ -548,8 +589,8 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
                   Tell the {stillWaiting === 1 ? 'site' : 'sites'} it failed
                 </button>
               )}
-              <button type="button" class="btn btn--secondary" onClick={() => go(back)}>
-                {wallet ? 'Back to your wallet' : 'Back to the Safe'}
+              <button type="button" class="btn btn--secondary" data-testid="batch-leave" onClick={() => go(back)}>
+                {wallet ? TEXTS.toWallet : TEXTS.toSafe}
               </button>
             </div>
           )}
@@ -584,13 +625,25 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
   return (
     <Screen title={title} back={back} testid="batch">
       <Panel>
-        <p class="t-small">
+        <p class="t-small" data-testid="batch-account">
           <ShortAddr value={safe} /> on {chainById(chain).name}
         </p>
         <p data-testid="batch-summary" data-count={calls.length}>
           <Term tip={TEXTS.most(MAX_BATCH_CALLS)}>{TEXTS.count(calls.length)}</Term>, {calls.length === 1 ? TEXTS.oneOrdinary(wallet ? TEXTS.wallet : 'the Safe') : SHARED.inOrder}
         </p>
         {calls.length > 1 && <BatchHow wallet={wallet} />}
+        <button
+          type="button"
+          class="btn btn--quiet t-small"
+          data-testid="batch-discard"
+          disabled={act.busy}
+          onClick={async () => {
+            await discardBatch(app.env.db, chain, safe)
+            go(back)
+          }}
+        >
+          {TEXTS.discard}
+        </button>
         {bySite.size > 1 && (
           <p class="error t-small" data-testid="batch-sites-warning">
             {TEXTS.sites(bySite.size)} <Term tip={TEXTS.sitesTip}>{TEXTS.sitesSee}</Term>.
@@ -630,7 +683,26 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
         </Panel>
       ))}
       <ReadableBlock reads={reads} />
-      <Panel>
+      {(quoted || av?.toCreate) && (
+        <Panel>
+          {quoted && <BalanceChanges chain={chain} safe={safe} tx={quoted.q.tx} relayer wallet={wallet} onState={setEstimated} />}
+          {av?.toCreate && !quoted && (
+            <p data-testid="create-first">
+              <Term tip={`${TEXTS.notYet(chainById(chain).name)}${offer?.freeSetups ? '' : ', which pays that back'}, and you sign.`}>Your wallet isn’t on {chainById(chain).name} yet</Term>: the relayer creates
+              it first.
+            </p>
+          )}
+          {quoted && (
+            <p class="t-muted t-small">
+              <Term tip={solo ? TEXTS.sentSolo : TEXTS.sentTeam}>How it’s sent</Term>
+            </p>
+          )}
+          {quoted && <TxDetails nonce={quoted.q.tx.nonce} />}
+        </Panel>
+      )}
+      {/* the cost and the button stay in view at the foot while the calls scroll, and sit in their
+          place at the end (#90) */}
+      <ScreenFoot testid="batch-foot">
         {quoted && (
           <p data-testid="batch-cost" data-nonce={String(quoted.q.tx.nonce)}>
             <Term
@@ -644,61 +716,31 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
             {quoted.q.debt ? (wallet && created ? ', with your wallet’s creation' : ', with the first set-up') : ''}
           </p>
         )}
-        {quoted && <TxDetails nonce={quoted.q.tx.nonce} />}
-        {quoted && <BalanceChanges chain={chain} safe={safe} tx={quoted.q.tx} relayer wallet={wallet} onState={setEstimated} />}
-        {av?.toCreate && !quoted && (
-          <p data-testid="create-first">
-            <Term tip={`${TEXTS.notYet(chainById(chain).name)}${offer?.freeSetups ? '' : ', which pays that back'}, and you sign.`}>Your wallet isn’t on {chainById(chain).name} yet</Term>: the relayer creates
-            it first.
-          </p>
-        )}
-        {quoted && (
-          <p class="t-muted t-small">
-            <Term tip={solo ? TEXTS.sentSolo : TEXTS.sentTeam}>How it’s sent</Term>
-          </p>
-        )}
         <ErrorLine error={act.error} />
-        <ScreenFoot testid="batch-foot">
-          {act.busy ? (
-            <Progress step={act.step} started={act.started} />
-          ) : (
-            <>
-              {av?.toCreate && !quoted ? (
-                <button class="btn btn--primary" type="button" data-testid="create-safe" disabled={!!av.problem} onClick={create}>
-                  Create it, then quote
-                </button>
-              ) : quoted && quoted.ids === ids ? (
-                <LastKeyGate chain={chain} safe={safe} nonce={Number(quoted.q.tx.nonce)} hash={quoted.q.quote.safeTxHash} label={solo ? 'Hold to sign and send' : 'Hold to sign and propose'} onDone={solo ? signSend : propose}>
-                {solo ? (
-                  <button class="btn btn--primary" type="button" data-testid="batch-sign-send" data-estimate={withoutEstimate(estimated) ? 'none' : undefined} onClick={signSend}>
-                    {signLabel('Sign and send', estimated)}
-                  </button>
-                ) : (
-                  <button class="btn btn--primary" type="button" data-testid="batch-sign-propose" data-estimate={withoutEstimate(estimated) ? 'none' : undefined} onClick={propose}>
-                    {signLabel('Sign and propose', estimated)}
-                  </button>
-                )}
-                </LastKeyGate>
-              ) : (
-                <button type="button" class="btn btn--secondary" data-testid="batch-quote" onClick={() => prepare(b)}>
-                  Ask for a quote again
-                </button>
-              )}
-              <button
-                type="button"
-                class="btn btn--secondary"
-                data-testid="batch-discard"
-                onClick={async () => {
-                  await discardBatch(app.env.db, chain, safe)
-                  go(back)
-                }}
-              >
-                Discard the batch
+        {act.busy ? (
+          <Progress step={act.step} started={act.started} />
+        ) : av?.toCreate && !quoted ? (
+          <button class="btn btn--primary" type="button" data-testid="create-safe" disabled={!!av.problem} onClick={create}>
+            Create it, then quote
+          </button>
+        ) : quoted && quoted.ids === ids ? (
+          <LastKeyGate chain={chain} safe={safe} nonce={Number(quoted.q.tx.nonce)} hash={quoted.q.quote.safeTxHash} label={solo ? 'Hold to sign and send' : 'Hold to sign and propose'} onDone={solo ? signSend : propose}>
+            {solo ? (
+              <button class="btn btn--primary" type="button" data-testid="batch-sign-send" data-estimate={withoutEstimate(estimated) ? 'none' : undefined} onClick={signSend}>
+                {signLabel('Sign and send', estimated)}
               </button>
-            </>
-          )}
-        </ScreenFoot>
-      </Panel>
+            ) : (
+              <button class="btn btn--primary" type="button" data-testid="batch-sign-propose" data-estimate={withoutEstimate(estimated) ? 'none' : undefined} onClick={propose}>
+                {signLabel('Sign and propose', estimated)}
+              </button>
+            )}
+          </LastKeyGate>
+        ) : (
+          <button type="button" class="btn btn--secondary" data-testid="batch-quote" onClick={() => prepare(b)}>
+            Ask for a quote again
+          </button>
+        )}
+      </ScreenFoot>
     </Screen>
   )
 }

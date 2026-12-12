@@ -127,17 +127,19 @@ export function ScreenFoot(props: { children: ComponentChildren; testid?: string
 
 /** A screen: the sticky screen bar (the mark or a back control, the title) with the switcher
  * under it, the route of a flow, then the body. `switcher`: the switcher takes the title's place in
- * the bar, as on the home; the title is still there for screen readers. */
-export function Screen(props: { title: string; back?: string; children: ComponentChildren; testid?: string; switcher?: boolean; route?: RouteSpec | null }) {
+ * the bar, as on the home; the title is still there for screen readers. `data`: data-* attributes
+ * for the screen's element, as tests read them. */
+export function Screen(props: { title: string; back?: string; children: ComponentChildren; testid?: string; switcher?: boolean; route?: RouteSpec | null; data?: Record<string, string> }) {
   const extra = useContext(HeaderExtra)
   const alerts = useContext(HeaderAlerts)
   const inBar = !!props.switcher && !!extra
   const [nested, setNested] = useState<RouteSpec | null>(null)
   // lean: the title says where the member is, without the route
   const route = lean() ? null : (props.route ?? nested)
+  const data = Object.fromEntries(Object.entries(props.data ?? {}).map(([k, v]) => [`data-${k}`, v]))
   return (
     <RouteSlot.Provider value={setNested}>
-    <main class="screen" data-testid={props.testid}>
+    <main class="screen" data-testid={props.testid} {...data}>
       <div class={`screen-bar screen-bar--sticky${rich() ? ' stratum--sky' : ''}`}>
         <header class="screen-bar__row">
           {props.back !== undefined ? (
@@ -395,6 +397,22 @@ const BANDS = 5
 
 /** Runs an action with progress and an error line. The action gets an AbortSignal: cancel()
  * aborts it (a board then gets CANCEL). */
+/** the steps running now (useAction), on any screen */
+let running = 0
+
+/** Whether the member is in the middle of something on the screen shown: a step running, or a field
+ * the cursor is in or something is typed in. A site's request then waits under the bar rather than
+ * taking the panel; else it opens by itself, and the screen is kept for afterwards (lib/dapp-ext.ts,
+ * #90). */
+export function panelBusy(): boolean {
+  if (running > 0) return true
+  if (typeof document === 'undefined') return false
+  const typed = (e: Element) => e instanceof HTMLTextAreaElement || (e instanceof HTMLInputElement && !['checkbox', 'radio', 'hidden', 'button', 'submit', 'range', 'file', 'color'].includes(e.type))
+  const at = document.activeElement
+  if (at && (typed(at) || at instanceof HTMLSelectElement)) return true
+  return [...document.querySelectorAll('main.screen input, main.screen textarea')].some((e) => typed(e) && (e as HTMLInputElement).value !== '' && (e as HTMLElement).offsetParent !== null)
+}
+
 export function useAction() {
   const [step, setStep] = useState<StepState | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -407,12 +425,14 @@ export function useAction() {
     setStarted(Date.now())
     const c = new AbortController()
     setCtl(c)
+    running++
     try {
       return await f((label, p) => setStep({ label, done: p?.done, total: p?.total }), c.signal)
     } catch (e) {
       setError(short(e))
       return undefined
     } finally {
+      running--
       setBusy(false)
       setStep(null)
       setCtl(null)

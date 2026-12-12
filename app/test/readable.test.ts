@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { chainById } from '../src/lib/chains'
 import { ENS_RESOLVER, ensName, forgetNames } from '../src/lib/ens'
 import { registry } from '../src/lib/erc7730'
-import { addressesOfTx, callKey, callNames, namedInline, parts, undescribed } from '../src/lib/readable'
+import { addressesOfTx, callKey, callNames, namedInline, notOfCalls, parts, undescribed } from '../src/lib/readable'
 import { bundledSelectors } from '../src/lib/selectors'
 import { NOT_DECODED, batchTx, decode, execCalldata, safeTx } from '../src/lib/safe'
 import { randAddress } from './helpers'
@@ -141,6 +141,13 @@ describe('a description or a guess wins over “can’t say” (#76, #78 point 2
     expect(kept).toContain(`Call 3: ${NOT_DECODED}`)
     // nothing read yet: all of decode's warnings
     expect(undescribed(d, new Map())).toEqual(d.warnings)
+    // the calls' own go under each call: none of them is left for the whole transaction (#87)
+    expect(notOfCalls(d, kept)).toEqual([])
+    const refund = decode({ ...t, gasPrice: 1n }, SAFE)
+    expect(notOfCalls(refund, undescribed(refund, looked))).toEqual(['Refund fields are set: the Safe pays whoever executes it'])
+    // not a batch: all of them
+    const one = decode(safeTx({ to: somewhere, value: 0n, data: poke, nonce: 0n }), SAFE)
+    expect(notOfCalls(one, one.warnings)).toEqual([NOT_DECODED])
   })
 
   it('a single described call: no “Not decoded” left', async () => {

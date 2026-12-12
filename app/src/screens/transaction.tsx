@@ -16,6 +16,7 @@ import { type Collected, collect, listingHash, type Rejected, safeTxHash } from 
 import { type Away, queuesFor, transaction } from '../lib/queues'
 import { type Reason, type SignatureView, type Who, invalidListed, notRelayableCase, signatureView } from '../lib/queue-view'
 import { NOT_DECODED, type SafeTx, decode, formatUnits, fromService, parseSignature, signatureDevice, tokensOf } from '../lib/safe'
+import { suppliesIn } from '../lib/approvals'
 import type { ServiceTx } from '../lib/service'
 import { Amount, ErrorLine, Explorer, Panel, Progress, type RouteSpec, Screen, ScreenFoot, ShortAddr, Term, go, routeAt, useAction } from '../ui'
 import { BalanceChanges } from './balance-changes'
@@ -24,7 +25,7 @@ import { OwnerChangeChecks } from './owners'
 import { KeysLine, KeysNotice, ReplaceAction, canCancel, leftAt, useNonceKeys } from './replace-cancel'
 import { type QuotedAt, cancelAt, quoteResign, sendResign } from '../lib/replace'
 import { ReadableBlock, useReadable } from './readable'
-import { undescribed } from '../lib/readable'
+import { notOfCalls, undescribed } from '../lib/readable'
 import { HoldGate } from './recipients'
 import { ListWarning, useListHits } from './warning-lists'
 import { LastKeyGate, useKeysAt } from './last-key'
@@ -337,7 +338,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
     setK(k + 1)
   }
   const t = rec && !rec.dataDropped ? fromService(rec) : null
-  const decoding = t ? decode(t, props.safe) : null
+  // the tokens' supplies, where read: an allowance unlimited in practice is warned of (#89)
+  const decoding = t ? decode(t, props.safe, false, suppliesIn(tokens)) : null
   // what the descriptions and selector lists say of its raw calls, read once: each with its call,
   // and a description or a guess wins over "can't say" (#76, #78)
   const reads = useReadable(props.chain, props.safe, hashOk === true && t ? t : undefined)
@@ -426,12 +428,13 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 )}
               </>
             )}
-            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} reads={reads} />}
+            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} reads={reads} warnings />}
             {hashOk === true && <ReadableBlock reads={reads} />}
             {hashOk === true && decoding.decoded.kind === 'owners' && !rec.isExecuted && <OwnerChangeChecks chain={props.chain} safe={props.safe} change={decoding.decoded.change} />}
-            {hashOk === true && undescribed(decoding, names).length > 0 && (
+            {/* a batch's calls say their own under each call (#87) */}
+            {hashOk === true && notOfCalls(decoding, undescribed(decoding, names)).length > 0 && (
               <ul class="warnings t-small">
-                {undescribed(decoding, names).map((w) => (
+                {notOfCalls(decoding, undescribed(decoding, names)).map((w) => (
                   <li key={w} data-testid="decode-warning" data-not-decoded={w.endsWith(NOT_DECODED) ? 'yes' : undefined}>
                     {w}
                   </li>

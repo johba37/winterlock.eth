@@ -87,6 +87,12 @@ export function undescribed(d: Decoding, names: Map<string, CallName>): string[]
   return d.warnings.filter((w) => !drop.has(w))
 }
 
+/** The warnings a screen lists for the whole of a transaction: a batch's calls say their own under
+ * each call (screens/safe-shared.tsx, Describe's `warnings`), as a site's batch does (#87). */
+export function notOfCalls(d: Decoding, warnings: string[]): string[] {
+  return d.decoded.kind === 'batch' ? warnings.filter((w) => !/^Call \d+: /.test(w)) : warnings
+}
+
 /** The lines of a reading and of the readings embedded in it. */
 function allLines(r: Reading): Line[] {
   return r.lines.flatMap((l) => (l.shown.kind === 'call' ? [l, ...allLines(l.shown.reading)] : [l]))

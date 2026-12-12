@@ -106,6 +106,12 @@ describe('the addresses a decoded transaction names', () => {
     expect(targetsOf({ kind: 'owners', change: { kind: 'swap', prevOwner: other, oldOwner: other, newOwner: owner } } as Decoded)).toEqual([owner])
     expect(targetsOf({ kind: 'owners', change: { kind: 'remove', prevOwner: other, owner, threshold: 1 } } as Decoded)).toEqual([])
   })
+
+  it('the spender of increaseAllowance and Permit2’s approve, and setApprovalForAll’s operator (#92)', () => {
+    expect(targetsOf({ kind: 'approval', approval: { kind: 'erc20', how: 'increase', token, spender, amount: 1n } })).toEqual([token, spender])
+    expect(targetsOf({ kind: 'approval', approval: { kind: 'permit2', token, spender, amount: 1n, expiration: 0n } })).toEqual([token, spender])
+    expect(targetsOf({ kind: 'approval', approval: { kind: 'all', collection: token, operator: spender, approved: true } })).toEqual([token, spender])
+  })
 })
 
 describe('the lists in use and the allowlist', () => {

@@ -16,7 +16,8 @@ import { AskBar, ConnectedSites, DappAskScreen } from './screens/dapp-ask'
 import { RefusedBar } from './screens/dapp-refused'
 import { BatchBar, BatchScreen } from './screens/batch'
 import { WalletConnectPanel } from './screens/walletconnect'
-import { startDapps } from './lib/dapp-ext'
+import { setBusyCheck, startDapps } from './lib/dapp-ext'
+import { watchPointerDowns } from './lib/click-guard'
 import { resumeWc } from './lib/wc-state'
 import { SafeScreen } from './screens/safe-home'
 import { TxScreen } from './screens/transaction'
@@ -28,7 +29,7 @@ import { OwnersScreen } from './screens/owners'
 import { MoveAdminKey } from './screens/admin-move'
 import { AdminJoin } from './screens/admin-join'
 import { ChooseAdminDevice, PairDevice, ReadAdminKey, StartSetup } from './screens/setup'
-import { HeaderAlerts, HeaderExtra, Screen } from './ui'
+import { HeaderAlerts, HeaderExtra, Screen, panelBusy } from './ui'
 import { joinedSafes } from './lib/admin-join'
 import { type Chosen, currentSafe } from './lib/current'
 import { SafeSwitch } from './screens/switcher'
@@ -69,6 +70,11 @@ export function App() {
   // the AdminOwner record as it is now, for the dapps' requests (lib/dapp-ext.ts)
   const adminNow = useRef<AdminDeviceRecord | null>(null)
   adminNow.current = adminDevice ?? null
+
+  // a site's request opens by itself unless the member is in the middle of something (#90); the
+  // presses before it appears are noted, so that they don't act on it (lib/click-guard.ts)
+  useEffect(() => setBusyCheck(panelBusy), [])
+  useEffect(() => watchPointerDowns(), [])
 
   // in the extension's side panel: pages ask it through the content scripts
   useEffect(() => {

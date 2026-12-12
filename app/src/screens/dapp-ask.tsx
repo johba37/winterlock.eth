@@ -3,6 +3,7 @@
 // arrives and goes back once none is left. Plus the list of connected sites, on the home. A dapp
 // through WalletConnect (lib/walletconnect.ts) asks the same way; its name and URL are its own word.
 
+import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
@@ -19,7 +20,6 @@ import {
   type Site,
   answerExit,
   asks,
-  asksFor,
   begin,
   connectSite,
   disconnect,
@@ -28,24 +28,27 @@ import {
   moveSite,
   noteAnswer,
   openFrom,
+  openedFromBar,
   reject,
   sites,
   watchAsks,
 } from '../lib/dapp-ext'
 import type { AdminDeviceRecord } from '../lib/db'
+import { GUARD_MS, ignored, lastPointerDown } from '../lib/click-guard'
 import { ext } from '../lib/extension'
 import { refusePaymentToOwner } from '../lib/flows'
 import { type Call, NOT_DECODED, decode, safeTx, tokensOf } from '../lib/safe'
+import { suppliesIn } from '../lib/approvals'
 import { refuseTakeover } from '../lib/takeover'
 import { isMade, isSoloSafe, soloSafe } from '../lib/solo'
 import { Chevron, ErrorLine, Explorer, Panel, Progress, type RouteSpec, Screen, ScreenFoot, ShortAddr, type Stop, Term, go, lean, routeAt, useAction, useRoute } from '../ui'
-import { ApprovalEdit, ApprovalWarnings, notApproval } from './approvals'
+import { ApprovalEdit, ApprovalWarnings, PermitFacts, notApproval, usePermitReads } from './approvals'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { noteTokens } from '../lib/held-tokens'
 import { Amount } from '../ui'
 import { LastKeyGate } from './last-key'
-import { MessageButtons, MessageNotes, RefusedMessage, TEXTS as GUARD_TEXTS } from './message-guards'
+import { MessageButtons, MessageNotes, RefusedMessage, TEXTS as GUARD_TEXTS, asksOrRefused } from './message-guards'
 import { TypedMessage } from './typed-message'
 import { ReadableBlock, useReadable } from './readable'
 import { undescribed } from '../lib/readable'
@@ -109,32 +112,44 @@ export const TEXTS = {
   meansShared: (n: number, of: number) => `It needs ${n} of its ${of} signers: a site’s transactions are proposed here, and nothing moves until enough signers confirm them.`,
   /** the request's panel title ("From your wallet", "Sign as your wallet"), and the connected sites ("sees your wallet") */
   wallet: 'your wallet',
-  /** a message's note (EIP-1271; data-testid="dapp-signature-note") */
-  signature: (who: 'site' | 'dapp', wallet: boolean) =>
+  /** a message's note (EIP-1271; data-testid="dapp-signature-note"): one line in view, the fold's
+   * summary, and the rest in the fold (#92 point 3, #94 point 3) */
+  signature: (who: 'site' | 'dapp', wallet: boolean) => (wallet ? `The ${who} gets your wallet’s signature (EIP-1271)` : `The ${who} gets this Safe’s signature (EIP-1271)`),
+  signatureMore: (who: 'site' | 'dapp', wallet: boolean) =>
     wallet
-      ? `The ${who} gets your wallet’s signature (EIP-1271): anyone the ${who} shows it to can check that your wallet signed this message. This browser’s key signs it. Before the ${who} gets it, Winterlock asks your wallet’s contract whether the signature holds: a read that costs nothing and sends no transaction.`
-      : `The ${who} gets this Safe’s signature (EIP-1271): anyone the ${who} shows it to can check that this Safe signed this message. This browser’s key signs it. Before the ${who} gets it, Winterlock asks the Safe’s contract whether the signature holds: a read that costs nothing and sends no transaction.`,
+      ? `Anyone the ${who} shows it to can check that your wallet signed this message. This browser’s key signs it. Before the ${who} gets it, Winterlock asks your wallet’s contract whether the signature holds: a read that costs nothing and sends no transaction.`
+      : `Anyone the ${who} shows it to can check that this Safe signed this message. This browser’s key signs it. Before the ${who} gets it, Winterlock asks the Safe’s contract whether the signature holds: a read that costs nothing and sends no transaction.`,
   /** data-testid="relayer-cost" with data-debt="create" */
   creating: 'creating your wallet and setting up your Winterlock signer on it',
+  /** the cost's subject where the call could go in the batch instead (data-testid="relayer-cost"
+   * data-alone="yes", #90): "Sent alone, it pays the relayer at most …" */
+  sentAlone: (wallet: boolean) => (wallet ? 'Sent alone, it' : 'Sent alone, the Safe'),
   /** data-testid="create-first" */
   notYet: (chain: string) => `Your wallet isn’t on ${chain} yet. First the relayer creates it and sets up your Winterlock signer on it, at its own cost. Then it quotes this transaction`,
   /** the answer's screen (data-testid="dapp-answered"), by what the answer did (data-kind) */
-  answeredTitle: { sent: 'Sent', proposed: 'Proposed', signed: 'Signed', batched: 'In the batch' } as const,
+  answeredTitle: { sent: 'Sent', proposed: 'Proposed', signed: 'Signed', batched: 'In the batch', rejected: 'Rejected' } as const,
+  /** the last answer, folded into one line above the next request (data-testid="dapp-answered-last",
+   * data-kind; #90, #92, #94): `what` is its title in lower case */
+  lastLine: (from: string, what: string) => `The request before this one, from ${from}: ${what}.`,
   /** the answer's line (data-testid="dapp-done"); a sent one says relayedLine's words (send.tsx) and a
    * proposed one the batch's (batch.tsx), as the batch's screen does */
   signedAs: (it: string) => `Signed as ${it}.`,
   batched: (it: string, calls: string) => `Put in the batch for ${it}, which holds ${calls} now, not signed yet.`,
+  /** a rejection's line (data-kind="rejected", #92) */
+  rejected: 'Nothing was signed or sent.',
   /** what the site got (data-testid="dapp-site-got") */
   siteGot: {
     sent: (who: string) => `The ${who} got the transaction’s hash.`,
     proposed: (who: string) => `The ${who} got its SafeTx hash, not a transaction’s: until the signers confirm it, the ${who} may show it as pending or not found.`,
     signed: (who: string, it: string) => `The ${who} got ${it}’s signature.`,
     batched: (who: string) => `The ${who} gets its answer once the batch is sent.`,
+    rejected: (who: string) => `The ${who} was told you rejected it.`,
   },
-  /** the answer's buttons: back where the request came from, or to the request's wallet or Safe */
+  /** the answer's buttons: back where the request came from, or to the request's wallet or Safe, in
+   * the batch's words after it is sent (#90) */
   leaveBack: 'Back',
-  leaveWallet: 'Go to your wallet',
-  leaveSafe: 'Go to the Safe',
+  leaveWallet: BATCH.toWallet,
+  leaveSafe: BATCH.toSafe,
   openBatch: 'Open the batch',
   /** data-testid="call-fails". The relayer doesn't send a call that fails at the latest block: it
    * doesn't quote it, refuses its hand-in at the Safe's nonce, and holds one at a later nonce until
@@ -153,7 +168,7 @@ export function AskBar() {
   return (
     <a class="screen-bar__alert" href="#/dapp" data-testid="dapp-bar" data-origin={a.origin} data-count={list.length} onClick={() => openFrom(location.hash)}>
       <span>
-        {TEXTS.bar(a.via ? a.via.name : a.origin, asksFor(a.want))}
+        {TEXTS.bar(a.via ? a.via.name : a.origin, asksOrRefused(a))}
         {a.via ? TEXTS.barVia : ''}
         {list.length > 1 ? TEXTS.barMore(list.length - 1) : ''}
       </span>
@@ -182,7 +197,7 @@ export function DappAskScreen() {
       </Screen>
     )
   const who = a.via ? 'A dapp' : 'A site'
-  const title = `${who} ${asksFor(a.want)}`
+  const title = `${who} ${asksOrRefused(a)}`
   const it = a.via ? 'dapp' : 'site'
   const route =
     a.want.kind === 'connect'
@@ -194,10 +209,12 @@ export function DappAskScreen() {
           : undefined
   return (
     <Screen title={title} testid="dapp-ask" route={route}>
+      {/* the last answer in one line, the rest folded: the request below is the screen's (#90) */}
       {done && (
-        <Panel tone="ok" testid="dapp-answered-last">
+        <details class="t-small answered-last" data-testid="dapp-answered-last" data-kind={done.outcome.kind}>
+          <summary class="t-muted">{TEXTS.lastLine(done.via ?? done.origin, TEXTS.answeredTitle[done.outcome.kind].toLowerCase())}</summary>
           <AnswerLine x={done} dev={dev} />
-        </Panel>
+        </details>
       )}
       <Panel>
         {a.via ? (
@@ -221,18 +238,53 @@ export function DappAskScreen() {
         )}
         {list.length > 1 && <p class="t-muted t-small">{list.length - 1} more waiting after this one.</p>}
       </Panel>
-      <AskListGate key={a.id} a={a}>
-        {a.want.kind === 'connect' ? (
-          <ConnectAsk key={a.id} a={a} dev={dev} />
-        ) : a.want.kind === 'tx' ? (
-          <TxAsk key={a.id} a={a} dev={dev} />
-        ) : a.want.kind === 'calls' ? (
-          <CallsAsk key={a.id} a={a} dev={dev} />
-        ) : (
-          <MessageAsk key={a.id} a={a} dev={dev} />
-        )}
-      </AskListGate>
+      <AskGuard key={a.id} id={a.id}>
+        <AskListGate key={a.id} a={a}>
+          {a.want.kind === 'connect' ? (
+            <ConnectAsk key={a.id} a={a} dev={dev} />
+          ) : a.want.kind === 'tx' ? (
+            <TxAsk key={a.id} a={a} dev={dev} />
+          ) : a.want.kind === 'calls' ? (
+            <CallsAsk key={a.id} a={a} dev={dev} />
+          ) : (
+            <MessageAsk key={a.id} a={a} dev={dev} />
+          )}
+        </AskListGate>
+      </AskGuard>
     </Screen>
+  )
+}
+
+/** the buttons that work at once on a request that appeared by itself: they only say no */
+const AT_ONCE = new Set(['dapp-reject', 'dapp-close'])
+
+/** Around a request's own screen (#90). A request that appeared by itself, not opened from the bar,
+ * may have come up under the member's pointer: for GUARD_MS its acting buttons are greyed and
+ * ignore a press, and a press begun before it appeared is ignored (lib/click-guard.ts). Reject,
+ * Close and folds work at once; hold buttons act on their own press only. Nothing new is said. */
+function AskGuard(props: { id: number; children: ComponentChildren }) {
+  const [guarded] = useState(() => !openedFromBar(props.id))
+  const [shownAt] = useState(() => performance.now())
+  const [on, setOn] = useState(guarded)
+  useEffect(() => {
+    if (!guarded) return
+    const t = setTimeout(() => setOn(false), Math.max(0, GUARD_MS - (performance.now() - shownAt)))
+    return () => clearTimeout(t)
+  }, [])
+  function onClickCapture(e: MouseEvent) {
+    if (!guarded) return
+    const b = (e.target as Element | null)?.closest?.('button')
+    if (!b || AT_ONCE.has(b.dataset.testid ?? '')) return
+    // a press from the keyboard has no pointerdown of its own (detail 0)
+    if (ignored(performance.now(), shownAt, e.detail > 0 ? lastPointerDown() : null)) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+  }
+  return (
+    <div class="ask-guard" data-testid="dapp-guard" data-guard={on ? 'on' : 'off'} aria-disabled={on ? 'true' : undefined} onClickCapture={onClickCapture}>
+      {props.children}
+    </div>
   )
 }
 
@@ -269,6 +321,11 @@ function AnswerLine(props: { x: Answered; dev: AdminDeviceRecord }) {
           {TEXTS.batched(it, o.calls === 1 ? '1 call' : `${o.calls} calls`)}
         </p>
       )}
+      {o.kind === 'rejected' && (
+        <p data-testid="dapp-done" data-kind="rejected">
+          {TEXTS.rejected}
+        </p>
+      )}
       <p class="t-muted t-small" data-testid="dapp-site-got">
         {o.kind === 'signed' ? TEXTS.siteGot.signed(who, it) : TEXTS.siteGot[o.kind](who)}
       </p>
@@ -283,7 +340,7 @@ function AnswerScreen(props: { x: Answered; dev: AdminDeviceRecord }) {
   const toSafe = answerExit(x) === `#/safe/${x.chain}/${x.safe}`
   const batched = x.outcome.kind === 'batched'
   return (
-    <Screen title={TEXTS.answeredTitle[x.outcome.kind]} testid="dapp-answered">
+    <Screen title={TEXTS.answeredTitle[x.outcome.kind]} testid="dapp-answered" data={{ kind: x.outcome.kind }}>
       <Panel>
         <AnswerLine x={x} dev={props.dev} />
         <div class="actions row">
@@ -439,6 +496,8 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const w = a.want as Extract<Ask['want'], { kind: 'message' }>
   const act = useAction()
   const wallet = isSoloSafe(site.safe, getAddress(dev.owner))
+  // a permit's tokens and what the Safe holds of them: whether it is unlimited in practice (#89)
+  const reads = usePermitReads(site.chain, site.safe, w.view.typed?.permit)
 
   async function sign() {
     if (w.check?.refused) return
@@ -474,7 +533,7 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       )}
       {w.view.typed && (
         <div data-testid="dapp-message">
-          <TypedMessage typed={w.view.typed} chain={site.chain} safe={site.safe} wallet={wallet} who={a.via ? 'dapp' : 'site'} open={open} />
+          <TypedMessage typed={w.view.typed} chain={site.chain} safe={site.safe} wallet={wallet} who={a.via ? 'dapp' : 'site'} reads={reads} open={open} />
         </div>
       )}
     </>
@@ -500,11 +559,16 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       {account}
       {message(false)}
       <MessageNotes a={a} />
-      <p class="t-muted t-small" data-testid="dapp-signature-note">
-        <Term tip={TEXTS.signature(a.via ? 'dapp' : 'site', wallet)}>What the {a.via ? 'dapp' : 'site'} gets</Term>
-      </p>
+      {/* one line in view, the rest folded; a permit's facts too (#92 point 3, #94 point 3) */}
+      <details class="t-small" data-testid="dapp-signature-note">
+        <summary class="t-muted">{TEXTS.signature(a.via ? 'dapp' : 'site', wallet)}</summary>
+        <div class="fold t-muted">
+          {w.view.typed?.permit && <PermitFacts permit={w.view.typed.permit} reads={reads} />}
+          <p data-testid="dapp-signature-more">{TEXTS.signatureMore(a.via ? 'dapp' : 'site', wallet)}</p>
+        </div>
+      </details>
       <ErrorLine error={act.error} />
-      <ScreenFoot testid="dapp-foot">{act.busy ? <Progress step={act.step} started={act.started} /> : <MessageButtons a={a} onSign={sign} />}</ScreenFoot>
+      <ScreenFoot testid="dapp-foot">{act.busy ? <Progress step={act.step} started={act.started} /> : <MessageButtons a={a} reads={reads} onSign={sign} />}</ScreenFoot>
     </Panel>
   )
 }
@@ -526,12 +590,14 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const act = useAction()
   const { tokens, want } = useTokens(site.chain)
   const offer = useChainOffer(site.chain)
-  const decoding = decode(safeTx({ ...call, nonce: 0n }), site.safe)
+  const decoding = decode(safeTx({ ...call, nonce: 0n }), site.safe, false, suppliesIn(tokens))
   // what the descriptions and selector lists say of its raw calls, each with its call: a description
   // or a guess wins over "can't say" (#76, #78)
   const reads = useReadable(site.chain, site.safe, safeTx({ ...call, nonce: 0n }))
   // "Add to batch", its note above the buttons and its button among them (#79)
   const adding = useAddToBatch(a, [call])
+  // the call could go in the batch instead: its quote is for sending it alone (#90)
+  const alone = !!adding && !adding.full
   // where the estimate of its balance changes stands: the button says when there is none
   const [estimated, setEstimated] = useState<EstimateState>('running')
 
@@ -645,10 +711,10 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       </p>
       <Describe d={decoding.decoded} tokens={tokens} safe={site.safe} reads={reads} wallet={wallet} />
       {/* an approval's warning first, before the button that changes its amount (#80) */}
-      <ApprovalWarnings call={call} wallet={wallet} />
+      <ApprovalWarnings call={call} tokens={tokens} wallet={wallet} />
       <ReadableBlock reads={reads} />
-      {!sent && <ApprovalEdit call={call} original={asked} tokens={tokens} disabled={act.busy} onEdit={edit} />}
-      {undescribed(decoding, reads?.names ?? new Map()).filter(notApproval(call)).map((w) => (
+      {!sent && <ApprovalEdit call={call} original={asked} tokens={tokens} disabled={act.busy} who={a.via ? 'dapp' : 'site'} onEdit={edit} />}
+      {undescribed(decoding, reads?.names ?? new Map()).filter(notApproval(call, tokens)).map((w) => (
         <p key={w} class="error t-small" data-testid="decode-warning" data-not-decoded={w.endsWith(NOT_DECODED) ? 'yes' : undefined}>
           {w}
         </p>
@@ -664,11 +730,11 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         </p>
       )}
       {quoted && (
-        <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)} data-debt={!quoted.debt ? 'none' : wallet && created ? 'create' : 'setup'}>
+        <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)} data-debt={!quoted.debt ? 'none' : wallet && created ? 'create' : 'setup'} data-alone={alone ? 'yes' : undefined}>
           <Term
-            tip={`${wallet ? 'It' : 'The Safe'} pays the relayer at most ${quoted.most} for sending it${quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? TEXTS.creating : `setting up your Winterlock signer on ${wallet ? 'it' : 'this Safe'}`}` : ''}.`}
+            tip={`${alone ? TEXTS.sentAlone(wallet) : wallet ? 'It' : 'The Safe'} pays the relayer at most ${quoted.most} for sending it${quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? TEXTS.creating : `setting up your Winterlock signer on ${wallet ? 'it' : 'this Safe'}`}` : ''}.`}
           >
-            Fee
+            {alone ? 'Fee, sent alone' : 'Fee'}
           </Term>
           : at most <strong {...quoted.mostAttrs}>{quoted.most}</strong>
           {quoted.debt ? (wallet && created ? ', with your wallet’s creation' : ', with the first set-up') : ''}
@@ -700,7 +766,9 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         </p>
       )}
       <ErrorLine error={act.error} />
-      {!act.busy && !sent && <BatchNote s={adding} />}
+      {/* a site's transaction always goes through the relayer: quoteCall refuses a chain it
+          doesn't serve (lib/admin-flows.ts) */}
+      {!act.busy && !sent && <BatchNote s={adding} relayer />}
       {problem && (
         <p class="error" data-testid="hand-in-problem">
           {problem} It is signed with your one-time key for nonce {sent!.nonce}, and this browser keeps it: hand it in again, it isn’t signed again.

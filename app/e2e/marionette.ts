@@ -34,7 +34,8 @@ const wl = {
     const end = Date.now() + ms
     for (;;) {
       const e = document.querySelector('[data-testid="' + id + '"]')
-      if (e && !e.disabled) return e
+      // enabled, as Playwright waits for: a request's buttons wait a moment after it appears (#90)
+      if (e && !e.disabled && !e.closest('[aria-disabled="true"]')) return e
       if (Date.now() > end) throw new Error('no element ' + id + ' within ' + ms + ' ms on ' + location.hash + ': ' + document.body.innerText.slice(0, 400))
       await new Promise((r) => setTimeout(r, 100))
     }
