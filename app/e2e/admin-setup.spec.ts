@@ -81,8 +81,9 @@ test.describe('AdminOwner setup', () => {
     await expect(tid(page, 'admin-home')).toBeVisible({ timeout: 30_000 })
     await expect(tid(page, 'owner-address')).toHaveAttribute('data-value', owner)
     await expect(tid(page, 'chain-11155111-status')).toHaveAttribute('data-status', 'not-created')
-    await expect(page.getByText('This browser’s key is in slot 1, put there by operation 1')).toBeVisible()
-    await expect(page.getByText('The app keeps 1 signed admin operation.')).toBeVisible()
+    await expect(tid(page, 'owner-device')).toHaveAttribute('data-slot', '1')
+    await expect(tid(page, 'owner-device')).toHaveAttribute('data-setting', '1')
+    await expect(tid(page, 'owner-device')).toHaveAttribute('data-kept', '1')
 
     // what the app keeps: the operation with its call, and the device record
     const kept = await page.evaluate(

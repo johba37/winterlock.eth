@@ -267,21 +267,42 @@ button.safechip {
   color: var(--slate);
   font-weight: 400;
 }
-.found {
+/* a found Safe, and a way's answer beyond its Safes: no wider than the panel, at 360 px too (a
+   grid or flex item is at least as wide as its content unless its minimum width is 0, and the
+   Safe's address doesn't wrap) */
+.found-list,
+.found,
+.found-head,
+.answer {
+  min-width: 0;
+}
+.found,
+.answer {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.25rem;
   padding: 0.6rem 0;
   border-top: 1px solid var(--frost);
+}
+/* one of the member's own Safes, first in the list */
+.found.mine {
+  border-left: 3px solid var(--ok);
+  padding-left: 0.6rem;
 }
 .found-head .who code {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.found-head button {
+.found-head button,
+.found-head .button {
   flex: none;
   min-height: 2.4rem;
   padding: 0.4rem 0.9rem;
+}
+/* a short address or a name kept on one line */
+.nowrap {
+  white-space: nowrap;
 }
 .bar h1 {
   font-size: 1.15rem;

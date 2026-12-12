@@ -278,10 +278,10 @@ export function Amount(props: { value: bigint; decimals: number; unit: string; r
   )
 }
 
-/** An address cut short, whole in its title: "0x47550C…308cEb". */
+/** An address cut short, whole in its title: "0x47550C…308cEb", kept on one line (#82). */
 export function ShortAddr(props: { value: string }) {
   return (
-    <code title={props.value} data-address={props.value}>
+    <code class="nowrap" title={props.value} data-address={props.value}>
       {props.value.slice(0, 8)}…{props.value.slice(-6)}
     </code>
   )
