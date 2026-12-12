@@ -10,15 +10,6 @@ import { installPanel } from './chrome'
 import { SCREENS, STATES } from './states'
 import { network, standIns } from './world'
 
-const root = document.getElementById('app')!
-const asked = new URLSearchParams(location.search).get('state')
-if (asked === null) render(<Bar />, root)
-else
-  frame(asked).catch((e) => {
-    console.error(e)
-    root.textContent = `play: ${e instanceof Error ? e.message : String(e)}`
-  })
-
 async function frame(id: string) {
   const state = STATES.find((s) => s.id === id) ?? STATES[0]
   installPanel()
@@ -91,3 +82,13 @@ function Bar() {
     </div>
   )
 }
+
+// last: the bar reads CSS above as it renders
+const root = document.getElementById('app')!
+const asked = new URLSearchParams(location.search).get('state')
+if (asked === null) render(<Bar />, root)
+else
+  frame(asked).catch((e) => {
+    console.error(e)
+    root.textContent = `play: ${e instanceof Error ? e.message : String(e)}`
+  })
