@@ -359,7 +359,7 @@ export function KeysDeleted(props: { admin?: string; slot?: number; owner?: stri
   return (
     <Screen title={TEXTS.deletedTitle} back="/" testid="keys-deleted">
       <Panel>
-        <p>{TEXTS.deletedWhat}</p>
+        <p data-testid="keys-deleted-what">{TEXTS.deletedWhat}</p>
         <p data-testid="keys-deleted-need" data-admin={admin ?? ''}>
           {TEXTS.deletedNeed(admin)}
         </p>
