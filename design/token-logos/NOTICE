@@ -1,0 +1,64 @@
+Token logos
+
+Token logos are trademarks of their owners. They are shown only beside the name of the token they
+stand for, to name it; that implies no endorsement.
+
+Each file is named by its chain id and contract address (lowercase): <chain>-<address>.svg, and
+<chain>-native.svg for a chain's own coin. A logo is picked by chain and address, never by symbol.
+
+From web3icons (https://github.com/0xa3k5/web3icons), @web3icons/core 4.0.62, as published:
+  1-native.svg (ETH, branded)
+  1-0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.svg (USDC, branded)
+
+From SmolDapp/tokenAssets (https://github.com/SmolDapp/tokenAssets), tokens/1/<address>/logo.svg,
+read 12 Dec 2026; the viewBox widened so the coin sits on web3icons' 24-unit grid (18 units across):
+  1-0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2.svg (WETH)
+
+--------------------------------------------------------------------------------------------------
+web3icons, its LICENCE file:
+
+MIT License
+
+Copyright (c) 2024 0xa3k5
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+--------------------------------------------------------------------------------------------------
+SmolDapp/tokenAssets, its LICENSE file:
+
+MIT License
+
+Copyright (c) 2024 Smol
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

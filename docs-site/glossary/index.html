@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glossary: every technical term on Winterlock · Winterlock</title>
+  <meta name="description" content="Plain-English definitions for every technical term used across the Winterlock site: Ethereum upgrades and proposals, hash-based keys and signatures, Safe, AdminOwner, and Lean.">
+  <meta property="og:title" content="Winterlock glossary">
+  <meta property="og:description" content="Every technical term used on the Winterlock site, in plain English.">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="../../design/tokens.css">
+  <link rel="stylesheet" href="../../design/base.css">
+  <link rel="stylesheet" href="../../design/components.css">
+  <style>
+    /* Page-local ruled glossary list. Tokens only. */
+    .gloss {
+      border-top: var(--rule-w) solid var(--rule);
+    }
+
+    .gloss__item {
+      display: grid;
+      grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+      gap: var(--space-2) var(--space-7);
+      align-items: baseline;
+      padding-block: var(--space-5);
+      border-bottom: var(--rule-w) solid var(--rule);
+      scroll-margin-top: var(--space-7);
+    }
+
+    .gloss__item:target {
+      padding-inline-start: var(--space-4);
+      border-inline-start: var(--rule-w-strong) solid var(--state-amber);
+    }
+
+    .gloss__term {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-1);
+      font-family: var(--font-display);
+      font-size: var(--text-h3);
+      font-weight: var(--weight-semibold);
+      line-height: var(--leading-h3);
+      letter-spacing: var(--tracking-h3);
+      color: var(--heading-color);
+    }
+
+    .gloss__term > code {
+      font-size: var(--text-lead);
+      font-weight: var(--weight-medium);
+    }
+
+    .gloss__alias {
+      font-family: var(--font-sans);
+      font-size: var(--text-small);
+      font-weight: var(--weight-regular);
+      line-height: var(--leading-small);
+      letter-spacing: normal;
+      color: var(--text-muted);
+    }
+
+    .gloss__alias code {
+      font-size: var(--text-small);
+    }
+
+    .gloss__def {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      min-width: 0;
+      max-width: var(--measure);
+    }
+
+    .gloss__links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0 var(--space-4);
+      font-size: var(--text-label);
+      line-height: var(--leading-label);
+      color: var(--text-muted);
+    }
+
+    .gloss__links a {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--target);
+      color: var(--text-main);
+    }
+
+    .gloss__section {
+      scroll-margin-top: var(--space-5);
+    }
+
+    @media (max-width: 44em) {
+      .gloss__item {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-2);
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap site-header__inner">
+      <a class="brand" href="../../">
+        <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
+          <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
+        </svg>
+        <span>Winterlock</span>
+      </a>
+      <button type="button" class="site-header__toggle" aria-expanded="false" aria-controls="site-menu" aria-label="Menu">
+        <span class="site-header__lines" aria-hidden="true">
+          <span></span>
+          <span></span>
+        </span>
+      </button>
+      <div class="site-header__menu" id="site-menu">
+        <nav class="site-nav" aria-label="Site">
+          <a href="../../wallet/">Wallet</a>
+          <a href="../../security/">Security</a>
+          <a href="../../compare/">Compare</a>
+          <a href="../../check/">Check</a>
+          <a href="../" aria-current="page">Docs</a>
+        </nav>
+        <div class="site-header__actions">
+          <a class="btn btn--primary" href="../../extension/">Get the extension</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="docs">
+    <aside class="docs__side" aria-label="Docs navigation">
+      <details class="docs__drawer">
+        <summary class="docs__toggle">In Docs</summary>
+        <nav class="docs__nav" aria-label="Docs">
+          <ul class="docs__list">
+            <li><a href="../">Overview</a></li>
+            <li><a href="../../how-it-works/">How it works</a></li>
+            <li><a href="../../freeze-or-fork/">Freeze or fork</a></li>
+            <li><a href="../../freeze/">The freeze in detail</a></li>
+            <li><a href="../../proof/">The proof</a></li>
+            <li><a href="./" aria-current="page">Glossary</a></li>
+          </ul>
+          <p class="docs__group">Set up</p>
+          <ul class="docs__list">
+            <li><a href="../../extension/">The extension</a></li>
+            <li><a href="../../hardware-wallet/">Hardware wallet</a></li>
+            <li><a href="../../board/">The board</a></li>
+          </ul>
+        </nav>
+      </details>
+    </aside>
+
+    <main class="docs__main">
+      <section class="stratum stratum--snow stratum--flush stratum--grain" aria-labelledby="page-title">
+        <div class="wrap stack">
+          <p class="t-label">Docs · Glossary</p>
+          <h1 id="page-title">Glossary</h1>
+          <p class="t-lead">Key terms used in the wallet and documentation.</p>
+          <nav class="cluster" aria-label="Glossary sections">
+            <a class="btn btn--secondary" href="#upgrades">Upgrades and proposals</a>
+            <a class="btn btn--secondary" href="#keys">Keys and signatures</a>
+            <a class="btn btn--secondary" href="#winterlock">Safe and Winterlock</a>
+          </nav>
+        </div>
+      </section>
+
+      <section id="upgrades" class="stratum stratum--snow gloss__section" aria-labelledby="h-upgrades">
+        <div class="wrap stack">
+          <h2 id="h-upgrades">Upgrades and proposals</h2>
+          <dl class="gloss">
+            <div class="gloss__item" id="fork">
+              <dt class="gloss__term">The fork</dt>
+              <dd class="gloss__def">
+                <p>A network rule change. Here we mean Hegotá, whose mainnet date remains open.</p>
+                <p class="gloss__links">
+                  <a href="https://blog.ethereum.org/2026/12/08/pqai-2" rel="noopener noreferrer">The Foundation’s post</a>
+                  <a href="../../freeze-or-fork/">Freeze or fork</a>
+                </p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="pqai">
+              <dt class="gloss__term">PQAI</dt>
+              <dd class="gloss__def">
+                <p>Ethereum Foundation shorthand for post-quantum and post-AI security.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="hegota">
+              <dt class="gloss__term">Hegotá</dt>
+              <dd class="gloss__def">
+                <p>Ethereum’s planned upgrade after Glamsterdam. Timing and final scope remain open.</p>
+                <p class="gloss__links">
+                  <a href="https://ethereum.org/roadmap/hegota/" rel="noopener noreferrer">Hegotá on ethereum.org</a>
+                </p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="glamsterdam">
+              <dt class="gloss__term">Glamsterdam</dt>
+              <dd class="gloss__def">
+                <p>The Ethereum upgrade before Hegotá.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="frame-transactions">
+              <dt class="gloss__term">
+                Frame transactions (EIP-8141)
+                <span class="gloss__alias">Also: EIP-8141</span>
+              </dt>
+              <dd class="gloss__def">
+                <p>A proposal for accounts to choose their own transaction checks, including hash-based signatures.</p>
+                <p class="gloss__links">
+                  <a href="https://eips.ethereum.org/EIPS/eip-8141" rel="noopener noreferrer">Read the draft</a>
+                </p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="eip-8425">
+              <dt class="gloss__term">EIP-8425 (the freeze)</dt>
+              <dd class="gloss__def">
+                <p>Draft retirement of secp256k1 signatures with seed proofs for eligible accounts.</p>
+                <p class="gloss__links">
+                  <a href="https://eips.ethereum.org/EIPS/eip-8425" rel="noopener noreferrer">Read the draft</a>
+                </p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="eip-8298">
+              <dt class="gloss__term">EIP-8298</dt>
+              <dd class="gloss__def">
+                <p>A proposal for adopting wallet code at an existing address and retiring the old key.</p>
+                <p class="gloss__links">
+                  <a href="https://eips.ethereum.org/EIPS/eip-8298" rel="noopener noreferrer">Read the draft</a>
+                </p>
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section id="keys" class="stratum stratum--snow gloss__section" aria-labelledby="h-keys">
+        <div class="wrap stack">
+          <h2 id="h-keys">Keys and signatures</h2>
+          <dl class="gloss">
+            <div class="gloss__item" id="erc-8499">
+              <dt class="gloss__term">ERC-8499</dt>
+              <dd class="gloss__def">
+                <p>A draft for deriving hash-based keys from BIP-39 phrases, written by Winterlock’s Johann Barbie.</p>
+                <p class="gloss__links"><a href="https://eips.ethereum.org/EIPS/eip-8499" rel="noopener noreferrer">ERC-8499</a></p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="elliptic-curve">
+              <dt class="gloss__term">
+                Elliptic-curve keys (ECDSA)
+                <span class="gloss__alias">Also: elliptic curves, elliptic-curve signature</span>
+              </dt>
+              <dd class="gloss__def">
+                <p>Ordinary Ethereum accounts use ECDSA. A published signature reveals the public key.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="ecrecover">
+              <dt class="gloss__term"><code>ecRecover</code></dt>
+              <dd class="gloss__def">
+                <p>Ethereum’s built-in check for recovering a signer address from an ECDSA signature.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="hash-based">
+              <dt class="gloss__term">
+                Hash-based
+                <span class="gloss__alias">Also: hash-based keys, signatures, signers</span>
+              </dt>
+              <dd class="gloss__def">
+                <p>Signatures built on hash functions. Winterlock uses keccak.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="one-time-key">
+              <dt class="gloss__term">
+                One-time key (WOTS)
+                <span class="gloss__alias">Also: WOTS, WOTS+</span>
+              </dt>
+              <dd class="gloss__def">
+                <p>A key for signing one hash. Winterlock uses a fresh key for each transaction version.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="merkle-tree">
+              <dt class="gloss__term">
+                Merkle tree (key tree)
+                <span class="gloss__alias">Also: Merkle path, Merkle levels, tree of one-time keys</span>
+              </dt>
+              <dd class="gloss__def">
+                <p>A single root commits to many keys. A path proves membership.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="leansphincs">
+              <dt class="gloss__term">
+                leanSPHINCS
+                <span class="gloss__alias">Related: SPHINCS+, SLH-DSA (FIPS 205)</span>
+              </dt>
+              <dd class="gloss__def">
+                <p>A hash-based scheme from the Ethereum Foundation. One key can sign many times.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="leansphincs-f">
+              <dt class="gloss__term"><code>leanSphincs-f</code></dt>
+              <dd class="gloss__def">
+                <p>Winterlock’s scheme for admin and device keys. Its 4,660-byte signatures differ from leanSPHINCS.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="xmss">
+              <dt class="gloss__term">
+                XMSS
+                <span class="gloss__alias">Also: leanXMSS</span>
+              </dt>
+              <dd class="gloss__def">
+                <p>A tree of one-time keys. The signer tracks used keys.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="lattice">
+              <dt class="gloss__term">Lattice (ML-DSA)</dt>
+              <dd class="gloss__def">
+                <p>A signature family based on lattice problems. ML-DSA is standardized in FIPS 204.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="keccak">
+              <dt class="gloss__term">
+                keccak
+                <span class="gloss__alias">Also: <code>keccak256</code></span>
+              </dt>
+              <dd class="gloss__def">
+                <p>Ethereum’s keccak256 hash function.</p>
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section id="winterlock" class="stratum stratum--snow stratum--compact gloss__section" aria-labelledby="h-winterlock">
+        <div class="wrap stack">
+          <h2 id="h-winterlock">Safe and Winterlock</h2>
+          <dl class="gloss">
+            <div class="gloss__item" id="safe">
+              <dt class="gloss__term">Safe</dt>
+              <dd class="gloss__def">
+                <p>A smart account where one or more signers approve transactions.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="signer">
+              <dt class="gloss__term">Signer</dt>
+              <dd class="gloss__def">
+                <p>One seat in a Safe. Safe contracts call this an owner.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="threshold">
+              <dt class="gloss__term">Threshold</dt>
+              <dd class="gloss__def">
+                <p>The number of signers needed to approve a transaction.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="erc-1271">
+              <dt class="gloss__term">
+                ERC-1271
+                <span class="gloss__alias">Also: <code>isValidSignature</code></span>
+              </dt>
+              <dd class="gloss__def">
+                <p>A standard for contracts to check signatures using <code>isValidSignature</code>.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="transaction-service">
+              <dt class="gloss__term">
+                Safe’s Transaction Service
+                <span class="gloss__alias">Also: the Transaction Service</span>
+              </dt>
+              <dd class="gloss__def">
+                <p>Safe’s service for sharing pending transactions and confirmations.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="relayer">
+              <dt class="gloss__term">Relayer</dt>
+              <dd class="gloss__def">
+                <p>A service that submits a signed transaction and pays gas. The Safe can reimburse it.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="adminowner">
+              <dt class="gloss__term"><code>AdminOwner</code></dt>
+              <dd class="gloss__def">
+                <p>Winterlock’s Safe signer contract. The admin key manages three device slots.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="lean">
+              <dt class="gloss__term">
+                Lean
+                <span class="gloss__alias">Also: Lean’s kernel</span>
+              </dt>
+              <dd class="gloss__def">
+                <p>Software that checks each step of a mathematical proof.</p>
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="page-end stratum--dusk" data-v="V-17" aria-hidden="true"></div>
+
+  <footer class="stratum stratum--conifer stratum--grain site-footer">
+    <div class="wrap">
+      <div class="site-footer__grid">
+        <div class="stack stack--sm">
+          <a class="brand" href="../../">
+            <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+              <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
+              <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
+            </svg>
+            <span>Winterlock</span>
+          </a>
+          <p class="t-small t-muted">Post-quantum Ethereum wallet built on Safe</p>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+          <a href="../../hardware-wallet/">Hardware wallet</a>
+          <a href="../../board/">Board firmware</a>
+          <a href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Telegram</a>
+          <a href="https://github.com/winterlock-eth/winterlock/blob/main/SECURITY.md" rel="noopener noreferrer">Security policy</a>
+          <a href="https://pq.ethereum.org" rel="noopener noreferrer">Source: Ethereum PQ roadmap</a>
+        </nav>
+        <div class="stack stack--sm" id="contact">
+          <p class="t-small">Managing a treasury or DAO? We can review your Safe and help plan your signer migration.</p>
+          <div class="cluster">
+            <a class="btn btn--secondary" href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Book a 30-minute call</a>
+            <a class="btn btn--quiet" href="https://forum.safefoundation.org/t/post-quantum-owners-for-safe-hash-based-signers-winterlock/7165" rel="noopener noreferrer">Discuss on the Safe forum</a>
+          </div>
+        </div>
+      </div>
+      <div class="site-footer__base">
+        <p class="t-small t-muted">Winterlock is an independent community initiative and is not affiliated with Safe or the Safe Ecosystem Foundation. This page loads nothing from other servers: no trackers, no external fonts or scripts.</p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../../design/visuals/kit.js"></script>
+  <script src="../../design/visuals/mountain.js"></script>
+</body>
+</html>

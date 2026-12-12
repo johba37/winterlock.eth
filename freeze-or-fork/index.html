@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Freeze or fork: what happens to your ETH when Ethereum leaves elliptic-curve keys behind · Winterlock</title>
+  <meta name="description" content="Compare an emergency ECDSA freeze with a planned Ethereum upgrade. See what each could mean for your account or Safe.">
+  <meta property="og:title" content="Freeze or fork: what happens to your ETH">
+  <meta property="og:description" content="Compare an emergency ECDSA freeze with a planned Ethereum upgrade. See what each could mean for your account or Safe.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="../design/tokens.css">
+  <link rel="stylesheet" href="../design/base.css">
+  <link rel="stylesheet" href="../design/components.css">
+  <style>
+    [hidden] {
+      display: none;
+    }
+
+    .nb {
+      white-space: nowrap;
+    }
+
+    /* Account chooser directly on the opening snow stratum */
+    .chooser {
+      padding-top: var(--space-7);
+      border-top: var(--rule-w) solid var(--rule);
+    }
+
+    .chooser__today {
+      display: grid;
+      grid-template-columns: 4rem minmax(0, 1fr);
+      gap: var(--space-1) var(--space-4);
+      align-items: baseline;
+      padding-block: var(--space-4);
+      border-bottom: var(--rule-w) solid var(--rule);
+    }
+
+    .chooser__cols {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-8);
+      align-items: start;
+      padding-top: var(--space-6);
+    }
+
+    .chooser__col {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      min-width: 0;
+    }
+
+    .chooser__col-head {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+    }
+
+    @media (max-width: 52rem) {
+      .chooser__cols {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-6);
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap site-header__inner">
+      <a class="brand" href="../">
+        <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
+          <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
+        </svg>
+        <span>Winterlock</span>
+      </a>
+      <button type="button" class="site-header__toggle" aria-expanded="false" aria-controls="site-menu" aria-label="Menu">
+        <span class="site-header__lines" aria-hidden="true">
+          <span></span>
+          <span></span>
+        </span>
+      </button>
+      <div class="site-header__menu" id="site-menu">
+        <nav class="site-nav" aria-label="Site">
+          <a href="../wallet/">Wallet</a>
+          <a href="../security/">Security</a>
+          <a href="../compare/">Compare</a>
+          <a href="../check/">Check</a>
+          <a href="../docs/" aria-current="page">Docs</a>
+        </nav>
+        <div class="site-header__actions">
+          <a class="btn btn--primary" href="../extension/">Get the extension</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="docs">
+    <aside class="docs__side" aria-label="Docs navigation">
+      <details class="docs__drawer">
+        <summary class="docs__toggle">In Docs</summary>
+        <nav class="docs__nav" aria-label="Docs">
+          <ul class="docs__list">
+            <li><a href="../docs/">Overview</a></li>
+            <li><a href="../how-it-works/">How it works</a></li>
+            <li><a href="../freeze-or-fork/" aria-current="page">Freeze or fork</a></li>
+            <li><a href="../freeze/">The freeze in detail</a></li>
+            <li><a href="../proof/">The proof</a></li>
+            <li><a href="../docs/glossary/">Glossary</a></li>
+          </ul>
+          <p class="docs__group">Set up</p>
+          <ul class="docs__list">
+            <li><a href="../extension/">The extension</a></li>
+            <li><a href="../hardware-wallet/">Hardware wallet</a></li>
+            <li><a href="../board/">The board</a></li>
+          </ul>
+        </nav>
+      </details>
+    </aside>
+
+    <main class="docs__main">
+    <section class="stratum stratum--snow stratum--flush stratum--grain" aria-labelledby="page-title">
+      <div class="wrap stack stack--lg">
+        <header class="stack">
+          <p class="t-label">Two scenarios</p>
+          <h1 id="page-title" class="t-display">Freeze or fork</h1>
+          <p class="t-lead">What if ECDSA, the signature scheme most Ethereum accounts use, breaks before the Hegotá upgrade? Compare a proposed emergency freeze with a planned upgrade. Neither has a confirmed activation date.</p>
+        </header>
+
+        <div id="chooser" class="chooser tabs" data-tabs>
+          <h2 id="chooser-title" class="t-h2">What happens to your account?</h2>
+
+          <div class="tabs__list" role="tablist" aria-labelledby="chooser-title">
+            <button type="button" class="btn btn--quiet tabs__tab" role="tab" id="tab-eoa" aria-selected="true" aria-controls="panel-eoa" tabindex="0">Ordinary account</button>
+            <button type="button" class="btn btn--quiet tabs__tab" role="tab" id="tab-safe" aria-selected="false" aria-controls="panel-safe" tabindex="-1">Safe with key signers</button>
+            <button type="button" class="btn btn--quiet tabs__tab" role="tab" id="tab-pq" aria-selected="false" aria-controls="panel-pq" tabindex="-1">Safe with hash-based signers</button>
+          </div>
+
+          <div class="tabs__panel" role="tabpanel" id="panel-eoa" aria-labelledby="tab-eoa" tabindex="0">
+            <h3 class="tabs__title t-h3">Ordinary account</h3>
+            <p class="chooser__today">
+              <span class="t-label">Today</span>
+              <span>Signs with one elliptic-curve key. Any signature exposes its public key.</span>
+            </p>
+            <div class="chooser__cols">
+              <div class="chooser__col">
+                <div class="chooser__col-head">
+                  <span class="state-mark state-mark--danger">
+                    <svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>
+                    <span>Frozen, then queue</span>
+                  </span>
+                  <h4 class="t-h3">The freeze</h4>
+                </div>
+                <ol class="step-list">
+                  <li><span><b>Before.</b> An attacker who can derive your private key can spend.</span></li>
+                  <li><span><b>During.</b> The draft rejects ECDSA transactions.</span></li>
+                  <li><span><b>Recovery.</b> Eligible accounts need a seed proof. A private key alone is insufficient.</span></li>
+                </ol>
+              </div>
+              <div class="chooser__col">
+                <div class="chooser__col-head">
+                  <span class="state-mark state-mark--pending">
+                    <svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>
+                    <span>Planned · must move</span>
+                  </span>
+                  <h4 class="t-h3">The fork</h4>
+                </div>
+                <ol class="step-list">
+                  <li><span><b>Upgrade.</b> Frame transactions could support new signature schemes.</span></li>
+                  <li><span><b>Migration.</b> Your wallet would need to adopt new rules.</span></li>
+                  <li><span><b>If unchanged.</b> The ECDSA key still controls the account.</span></li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="tabs__panel" role="tabpanel" id="panel-safe" aria-labelledby="tab-safe" tabindex="0" hidden>
+            <h3 class="tabs__title t-h3">Safe with key signers</h3>
+            <p class="chooser__today">
+              <span class="t-label">Today</span>
+              <span>Enough ECDSA signers must approve to meet your threshold.</span>
+            </p>
+            <div class="chooser__cols">
+              <div class="chooser__col">
+                <div class="chooser__col-head">
+                  <span class="state-mark state-mark--danger">
+                    <svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>
+                    <span>Locked until signers recover</span>
+                  </span>
+                  <h4 class="t-h3">The freeze</h4>
+                </div>
+                <ol class="step-list">
+                  <li><span><b>Before.</b> Enough compromised signers can approve transfers.</span></li>
+                  <li><span><b>During.</b> Safe can no longer verify ECDSA signatures through <code>ecRecover</code>.</span></li>
+                  <li><span><b>Recovery.</b> Enough signers must regain control of their addresses.</span></li>
+                </ol>
+              </div>
+              <div class="chooser__col">
+                <div class="chooser__col-head">
+                  <span class="state-mark state-mark--pending">
+                    <svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>
+                    <span>Planned · replace signers</span>
+                  </span>
+                  <h4 class="t-h3">The fork</h4>
+                </div>
+                <ol class="step-list">
+                  <li><span><b>Upgrade.</b> Existing signer keys remain active.</span></li>
+                  <li><span><b>Migration.</b> Your team can replace signers at the same Safe address.</span></li>
+                  <li><span><b>Check.</b> Can ECDSA signers still reach the threshold alone?</span></li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="tabs__panel" role="tabpanel" id="panel-pq" aria-labelledby="tab-pq" tabindex="0" hidden>
+            <h3 class="tabs__title t-h3">Safe with hash-based signers</h3>
+            <p class="chooser__today">
+              <span class="t-label">Today</span>
+              <span>Assume only hash-based signers and no modules.</span>
+            </p>
+            <div class="chooser__cols">
+              <div class="chooser__col">
+                <div class="chooser__col-head">
+                  <span class="state-mark state-mark--protected">
+                    <svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>
+                    <span>Verification tested</span>
+                  </span>
+                  <h4 class="t-h3">The freeze</h4>
+                </div>
+                <ol class="step-list">
+                  <li><span><b>Before.</b> Breaking ECDSA cannot forge a hash-based signature.</span></li>
+                  <li><span><b>During.</b> Safe can still verify approvals.</span></li>
+                  <li><span><b>Delivery.</b> Winterlock’s current relayer would be blocked. Another sender must pay gas.</span></li>
+                </ol>
+              </div>
+              <div class="chooser__col">
+                <div class="chooser__col-head">
+                  <span class="state-mark state-mark--protected">
+                    <svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>
+                    <span>Already off elliptic curves</span>
+                  </span>
+                  <h4 class="t-h3">The fork</h4>
+                </div>
+                <ol class="step-list">
+                  <li><span><b>Upgrade.</b> Hash-based signers already work in contract code.</span></li>
+                  <li><span><b>Planned.</b> We aim to use Ethereum’s verifier at the same signer address.</span></li>
+                  <li><span><b>Today.</b> The current signer cannot make this switch.</span></li>
+                </ol>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="freeze" class="stratum stratum--dusk stratum--grain" aria-labelledby="freeze-title">
+      <div class="wrap stack stack--lg">
+        <div class="stack stack--sm">
+          <span class="state-mark state-mark--danger">
+            <svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>
+            <span>If keys break first · an emergency</span>
+          </span>
+          <h2 id="freeze-title" class="t-h1">The freeze</h2>
+          <p class="t-lead">Draft EIP-8425 would retire protocol checks for secp256k1. It would leave prior transfers in place.</p>
+        </div>
+
+        <div class="note note--pending">
+          <p><b>Approval and delivery are separate.</b> We tested Safe 1.4.1 and 1.5.0 without <code>ecRecover</code>. Both accepted Winterlock signatures. The test sender used ECDSA, which the proposed freeze would reject.</p>
+        </div>
+
+        <div class="cluster">
+          <a class="btn btn--secondary" href="../freeze/">The freeze step by step, for six kinds of account</a>
+        </div>
+
+      </div>
+    </section>
+
+    <section id="fork" class="stratum stratum--sky stratum--grain" aria-labelledby="fork-title">
+      <div class="wrap stack stack--lg">
+        <div class="stack stack--sm">
+          <span class="state-mark state-mark--pending">
+            <svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>
+            <span>If Ethereum moves first · planned</span>
+          </span>
+          <h2 id="fork-title" class="t-h1">The fork</h2>
+          <p class="t-lead">Hegotá could let accounts choose how Ethereum verifies transactions. Each wallet would still need to migrate.</p>
+        </div>
+
+        <div class="note note--pending">
+          <p>We demonstrated a change of verifier with an earlier signer and a stand-in. A switch for the current signer and sending without a relayer are <a href="https://github.com/winterlock-eth/winterlock/issues/66">planned</a>.</p>
+        </div>
+
+        <div class="cluster">
+          <a class="btn btn--secondary" href="https://ethereum.org/roadmap/hegota/" rel="noopener noreferrer">Hegotá on ethereum.org</a>
+        </div>
+
+      </div>
+    </section>
+
+    <div class="breaker" data-v="V-32"></div>
+
+    <section class="stratum stratum--dusk stratum--grain" aria-labelledby="before-title">
+      <div class="wrap stack stack--lg">
+        <div class="stack stack--sm">
+          <h2 id="before-title" class="t-h1">What you can do today</h2>
+          <p>Find exposed keys and decide which account to move first.</p>
+        </div>
+
+        <ol class="step-list step-list--across">
+          <li>
+            <h3>See who can sign for your wallet</h3>
+            <p>Look up public-key exposure without connecting a wallet.</p>
+            <div class="cluster">
+              <a class="btn btn--secondary" href="../check/">Check a wallet</a>
+            </div>
+          </li>
+          <li>
+            <h3>Create your wallet</h3>
+            <p>Open a personal Safe with a hash-based signer.</p>
+            <div class="cluster">
+              <a class="btn btn--secondary" href="../wallet/#h-ways">Get Winterlock</a>
+            </div>
+          </li>
+          <li id="updates">
+            <h3>Follow the rollout</h3>
+            <p>Get release and protocol updates.</p>
+            <div class="cluster">
+              <a class="btn btn--primary" href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Follow on Telegram</a>
+            </div>
+          </li>
+        </ol>
+
+        <div class="note">
+          <h3 id="dest-title">What changes for your address?</h3>
+          <p>Creating a personal Safe gives you a new address. Assets and approvals at the old address stay there until you move or update them.</p>
+          <p>An existing Safe can instead replace its signers and keep its address. Whether other contracts accept the new signatures depends on how those contracts check them.</p>
+        </div>
+        <p>Managing a Safe treasury? <a href="../wallet/#treasuries">Check your threshold and plan for interrupted service.</a></p>
+      </div>
+    </section>
+
+    <section class="stratum stratum--snow" aria-labelledby="talk-title">
+      <div class="wrap stack stack--lg">
+        <div class="stack stack--sm">
+          <h2 id="talk-title">Evidence and proposals</h2>
+          </div>
+        <details class="sources disclosure">
+          <summary class="disclosure__summary"><h3 id="sources-title">Read the sources</h3></summary>
+          <div class="disclosure__body">
+            <ol class="sources-list">
+              <li><a href="https://ethereum.org/roadmap/hegota/">Ethereum’s Hegotá roadmap</a> and <a href="https://blog.ethereum.org/2026/12/08/pqai-2">the Foundation’s PQAI update</a></li>
+              <li><a href="https://ethereum.org/roadmap/security/quantum-resistance/">Ethereum’s guidance for users</a> and <a href="https://pq.ethereum.org/">the Foundation’s research roadmap</a>. A protocol upgrade alone does not migrate wallets.</li>
+              <li>Drafts for <a href="https://eips.ethereum.org/EIPS/eip-8141">frame transactions</a> and <a href="https://eips.ethereum.org/EIPS/eip-8425">secp256k1 retirement and account recovery</a></li>
+              <li><a href="https://github.com/winterlock-eth/winterlock/blob/main/contracts/test/integration/SafeAdminOwner.t.sol">Safe integration test</a> and <a href="https://github.com/winterlock-eth/winterlock/blob/main/docs/claims.md#what-nothing-covers-yet">limits of the test</a></li>
+            </ol>
+          </div>
+        </details>
+      </div>
+    </section>
+    </main>
+  </div>
+
+  <div class="page-end stratum--dusk" data-v="V-17"></div>
+
+  <footer class="stratum stratum--conifer stratum--grain site-footer">
+    <div class="wrap">
+      <div class="site-footer__grid">
+        <div class="stack stack--sm">
+          <a class="brand" href="../">
+            <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+              <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
+              <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
+            </svg>
+            <span>Winterlock</span>
+          </a>
+          <p class="t-small t-muted">Post-quantum Ethereum wallet built on Safe</p>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+          <a href="../hardware-wallet/">Hardware wallet</a>
+          <a href="../board/">Board firmware</a>
+          <a href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Telegram</a>
+          <a href="https://github.com/winterlock-eth/winterlock/blob/main/SECURITY.md" rel="noopener noreferrer">Security policy</a>
+          <a href="https://pq.ethereum.org" rel="noopener noreferrer">Source: Ethereum PQ roadmap</a>
+        </nav>
+        <div class="stack stack--sm" id="contact">
+          <p class="t-small">Managing a treasury or DAO? We can review your Safe and help plan your signer migration.</p>
+          <div class="cluster">
+            <a class="btn btn--secondary" href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Book a 30-minute call</a>
+            <a class="btn btn--quiet" href="https://forum.safefoundation.org/t/post-quantum-owners-for-safe-hash-based-signers-winterlock/7165" rel="noopener noreferrer">Discuss on the Safe forum</a>
+          </div>
+        </div>
+      </div>
+      <div class="site-footer__base">
+        <p class="t-small t-muted">Winterlock is an independent community initiative and is not affiliated with Safe or the Safe Ecosystem Foundation. This page loads nothing from other servers: no trackers, no external fonts or scripts.</p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../design/visuals/kit.js"></script>
+  <script src="../design/visuals/birches.js"></script>
+  <script src="../design/visuals/mountain.js"></script>
+  <script src="../design/visuals/tabs.js"></script>
+</body>
+</html>

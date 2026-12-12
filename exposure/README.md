@@ -110,7 +110,7 @@ What the page shows, and how, follows DESIGN.md: the public/private line, the si
 
 It talks to two servers only, the RPC endpoint and, for a Safe or a key, Safe's Transaction Service, and says so next to the form: both see which address was looked up. Its Content Security Policy (`vite.config.ts`) allows scripts, styles and fonts from the page itself only, with no inline script or style; `connect-src` is open to `https:` (and localhost) because the RPC endpoint is the reader's choice. It has the landing page's colours and fonts (`../fonts`, with their licences in `dist/fonts/`), light and dark.
 
-The page is built to sit in a `check/` folder of the landing site (the repository's `index.html`): its links to Winterlock and to the contact section are relative (`../`, `../#contact`), and the landing page's check box opens `check/#/eth:0x...`.
+The page is built to sit in a `check/` folder of the site (the repository's `index.html` is its home page): its links to the site's pages and to the home page's contact section are relative (`../`, `../#contact`; from the finding pages, `../../` and `../../#contact`), and the home page's check box opens `check/#/eth:0x...`.
 
 ```sh
 npm install

@@ -5,150 +5,279 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Public-key exposure check</title>
 <meta name="description" content="Who could sign for a wallet or a Safe if private keys could be derived from public keys: each key, the evidence, and what the check couldn’t see. Reads only.">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="light">
 <meta name="referrer" content="no-referrer">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22 width=%2232%22 height=%2232%22 role=%22img%22 aria-label=%22Winterlock Permanent Way mark: a stencilled hash sign that is also a stretch of track%22%3E%3Cstyle%3E.ink%7Bfill:#131517%7D.lamp%7Bfill:#B36F05%7D.ink-s%7Bstroke:#131517;fill:none%7D.lamp-s%7Bstroke:#B36F05;fill:none%7D.muted%7Bfill:#4E5458%7D.acc%7Bfill:#19566E%7D%40media (prefers-color-scheme:dark)%7B.ink%7Bfill:#EFEAE0%7D.lamp%7Bfill:#F2A73C%7D.ink-s%7Bstroke:#EFEAE0%7D.lamp-s%7Bstroke:#F2A73C%7D.muted%7Bfill:#A6A196%7D.acc%7Bfill:#86C0D4%7D%7D%3C/style%3E%3Cpath class=%22ink%22 d=%22M1 7.6H31V12.4H1ZM1 19.6H31V24.4H1ZM10.88 1.5H15.88L14.33 6.2H9.33ZM6.83 13.8H11.83L10.37 18.2H5.37ZM2.87 25.8H7.87L6.31 30.5H1.31ZM20.68 1.5H25.68L24.13 6.2H19.13ZM12.67 25.8H17.67L16.11 30.5H11.11Z%22/%3E%3Cpath class=%22lamp%22 d=%22M16.63 13.8H21.63L20.17 18.2H15.17Z%22/%3E%3C/svg%3E%0A">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
 </head>
 <body>
-
-<header class="wrap masthead">
-  <a class="wordmark" href="./" aria-label="winterlock.eth: public-key exposure check"><svg class="wm-mark" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/><path fill="var(--lamp)" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/></svg><svg class="wm-word" viewBox="0 0 130.4 20" aria-hidden="true"><path fill="currentColor" d="M0 0L3.6 0L3.6 20L2.4 20L0 17.6ZM16 17.6L13.6 20L12.4 20L12.4 0L16 0ZM4.9 20L4.9 16.4L6.2 16.4L6.2 7L9.8 7L9.8 16.4L11.1 16.4L11.1 20ZM18.2 0L21.8 0L21.8 20L18.2 20ZM24 0L28 0L37 20L33 20ZM24 3.17L27.6 11.17L27.6 20L24 20ZM37 16.83L33.4 8.83L33.4 0L37 0ZM39.2 0L50.2 0L50.2 3.6L39.2 3.6ZM42.9 4.9L46.5 4.9L46.5 20L42.9 20ZM52.4 0L56 0L56 20L52.4 20ZM57.3 0L62.4 0L62.4 3.6L57.3 3.6ZM57.3 8.2L61.2 8.2L61.2 11.8L57.3 11.8ZM57.3 16.4L62.4 16.4L62.4 20L57.3 20ZM64.6 0L68.2 0L68.2 20L64.6 20ZM69.5 0L74.2 0L76.6 2.4L76.6 10.6L75.4 11.8L69.5 11.8L69.5 8.2L73 8.2L73 3.6L69.5 3.6ZM70 13.1L73.8 13.1L76.6 20L72.8 20ZM78.8 0L82.4 0L82.4 20L78.8 20ZM83.7 16.4L88.8 16.4L88.8 20L83.7 20ZM96.35 0L93.4 0L91 2.4L91 17.6L93.4 20L96.35 20L96.35 16.4L94.6 16.4L94.6 3.6L96.35 3.6ZM97.65 3.6L99.4 3.6L99.4 16.4L97.65 16.4L97.65 20L100.6 20L103 17.6L103 2.4L100.6 0L97.65 0ZM110.55 0L107.6 0L105.2 2.4L105.2 17.6L107.6 20L110.55 20L110.55 16.4L108.8 16.4L108.8 3.6L110.55 3.6ZM111.85 0L113.8 0L116.2 2.4L116.2 6L112.6 6L112.6 3.6L111.85 3.6ZM111.85 16.4L112.6 16.4L112.6 14L116.2 14L116.2 17.6L113.8 20L111.85 20ZM118.4 0L122 0L122 20L118.4 20ZM123.3 6.4L126.1 0L130.4 0L126.4 10L130.4 20L126.1 20L123.3 13.6Z"/></svg><svg class="wm-eth" viewBox="0 0 43.2 20" aria-hidden="true"><path fill="currentColor" d="M0 16.4L3.6 16.4L3.6 20L0 20ZM5.8 0L9.4 0L9.4 20L5.8 20ZM10.7 0L15.8 0L15.8 3.6L10.7 3.6ZM10.7 8.2L14.6 8.2L14.6 11.8L10.7 11.8ZM10.7 16.4L15.8 16.4L15.8 20L10.7 20ZM18 0L29 0L29 3.6L18 3.6ZM21.7 4.9L25.3 4.9L25.3 20L21.7 20ZM31.2 0L34.8 0L34.8 8.2L38.3 8.2L38.3 11.8L34.8 11.8L34.8 20L31.2 20ZM39.6 0L43.2 0L43.2 20L39.6 20Z"/></svg></a>
-  <nav aria-label="Page links">
-    <a href="../">Winterlock</a>
-    <a href="#how">How it works</a>
-    <a href="../#contact">Contact</a>
-    <a href="https://github.com/winterlock-eth/winterlock/tree/main/exposure" rel="noopener noreferrer">Source</a>
-  </nav>
-</header>
-
-<main>
-  <section class="wrap hero">
-    <div>
-      <p class="kicker">Public-key exposure check</p>
-      <div class="trackrule" aria-hidden="true"></div>
-      <h1>Who could sign for your wallet if elliptic curves broke?</h1>
-      <p class="lede">Paste a wallet or Safe address. The check reads the chain and tells you which of the keys that can sign for it have already shown their public key: the one thing an attacker who could break elliptic curves would need.</p>
-      <p class="more"><a href="#how">How the check works</a></p>
+  <header class="site-header">
+    <div class="wrap site-header__inner">
+      <a class="brand" href="../">
+        <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
+          <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
+        </svg>
+        <span>Winterlock</span>
+      </a>
+      <button type="button" class="site-header__toggle" aria-expanded="false" aria-controls="site-menu" aria-label="Menu">
+        <span class="site-header__lines" aria-hidden="true">
+          <span></span>
+          <span></span>
+        </span>
+      </button>
+      <div class="site-header__menu" id="site-menu">
+        <nav class="site-nav" aria-label="Main">
+          <a href="../wallet/">Wallet</a>
+          <a href="../security/">Security</a>
+          <a href="../compare/">Compare</a>
+          <a href="./" aria-current="page">Check</a>
+          <a href="../docs/">Docs</a>
+        </nav>
+        <div class="site-header__actions">
+          <a class="btn btn--secondary" href="../extension/">Get the extension</a>
+        </div>
+      </div>
     </div>
+  </header>
 
-    <form class="core lookup" id="lookup" novalidate>
-      <h2>Check an address</h2>
-      <label for="safe">Wallet or Safe address, or a link from Safe’s app</label>
-      <input id="safe" name="safe" type="text" autocomplete="off" spellcheck="false" placeholder="0x…, eth:0x… or https://app.safe.global/…">
-      <div class="row">
-        <div class="field">
-          <label for="chain">Network</label>
-          <select id="chain" name="chain"></select>
-        </div>
-        <button type="submit" id="go">Check</button>
+  <main>
+    <section class="stratum stratum--snow stratum--flush stratum--grain hero-band" aria-labelledby="hero-title">
+      <div class="wrap stack">
+        <p class="t-label">Public-key exposure check</p>
+        <h1 id="hero-title">Who could sign for your wallet if elliptic curves broke?</h1>
+        <p class="t-lead">Paste a wallet or Safe address. The check reads the chain and shows which keys that can sign for it have already revealed their public key.</p>
+        <p class="hero-more"><a href="#how">How the check works</a></p>
       </div>
-      <p class="form-error" id="form-error" role="alert" hidden></p>
-      <details class="settings" id="settings">
-        <summary>RPC endpoint</summary>
-        <label for="rpc">JSON-RPC URL for <span id="rpc-chain"></span></label>
-        <input id="rpc" name="rpc" type="url" autocomplete="off" spellcheck="false">
-        <p class="hint">Kept in this browser only, per network. <button type="button" class="linklike" id="rpc-reset">Use the default</button></p>
-      </details>
-      <p class="fineprint" id="peers"></p>
-    </form>
-  </section>
+    </section>
 
-  <section class="wrap result" id="result" aria-live="polite" aria-busy="false"></section>
+    <section class="stratum stratum--dusk stratum--grain stratum--compact lookup-band" aria-labelledby="lookup-title">
+      <div class="wrap stack">
+        <form class="check-form lookup" id="lookup" novalidate>
+          <h2 id="lookup-title" class="t-h3">Check an address</h2>
+          <label class="field__label" for="safe">Wallet or Safe address, or a link from Safe’s app</label>
+          <span class="field__hint" id="safe-hint">For example 0x…, eth:0x… or a link from Safe’s app.</span>
+          <div class="check-form__row">
+            <input class="input input--mono" id="safe" name="safe" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0x…, eth:0x… or https://app.safe.global/…" aria-describedby="safe-hint form-error">
+            <label class="sr-only" for="chain">Network</label>
+            <select class="input" id="chain" name="chain"></select>
+            <button class="btn btn--primary" type="submit" id="go">Check</button>
+          </div>
+          <p class="field__error form-error" id="form-error" role="alert" hidden></p>
+          <details class="settings" id="settings">
+            <summary>RPC endpoint</summary>
+            <div class="field settings__field">
+              <label class="field__label" for="rpc">JSON-RPC URL for <span id="rpc-chain"></span></label>
+              <input class="input input--mono" id="rpc" name="rpc" type="url" autocomplete="off" spellcheck="false" aria-describedby="form-error">
+              <p class="field__hint">Kept in this browser only, per network. <button type="button" class="linklike" id="rpc-reset">Use the default</button></p>
+            </div>
+          </details>
+          <p class="fineprint t-small t-muted" id="peers"></p>
+        </form>
 
-  <section class="block" id="how" aria-labelledby="how-title">
-    <div class="wrap prose">
-      <h2 id="how-title">How the check works</h2>
-      <p class="lede">It answers one question about one account: who can sign for it, and which of those signers’ public keys are already known.</p>
-      <p class="intro" id="background"></p>
-
-      <div class="how-two">
-        <div>
-          <h3>Public above the line, private below</h3>
-          <dl class="how-levels">
-            <div class="hl-pub"><dt>Public</dt><dd>On the chain: accounts and what they hold, contracts and their rules, every transaction. Anyone can read it, and it is kept for good.</dd></div>
-            <div class="hl-band"><dt>Public, not on the chain</dt><dd>Signatures published elsewhere: confirmations at Safe’s Transaction Service, sign-ins, token permits.</dd></div>
-            <div class="hl-priv"><dt>Private</dt><dd>Keys, recovery phrases and the devices that hold them. The check never sees any of it.</dd></div>
-          </dl>
-          <p>Funds move only between accounts, on the chain. Signatures are the only thing that crosses the line, and always upward: a key signs below it, and the signature lands on the chain or in the public band. Every result draws its signers this way.</p>
-        </div>
-        <div>
-          <h3>How a public key goes above the line</h3>
-          <dl class="defs">
-            <div><dt>In a signature</dt><dd>From an elliptic-curve signature, anyone can compute the public key of the key that made it. So the first signature, on the chain or in the public band, makes the public key known for good. <a href="findings/signed-on-chain.html">Signed on the chain</a>, <a href="findings/signed-in-public.html">signed in public</a>.</dd></div>
-            <div><dt>Written into a contract</dt><dd>Some signers are contracts that hold a public key: a passkey’s, or a hash-based signer’s such as a Winterlock owner. That public key is above the line from the day the contract is set up. <a href="findings/written-in.html">Written in at setup</a>.</dd></div>
-          </dl>
-          <p>So the check comes down to one rule: a signer’s public key is known once it is above the line. For an elliptic-curve key, that is what exposes it. For a hash-based key, it gives nothing that breaking elliptic curves could use.</p>
+        <div class="presets stack stack--sm" aria-labelledby="presets-title">
+          <h3 id="presets-title" class="t-label presets__title">Or try an example on Sepolia</h3>
+          <ul class="examples">
+            <li>
+              <a class="ex" href="#/sep:0x8db6B632D743aef641146DC943acb64957155388">
+                <span data-blockie="0x8db6B632D743aef641146DC943acb64957155388" data-size="24"></span>
+                <span class="ex__body">
+                  <span class="ex__title">Key account that has signed</span>
+                  <span class="ex__addr mono">0x8db6…5388</span>
+                  <span class="ex__note">Sent transactions on Sepolia</span>
+                </span>
+              </a>
+            </li>
+            <li>
+              <a class="ex" href="#/sep:0x6FB63f45566e8154Ae94a0b442474f01109A36F1">
+                <span data-blockie="0x6FB63f45566e8154Ae94a0b442474f01109A36F1" data-size="24"></span>
+                <span class="ex__body">
+                  <span class="ex__title">Winterlock Safe (1 of 1)</span>
+                  <span class="ex__addr mono">0x6FB6…36F1</span>
+                  <span class="ex__note">AdminOwner, hash-based keys only</span>
+                </span>
+              </a>
+            </li>
+            <li>
+              <a class="ex" href="#/sep:0xfAE87C85C189593f18bd71ffda9b8C19fA3ceEA6">
+                <span data-blockie="0xfAE87C85C189593f18bd71ffda9b8C19fA3ceEA6" data-size="24"></span>
+                <span class="ex__body">
+                  <span class="ex__title">Safe with a passkey owner</span>
+                  <span class="ex__addr mono">0xfAE8…eEA6</span>
+                  <span class="ex__note">Passkey public key written in</span>
+                </span>
+              </a>
+            </li>
+            <li>
+              <a class="ex" href="#/sep:0x6e2B7cB71259E3Fc7CF87636E75bf85D9ba6B2c9">
+                <span data-blockie="0x6e2B7cB71259E3Fc7CF87636E75bf85D9ba6B2c9" data-size="24"></span>
+                <span class="ex__body">
+                  <span class="ex__title">Safe that rotates owners</span>
+                  <span class="ex__addr mono">0x6e2B…B2c9</span>
+                  <span class="ex__note">Replaces owners as they sign</span>
+                </span>
+              </a>
+            </li>
+            <li>
+              <a class="ex" href="#/sep:0x4C242C29c0052717266bd647836472221819c714">
+                <span data-blockie="0x4C242C29c0052717266bd647836472221819c714" data-size="24"></span>
+                <span class="ex__body">
+                  <span class="ex__title">Safe with leanSphincs-f owner</span>
+                  <span class="ex__addr mono">0x4C24…c714</span>
+                  <span class="ex__note">Standard hash-based owner</span>
+                </span>
+              </a>
+            </li>
+            <li>
+              <a class="ex" href="#/sep:0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266">
+                <span data-blockie="0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" data-size="24"></span>
+                <span class="ex__body">
+                  <span class="ex__title">Published Hardhat key</span>
+                  <span class="ex__addr mono">0xf39F…2266</span>
+                  <span class="ex__note">Default account, private key public</span>
+                </span>
+              </a>
+            </li>
+          </ul>
         </div>
       </div>
+    </section>
 
-      <h3 class="how-h">Five things, drawn the same way on every result</h3>
-      <dl class="things">
-        <div><span class="t-icon"><span data-blockie="0xA8B1581F7DDF0DE335828Ba68aEBb4C0D53A1Cc5" data-size="36"></span></span><dt>Account</dt><dd>An address that holds funds, and the thing you look up. A key account has no code: one key signs for it, and its address is a fingerprint of that key’s public key. A contract account is code on the chain that decides who may sign, such as a Safe. It is drawn as a box, wherever it appears.</dd></div>
-        <div><span class="t-icon"><span data-signal="known" data-size="36"></span></span><dt>Signer</dt><dd>What an account accepts signatures from: a key, or a contract such as a Winterlock owner or a nested Safe. A Safe calls its signers owners. A key account is its own single signer. A key is drawn plain, a contract in a box, and each opens as a result of its own.</dd></div>
-        <div><span class="t-icon"><span class="jbox">2 OF 3</span></span><dt>Rule</dt><dd>How many signers must sign. For a Safe it is the threshold.</dd></div>
-        <div><span class="t-icon"><span data-glyph="ec"></span><span data-glyph="hash"></span></span><dt>Key</dt><dd>The secret that makes signatures: in a phone, a hardware wallet, a browser extension or a passkey, or behind a recovery phrase. Always below the line. A round bow marks an elliptic-curve key, a hash sign a hash-based key.</dd></div>
-        <div><span class="t-icon"><span class="t-arrow" aria-hidden="true"></span></span><dt>Signature</dt><dd>What a key sends up when it signs, to the chain or to the public band.</dd></div>
-      </dl>
+    <section class="stratum stratum--snow result-band" id="result" aria-live="polite" aria-busy="false"></section>
 
-      <div class="cols">
-        <div>
-          <h3>One signal, four states</h3>
-          <p>Every signer carries a signal, and where its light sits tells the state, with or without colour: flat when a key is known, amber for its public key and red for its private key; diagonal and blue when the check doesn’t know, or there is another way in; upright and green for hash-based.</p>
-          <dl class="defs sigdefs" id="classes"></dl>
+    <section class="stratum stratum--snow how-band" id="how" aria-labelledby="how-title">
+      <div class="wrap prose stack stack--lg">
+        <div class="stack stack--sm">
+          <h2 id="how-title">How the check works</h2>
+          <p class="t-lead">One rule decides every result: a signer’s public key is known once it crosses above the line, either in a signature or written into a contract.</p>
+          <p class="intro t-muted" id="background"></p>
         </div>
-        <div>
-          <h3>The answer for a Safe</h3>
-          <dl class="defs sigdefs">
+
+        <div class="how-two">
+          <div>
+            <h3>Public above the line, private below</h3>
+            <dl class="how-levels">
+              <div class="hl-pub"><dt>Public</dt><dd>On the chain: accounts and what they hold, contracts and their rules, every transaction. Anyone can read it, and it is kept for good.</dd></div>
+              <div class="hl-band"><dt>Public, not on the chain</dt><dd>Signatures published elsewhere: confirmations at Safe’s Transaction Service, sign-ins, token permits.</dd></div>
+              <div class="hl-priv"><dt>Private</dt><dd>Keys, recovery phrases and the devices that hold them. The check never sees any of it.</dd></div>
+            </dl>
+            <p>Funds move only between accounts, on the chain. Signatures are the only thing that crosses the line, always upward from a private key to the chain or the public band. Every result draws its signers this way.</p>
+          </div>
+          <div>
+            <h3>How a public key goes above the line</h3>
+            <dl class="defs">
+              <div><dt>In a signature</dt><dd>From an <span class="term"><button type="button" class="term__label" aria-describedby="term-elliptic-curve">elliptic-curve signature</button><span class="term__tip" role="tooltip" id="term-elliptic-curve">Ordinary Ethereum accounts use ECDSA. A published signature reveals the public key.</span></span>, anyone can compute the signing key’s public key, so the first signature on the chain or in the public band makes it known for good. <a href="findings/signed-on-chain.html">Signed on the chain</a>, <a href="findings/signed-in-public.html">signed in public</a>.</dd></div>
+              <div><dt>Written into a contract</dt><dd>Contract signers such as a passkey or a Winterlock owner store a public key on the chain from the day the contract is set up. <a href="findings/written-in.html">Written in at setup</a>.</dd></div>
+            </dl>
+            <p>For an elliptic-curve key, crossing above the line is what exposes it. For a hash-based key, it gives nothing that breaking elliptic curves could use.</p>
+          </div>
+        </div>
+
+        <div class="stack">
+          <h3 class="how-h">The four answers for a Safe</h3>
+          <dl class="defs sigdefs verdicts-grid">
             <div><dt><span data-signal="known"></span>Exposed</dt><dd>At least as many owners as the threshold are exposed. An attacker able to derive private keys from public keys could move funds without anyone signing.</dd></div>
-            <div><dt><span data-signal="caution"></span>Exposed as owners sign</dt><dd>Fewer than that are exposed, but the owners that sign with elliptic-curve keys can reach the threshold. Each signature exposes a key.</dd></div>
-            <div><dt><span data-signal="clear"></span>Protected by hash-based owners</dt><dd>The owners that sign with elliptic-curve keys, with any the check can’t classify, are fewer than the threshold, and no module is enabled. Every set of signatures that reaches the threshold includes a hash-based owner.</dd></div>
+            <div><dt><span data-signal="caution"></span>Exposed as owners sign</dt><dd>Fewer than the threshold are exposed, but the owners that sign with elliptic-curve keys can reach it. Each signature exposes a key.</dd></div>
+            <div><dt><span data-signal="clear"></span>Protected by hash-based owners</dt><dd>The elliptic-curve and unclassified owners are fewer than the threshold, and no module is enabled. Every set of signatures that reaches the threshold includes a hash-based owner.</dd></div>
             <div><dt><span data-signal="caution"></span>Can’t tell</dt><dd>Owners the check can’t classify could make the difference, a module is enabled, or the contract isn’t made of Safe’s official contracts.</dd></div>
           </dl>
           <p class="hint">For any other account, the answer is its signer’s state: a key account is its own signer.</p>
         </div>
+
+        <p class="how-scope">The check reads one network at one block through the RPC endpoint, plus <span class="term"><button type="button" class="term__label" aria-describedby="term-transaction-service">Safe’s Transaction Service</button><span class="term__tip" role="tooltip" id="term-transaction-service">Safe’s service for sharing pending transactions and confirmations.</span></span>; it doesn’t see off-chain signatures given to websites or what a module’s code can do. <a href="findings/cant-see.html">What the check can’t see</a>, in full.</p>
+
         <div>
-          <h3>The Safe’s keys over time</h3>
-          <p>A Safe whose owners are keys can stay without an exposed owner if each transaction also removes the owners that signed it. The check says which of these a Safe does:</p>
-          <dl class="defs" id="rotation-kinds"></dl>
+          <details class="disclosure">
+            <summary class="disclosure__summary">Five things drawn on every result</summary>
+            <div class="disclosure__body">
+              <dl class="things">
+                <div><span class="t-icon"><span data-blockie="0xA8B1581F7DDF0DE335828Ba68aEBb4C0D53A1Cc5" data-size="36"></span></span><dt>Account</dt><dd>An address that holds funds, and the thing you look up. A key account has no code: one key signs for it, and its address is a fingerprint of that key’s public key. A contract account is code on the chain that decides who may sign, such as a Safe. It is drawn as a box, wherever it appears.</dd></div>
+                <div><span class="t-icon"><span data-signal="known" data-size="36"></span></span><dt>Signer</dt><dd>What an account accepts signatures from: a key, or a contract such as a Winterlock owner or a nested Safe. A Safe calls its signers owners. A key account is its own single signer. A key is drawn plain, a contract in a box, and each opens as a result of its own.</dd></div>
+                <div><span class="t-icon"><span class="jbox">2 of 3</span></span><dt>Rule</dt><dd>How many signers must sign. For a Safe it is the threshold.</dd></div>
+                <div><span class="t-icon"><span data-glyph="ec"></span><span data-glyph="hash"></span></span><dt>Key</dt><dd>The secret that makes signatures: in a phone, a hardware wallet, a browser extension or a passkey, or behind a recovery phrase. Always below the line. A round bow marks an elliptic-curve key, a hash sign a hash-based key.</dd></div>
+                <div><span class="t-icon"><span class="t-arrow" aria-hidden="true"></span></span><dt>Signature</dt><dd>What a key sends up when it signs, to the chain or to the public band.</dd></div>
+              </dl>
+            </div>
+          </details>
+
+          <details class="disclosure">
+            <summary class="disclosure__summary">All five signer states and key rotation</summary>
+            <div class="disclosure__body">
+              <div class="columns">
+                <div class="stack stack--sm">
+                  <h3>One signal, four states</h3>
+                  <p>Every signer carries a signal, and where its light sits tells the state, with or without colour: flat and red when a key is known, whether its public key or its private key; diagonal and violet when the check doesn’t know, or there is another way in; upright and amber for hash-based.</p>
+                  <dl class="defs sigdefs" id="classes"></dl>
+                </div>
+                <div class="stack stack--sm">
+                  <h3>The Safe’s keys over time</h3>
+                  <p>A Safe whose owners are keys can stay without an exposed owner if each transaction also removes the owners that signed it. The check says which of these a Safe does:</p>
+                  <dl class="defs" id="rotation-kinds"></dl>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <details class="disclosure">
+            <summary class="disclosure__summary">What it reads, what it can’t see, and where this comes from</summary>
+            <div class="disclosure__body">
+              <div class="columns">
+                <div class="stack stack--sm">
+                  <h3>What it reads, and what it can’t see</h3>
+                  <p>The chain at one block, through the RPC endpoint. From Safe’s Transaction Service: for a key, the Safes it is an owner of; for a Safe whose owner is a key that hasn’t sent a transaction, that Safe’s records. It reads one network at a time, and doesn’t see signatures given to websites or what a module’s code can do.</p>
+                  <p><a href="findings/cant-see.html">What the check can’t see</a>, in full.</p>
+                </div>
+                <div class="stack stack--sm">
+                  <h3>Where this comes from</h3>
+                  <p>This check is part of <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">Winterlock</a>. A Winterlock signer verifies hash-based signatures for your Safe.</p>
+                  <p>The check’s code is a small open library that other Safe tools can use, and this page is its static front end.</p>
+                </div>
+              </div>
+            </div>
+          </details>
         </div>
       </div>
-      <div class="cols">
-        <div>
-          <h3>Examples to try, on Sepolia</h3>
-          <ul class="plain examples">
-            <li><a class="ex" href="#/sep:0x8db6B632D743aef641146DC943acb64957155388"><span data-blockie="0x8db6B632D743aef641146DC943acb64957155388"></span><span class="mono">0x8db6…5388</span></a> A key account that has sent transactions</li>
-            <li><a class="ex" href="#/sep:0x6FB63f45566e8154Ae94a0b442474f01109A36F1"><span data-blockie="0x6FB63f45566e8154Ae94a0b442474f01109A36F1"></span><span class="mono">0x6FB6…36F1</span></a> A Safe, 1 of 1: a Winterlock AdminOwner, which signs with hash-based keys only</li>
-            <li><a class="ex" href="#/sep:0xfAE87C85C189593f18bd71ffda9b8C19fA3ceEA6"><span data-blockie="0xfAE87C85C189593f18bd71ffda9b8C19fA3ceEA6"></span><span class="mono">0xfAE8…eEA6</span></a> A Safe with a passkey owner</li>
-            <li><a class="ex" href="#/sep:0x6e2B7cB71259E3Fc7CF87636E75bf85D9ba6B2c9"><span data-blockie="0x6e2B7cB71259E3Fc7CF87636E75bf85D9ba6B2c9"></span><span class="mono">0x6e2B…B2c9</span></a> A Safe that replaces its owners as they sign</li>
-            <li><a class="ex" href="#/sep:0x4C242C29c0052717266bd647836472221819c714"><span data-blockie="0x4C242C29c0052717266bd647836472221819c714"></span><span class="mono">0x4C24…c714</span></a> A Safe with a standard owner (leanSphincs-f)</li>
-            <li><a class="ex" href="#/sep:0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"><span data-blockie="0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"></span><span class="mono">0xf39F…2266</span></a> Hardhat’s first default account, whose private key is published</li>
-          </ul>
+    </section>
+  </main>
+
+  <div class="page-end stratum--dusk" data-v="V-17" aria-hidden="true"></div>
+
+  <footer class="stratum stratum--conifer stratum--grain site-footer">
+    <div class="wrap">
+      <div class="site-footer__grid">
+        <div class="stack stack--sm">
+          <a class="brand" href="../">
+            <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+              <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
+              <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
+            </svg>
+            <span>Winterlock</span>
+          </a>
+          <p class="t-small t-muted">Post-quantum Ethereum wallet built on Safe</p>
         </div>
-        <div>
-          <h3>What it reads, and what it can’t see</h3>
-          <p>The chain at one block, through the RPC endpoint. From Safe’s Transaction Service: for a key, the Safes it is an owner of; for a Safe whose owner is a key that hasn’t sent a transaction, that Safe’s records. It reads one network at a time, and doesn’t see signatures given to websites or what a module’s code can do.</p>
-          <p><a href="findings/cant-see.html">What the check can’t see</a>, in full.</p>
-        </div>
-        <div>
-          <h3>Where this comes from</h3>
-          <p>This check is part of <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">Winterlock</a>, which gives a Safe owners whose signatures rest on hash functions instead of elliptic curves. Winterlock is a research prototype on Sepolia, and its contracts are not audited.</p>
-          <p>The check’s code is a small open library that other Safe tools can use, and this page is its static front end.</p>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+          <a href="../hardware-wallet/">Hardware wallet</a>
+          <a href="../board/">Board firmware</a>
+          <a href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Telegram</a>
+          <a href="https://github.com/winterlock-eth/winterlock/blob/main/SECURITY.md" rel="noopener noreferrer">Security policy</a>
+        </nav>
+        <div class="stack stack--sm" id="contact">
+          <p class="t-small">Managing a treasury or DAO? We can review your Safe and help plan your signer migration.</p>
+          <div class="cluster">
+            <a class="btn btn--secondary" href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Book a 30-minute call</a>
+            <a class="btn btn--quiet" href="https://forum.safefoundation.org/t/post-quantum-owners-for-safe-hash-based-signers-winterlock/7165" rel="noopener noreferrer">Discuss on the Safe forum</a>
+          </div>
         </div>
       </div>
+      <div class="site-footer__base">
+        <p class="t-small t-muted">Winterlock is an independent community initiative and is not affiliated with Safe or the Safe Ecosystem Foundation. This page loads no trackers, no external fonts and no scripts from other servers.</p>
+      </div>
     </div>
-  </section>
-</main>
+  </footer>
 
-<footer>
-  <div class="wrap">
-    <p>Winterlock is an independent community initiative and is not affiliated with Safe or the Safe Ecosystem Foundation. This page loads no trackers, no external fonts and no scripts from other servers.</p>
-    <div class="links">
-      <a href="https://github.com/winterlock-eth/winterlock/tree/main/exposure" rel="noopener noreferrer">Source</a>
-    </div>
-  </div>
-</footer>
-
-<noscript><p class="wrap">This check needs JavaScript: it reads the chain from your browser.</p></noscript>
-<script type="module" src="./src/page/main.ts"></script>
+  <noscript><p class="wrap noscript-note">This check needs JavaScript: it reads the chain from your browser.</p></noscript>
+  <script type="module" src="../design/visuals/kit.js"></script>
+  <script type="module" src="../design/visuals/mountain.js"></script>
+  <script type="module" src="./src/page/main.ts"></script>
 </body>
 </html>

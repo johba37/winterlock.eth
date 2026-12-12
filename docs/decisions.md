@@ -2347,6 +2347,25 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - the merges of `combined-d6v3` and `formal-wots`, and publishing the app and the check;
   - the user's board, set up on 0.1.5: it needs 0.1.7, then an erase and a recovery from its words, and its Safes need the new owner added.
 
+**2026-12-07: freeze or fork, a page for users** (`freeze-or-fork/index.html`; branch `freeze-or-fork`)
+
+- **Why:** a page to share with worried users that answers "what happens to my ETH, and where should it wait?" in one screen.
+- **Decided by the user (2026-12-07):**
+  - **A tree:** Ethereum at the top, two branches, the freeze and the fork, each opening for more, and both ending at the same place: a Safe with hash-based owners.
+  - **The fork is the planned protocol fork** (EIP-8141, scheduled for Hegotá), as the owners use the word ("before the fork, after the fork"). It is not a chain split: nobody in EIP-8425's discussion raises one.
+  - **The ending is a destination, not an order:** the owners are on test networks and unaudited, so the page says where both lines end and what to do before either, and repeats "Don't move funds to them yet."
+  - **A sign-up call to action** for release news.
+- **The page:**
+  - The short answer first: ethereum.org's own ("For now, there is nothing you need to do"), then which way comes first, then where both end.
+  - The tree is drawn as track, two rails as in the mark, splitting at "Which comes first?" and joining at the destination. The branches are `<details>`, so they open without script. On narrow screens the track becomes one line and the branches stack, with "or" between them.
+  - The destination says what was tested: the freeze on Safe v1.4.1 and v1.5.0 with hash-based owners, and the combined owner's move to the protocol's key type on Sepolia, with a stand-in for the protocol's check.
+  - "Before either happens": the check, the recovery phrase (the freeze's only way back), and the sign-up.
+  - "What's being discussed", as of 7 December 2026, each item from a primary source: the Foundation's goal of 2 December, frame transactions in Hegotá, EIP-8425 and its discussion, EIP-8298, dormant accounts.
+  - The check's words apply: no "safe" or "secure", no urgency, no dates for a break. "Freeze or fork" takes "The freeze"'s place in the masthead; the freeze page stays linked from this page and from the check box.
+- **The sign-up channel: a Telegram announcement channel.** It is a link, so the site still loads nothing from other servers and keeps no list of addresses. Email needs a form service and consent handling; Discord suits conversation more than announcements, and its direct messages are where impersonators work.
+- **The channel** (2026-12-08): "Winterlock.eth", a private channel; the button points to its invite link, `https://t.me/+GKAAp6racJ85ZDIy`. Open: a public name, which would let people check they are in the real channel. Suggested for the admins: two-step verification, no discussion group, messages unsigned.
+- **Not done:** the page has not been looked at in a browser yet.
+
 **2026-12-08: LeanSphincsFVerifier, the key verifier under the combined owner** (`contracts/script/DeployCombinedOwner.s.sol`; `core/src/combined.rs`; `core-wasm/src/lib.rs`; `signer/winterlock_signer/combined.py`, `contracts.json`; `app/src/lib/chain.ts`, `flows.ts`, `board-flows.ts`, `db.ts`; `hardware/board-signer/logic/src/board.rs`, `keys.rs`; `exposure/src/lib/combined.ts`; tests `contracts/test/CombinedCore.t.sol`, `core/tests/combined.rs`, `hardware/board-signer/logic/tests/flows.rs`, `exposure/test/combined.test.ts`, `live.test.ts`; branch `combined-lsfv`)
 
 - **Decided by the user (2026-12-08),** in the wl-lean session: "this verifier should replace the deployed verifier". The app's leanSphincs-f keys, the phrase's main key and the device keys, are now checked by `LeanSphincsFVerifier` (`contracts/src/LeanSphincsFVerifier.sol`, merged from `formal-fasm` as `817fd37`) instead of `StatelessVerifierAdapter` in front of `LeanSphincsFAsm`.

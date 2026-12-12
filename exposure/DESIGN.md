@@ -69,14 +69,20 @@ This is the order of a railway position-light signal: horizontal for stop, diago
 
 | Signal | Colour | State | From the model |
 |---|---|---|---|
-| horizontal | amber | public key known | an owner's class `exposed`; a Safe's verdict `exposed` |
-| horizontal | red | private key known | a key on a list of published keys (`src/lib/devkeys.ts`) |
-| diagonal | blue | not known, or another way in | the classes `not-known` and `unknown`; the verdicts `exposed-as-owners-sign` and `cannot-tell` |
-| vertical | green | hash-based | the class `hash-based`; the verdict `protected` |
+| horizontal | red | public key known | an owner's class `exposed`; a Safe's verdict `exposed` |
+| horizontal | solid red | private key known | a key on a list of published keys (`src/lib/devkeys.ts`) |
+| diagonal | violet | not known, or another way in | the classes `not-known` and `unknown`; the verdicts `exposed-as-owners-sign` and `cannot-tell` |
+| vertical | amber | hash-based | the class `hash-based`; the verdict `protected` |
 
 - The text says which state it is; the signal never stands alone.
-- Green is the signal's colour only. The words stay "Hash-based" and "Protected by hash-based owners", never "secure": the owners are research-stage and not audited, and an account can have other ways in.
+- Amber is the signal's colour only. The words stay "Hash-based" and "Protected by hash-based owners", never "secure": the owners are research-stage and not audited, and an account can have other ways in.
 - The verdict's title takes the signal's colour.
+
+## Alpenglow surfaces
+
+- **Exposure slab (V-09):** Safe results pair the answer with a graded exposure slab in a frosted resin case (`.slab`), showing the Safe's state mark and one cast layer per owner (`red` exposed, `violet` not-known, `amber` hash-based, neutral unknown) alongside each owner's short address, kind and state label.
+- **Loading bands (V-36):** While a check runs, five slanted signer bands (`.bands--loading`) sweep a band of amber light on a 6 s loop above the live status line, with a compact row inside the Check button.
+- **Failed bands (V-38):** When a check fails, the five slanted bands collapse smoothly over 700 ms into one flat red bar (`.bands--failed`) with no shake above the error message.
 
 ## One contract at a time
 
@@ -101,12 +107,12 @@ The findings:
 
 | Finding | What it is | Signal |
 |---|---|---|
-| `signed-on-chain` | An elliptic-curve key sent a transaction, an EIP-7702 delegation among them, so its public key can be computed from it. | amber |
-| `signed-in-public` | Signatures published off the chain, such as confirmations at Safe's Transaction Service, sign-ins and permits. | amber |
-| `written-in` | A passkey whose public key the account stores. | amber |
-| `same-key` | One key signs for several accounts, so one exposure reaches all of them. | amber |
-| `another-way-in` | Modules, a contract that isn't Safe's official one, an EIP-7702 delegate's code, a frame module, code the check doesn't know. The check can't tell what they allow. | blue |
-| `private-key-known` | The key itself is public. Detected: development tools' default accounts, the BIP-39 test phrase's accounts, the keys 1 to 10 (`src/lib/devkeys.ts`). Not yet: enumerated weak generators (Profanity, Milk Sad, the 2022 Trust Wallet extension, brain wallets), reused signature nonces. | red |
+| `signed-on-chain` | An elliptic-curve key sent a transaction, an EIP-7702 delegation among them, so its public key can be computed from it. | red |
+| `signed-in-public` | Signatures published off the chain, such as confirmations at Safe's Transaction Service, sign-ins and permits. | red |
+| `written-in` | A passkey whose public key the account stores. | red |
+| `same-key` | One key signs for several accounts, so one exposure reaches all of them. | red |
+| `another-way-in` | Modules, a contract that isn't Safe's official one, an EIP-7702 delegate's code, a frame module, code the check doesn't know. The check can't tell what they allow. | violet |
+| `private-key-known` | The key itself is public. Detected: development tools' default accounts, the BIP-39 test phrase's accounts, the keys 1 to 10 (`src/lib/devkeys.ts`). Not yet: enumerated weak generators (Profanity, Milk Sad, the 2022 Trust Wallet extension, brain wallets), reused signature nonces. | solid red |
 
 - Each finding page gives examples for a key account, a smart account and a Safe, not only Safes.
 - One more page, **what the check can't see**, is linked once from every result.

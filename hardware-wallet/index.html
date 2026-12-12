@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hardware wallet and offline signing · Winterlock</title>
+  <meta name="description" content="Follow Winterlock hardware wallet preorder announcements or explore offline signing with Android, ESP32 and a planned live USB.">
+  <meta property="og:title" content="Winterlock hardware wallet and offline signing">
+  <meta property="og:description" content="Follow Winterlock hardware wallet preorder announcements or explore offline signing with Android, ESP32 and a planned live USB.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="../design/tokens.css">
+  <link rel="stylesheet" href="../design/base.css">
+  <link rel="stylesheet" href="../design/components.css">
+  <style>
+    /* Each route keeps its action and explanation together as the columns stack. */
+    @media (min-width: 46em) {
+      .device-options {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .device-options > .stack {
+        gap: var(--space-3);
+      }
+
+      .device-routes > .stack {
+        display: grid;
+        grid-row: span 4;
+        grid-template-rows: subgrid;
+        gap: var(--space-4);
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap site-header__inner">
+      <a class="brand" href="../">
+        <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
+          <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
+        </svg>
+        <span>Winterlock</span>
+      </a>
+      <button type="button" class="site-header__toggle" aria-expanded="false" aria-controls="site-menu" aria-label="Menu">
+        <span class="site-header__lines" aria-hidden="true">
+          <span></span>
+          <span></span>
+        </span>
+      </button>
+      <div class="site-header__menu" id="site-menu">
+        <nav class="site-nav" aria-label="Site">
+          <a href="../wallet/">Wallet</a>
+          <a href="../security/">Security</a>
+          <a href="../compare/">Compare</a>
+          <a href="../check/">Check</a>
+          <a href="../docs/">Docs</a>
+        </nav>
+        <div class="site-header__actions">
+          <a class="btn btn--primary" href="../extension/">Get the extension</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="stratum stratum--snow stratum--flush stratum--grain" aria-labelledby="page-title">
+      <div class="wrap stack stack--lg">
+        <p class="t-label">Offline signing</p>
+        <h1 class="t-display" id="page-title">Winterlock hardware wallet</h1>
+        <div class="columns device-routes">
+          <div class="stack">
+            <h2 class="t-h3">Get notified when preorders open</h2>
+            <p>Preorders haven’t opened yet. Join our announcements channel and turn on notifications for the launch.</p>
+            <div class="cluster">
+              <a class="btn btn--primary" href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Get updates on Telegram</a>
+            </div>
+            <p class="t-small t-muted">No release date yet. Following the channel doesn’t reserve a device.</p>
+          </div>
+          <div class="stack">
+            <h2 class="t-h3">Experiment with offline keys</h2>
+            <p>Use a spare Android phone or ESP32 for admin approvals. Explore the companion for payments and our plans for a live USB.</p>
+            <div class="cluster">
+              <a class="btn btn--secondary" href="#experiments">Explore experiments</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="breaker" data-v="V-32" aria-hidden="true"></div>
+
+    <section class="stratum stratum--dusk stratum--grain" aria-labelledby="experiments">
+      <div class="wrap stack stack--lg">
+        <h2 id="experiments">Which device signs?</h2>
+        <p class="t-lead">An admin key decides which devices can sign. A transaction key approves payments. If only the admin key is offline, a paired browser can still sign payments.</p>
+        <div class="columns device-options">
+          <div class="stack" id="android">
+            <p class="t-label">Android · Admin key</p>
+            <h3>Offline Android admin</h3>
+            <p>Keep a spare phone offline and scan QR codes to approve key changes. The browser signs transfers.</p>
+            <a class="more-link" href="https://github.com/winterlock-eth/winterlock/releases/tag/android-v0.3.0" rel="noopener noreferrer">Android admin app · Developer release →</a>
+          </div>
+          <div class="stack" id="esp32">
+            <p class="t-label">Released firmware · Experimental board</p>
+            <h3>ESP32 over USB</h3>
+            <p>Use a development board with a screen and two buttons to review admin changes. Your browser signs payments. Keep the board physically secure. It has no secure element.</p>
+            <a class="more-link" href="../board/">Check compatibility and flash firmware →</a>
+          </div>
+          <div class="stack" id="companion">
+            <p class="t-label">Experimental · Companion</p>
+            <h3>Android for both keys</h3>
+            <p>The offline phone signs key changes and transfers. A matching browser build exchanges requests and signatures by QR.</p>
+          </div>
+          <div class="stack" id="usb">
+            <p class="t-label">Planned</p>
+            <h3>Live USB</h3>
+            <p>We plan a bootable USB environment for offline signing on a computer. There is no image to download yet.</p>
+          </div>
+        </div>
+        <div class="cluster">
+          <a class="btn btn--primary" href="../extension/">Get the extension</a>
+          <a class="more-link" href="../how-it-works/#signers">How keys work →</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="page-end stratum--dusk" data-v="V-17"></div>
+
+  <footer class="stratum stratum--conifer stratum--grain site-footer">
+    <div class="wrap">
+      <div class="site-footer__grid">
+        <div class="stack stack--sm">
+          <a class="brand" href="../">
+            <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+              <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
+              <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
+            </svg>
+            <span>Winterlock</span>
+          </a>
+          <p class="t-small t-muted">Post-quantum Ethereum wallet built on Safe</p>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+          <a href="../hardware-wallet/">Hardware wallet</a>
+          <a href="../board/">Board firmware</a>
+          <a href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Telegram</a>
+          <a href="https://github.com/winterlock-eth/winterlock/blob/main/SECURITY.md" rel="noopener noreferrer">Security policy</a>
+          <a href="https://pq.ethereum.org" rel="noopener noreferrer">Source: Ethereum PQ roadmap</a>
+        </nav>
+        <div class="stack stack--sm" id="contact">
+          <p class="t-small">Managing a treasury or DAO? We can review your Safe and help plan your signer migration.</p>
+          <div class="cluster">
+            <a class="btn btn--secondary" href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Book a 30-minute call</a>
+            <a class="btn btn--quiet" href="https://forum.safefoundation.org/t/post-quantum-owners-for-safe-hash-based-signers-winterlock/7165" rel="noopener noreferrer">Discuss on the Safe forum</a>
+          </div>
+        </div>
+      </div>
+      <div class="site-footer__base">
+        <p class="t-small t-muted">Winterlock is an independent community initiative and is not affiliated with Safe or the Safe Ecosystem Foundation. This page loads nothing from other servers: no trackers, no external fonts or scripts.</p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../design/visuals/kit.js"></script>
+  <script src="../design/visuals/birches.js"></script>
+  <script src="../design/visuals/mountain.js"></script>
+</body>
+</html>

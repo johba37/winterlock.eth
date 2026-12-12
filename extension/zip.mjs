@@ -4,9 +4,9 @@
 // relayer. It also checks that the page links to that file and names the same SHA-256, commit,
 // tag, ID and relayer, so the page and release.json can't drift apart. Until the release has the
 // zip, the site doesn't build.
-// usage: node extension/zip.mjs <release.json> <page>
+// usage: node extension/zip.mjs <release.json> <page> [--render] (render only on the output copy)
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 
 const [releasePath, pagePath] = process.argv.slice(2);
 const release = JSON.parse(readFileSync(releasePath, "utf8"));
@@ -51,10 +51,33 @@ if (release.relayer && ![...files.values()].some((f) => f.includes(release.relay
   fail(`the zip doesn't name the relayer release.json names, ${release.relayer}`);
 }
 
-const page = readFileSync(pagePath, "utf8");
+const networks = JSON.parse(files.get(`${top}networks.json`)?.toString("utf8") ?? "{}");
+if (![networks.mainnets, networks.ids].every((ids) => Array.isArray(ids) && ids.includes(1))) {
+  fail("The launch page requires an Ethereum mainnet build. Use --launch-preview for local review.");
+}
+
+let page = readFileSync(pagePath, "utf8");
+const render = process.argv[4] === "--render";
+if (render) {
+  // Only release metadata, never arbitrary markup, belongs in these fields.
+  const esc = (s) => s.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const row = (label, value) => `<div class="kv__row"><dt>${label}</dt><dd>${value}</dd></div>`;
+  const details = [
+    row("File", `<code>${esc(release.file)}</code>, ${release.size.toLocaleString("en-US")} bytes`),
+    row("SHA-256", `<code>${esc(release.sha256)}</code>`),
+    row("Built from", `<a href="https://github.com/winterlock-eth/winterlock/commit/${esc(release.commit)}"><code>${esc(release.commit.slice(0, 12))}</code></a>, tag <a href="${esc(release.release)}">${esc(release.tag)}</a>`),
+    row("Extension ID", `<code>${esc(release.id)}</code>`),
+    ...(release.relayer ? [row("Relayer", `<code>${esc(release.relayer)}</code>`)] : []),
+  ];
+  page = page.replace(/<button [^>]*data-release-download>.*?<\/button>/,
+    () => `<a class="btn btn--primary" href="${esc(source)}" rel="noopener noreferrer">Download Winterlock ${esc(release.version)}</a>`)
+    .replace("<!-- release-details -->", () => `<dl class="kv">${details.join("")}</dl>`)
+    .replaceAll("winterlock-extension-*.zip", () => esc(release.file));
+}
 const named = [source, release.file, release.sha256, release.commit, release.commit.slice(0, 12), release.tag, release.id,
   release.size.toLocaleString("en-US"), ...(release.relayer ? [release.relayer] : [])];
 const missing = named.filter((s) => !page.includes(s));
 if (missing.length) fail(`${pagePath} doesn't name ${missing.join(", ")} from release.json`);
 
+if (render) writeFileSync(pagePath, page);
 console.log(`extension: ${release.file} checked (${source})`);

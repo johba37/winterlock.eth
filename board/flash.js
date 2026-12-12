@@ -44,9 +44,29 @@ export function md5(data) {
 
 let ui;
 
+// The flasher's words; done ("ok") and failed ("bad") show as a state mark, its glyph and the words.
 function say(text, kind = "") {
-  ui.state.textContent = text;
-  ui.state.className = "state " + kind;
+  const mark = { ok: ["protected", "state-yes"], bad: ["danger", "state-no"] }[kind];
+  ui.state.className = mark ? "state state-mark state-mark--" + mark[0] : "state";
+  ui.glyph.toggleAttribute("hidden", !mark);
+  if (mark) ui.glyph.querySelector("use").setAttribute("href", "../design/icons.svg#" + mark[1]);
+  ui.stateText.textContent = text;
+}
+
+// Progress as the signer bands: ten bands, each one tenth of the bytes, signed once its tenth is
+// written, and the share in words, a whole percent rounded down.
+export function progress(written, total) {
+  const part = (n) => (total > 0 ? Math.max(0, Math.min(n, Math.floor((written * n) / total))) : 0);
+  const percent = part(100);
+  return { bands: part(10), percent, text: `${percent}\u00a0% written` };
+}
+
+function showProgress(written, total) {
+  const p = progress(written, total);
+  ui.bands.forEach((band, i) => band.setAttribute("data-state", i < p.bands ? "signed" : "pending"));
+  ui.bar.setAttribute("aria-valuenow", String(p.percent));
+  ui.bar.setAttribute("aria-valuetext", p.text);
+  ui.barText.textContent = p.text;
 }
 
 function logLine(text) {
@@ -106,7 +126,8 @@ async function write(release) {
   let transport = null, stage = "image";
   ui.go.disabled = true;
   ui.bar.hidden = true;
-  ui.bar.value = 0;
+  ui.barBands.classList.remove("bands--failed");
+  showProgress(0, 1);
   terminal.clean();
   try {
     say("Checking the image…");
@@ -141,7 +162,7 @@ async function write(release) {
       eraseAll: false,
       compress: true,
       reportProgress: (_, written, total) => {
-        ui.bar.value = Math.round((written / total) * 100);
+        showProgress(written, total);
         if (written >= total) say("Checking what was written…");
       },
       calculateMD5Hash: md5
@@ -153,6 +174,7 @@ async function write(release) {
     say(`Written and checked: the board restarts with ${release.version}. What it stores is as it was.`, "ok");
   } catch (e) {
     say(explain(e, stage), "bad");
+    ui.barBands.classList.add("bands--failed");
     logLine(`stopped (${stage}): ${(e && e.message) || e}`);
   } finally {
     if (transport) { try { await transport.disconnect(); } catch (_) { /* already closed */ } }
@@ -179,21 +201,34 @@ function showFacts(release) {
     v.append(el("a", image.file, { href: image.file, download: "" }), ` ${image.size.toLocaleString("en")} bytes`, el("br"), el("code", image.sha256));
     rows.push([`${what}, SHA-256`, v]);
   }
-  ui.facts.replaceChildren(...rows.flatMap(([k, v]) => [el("dt", k), (() => { const d = el("dd"); d.append(v); return d; })()]));
+  ui.facts.replaceChildren(...rows.map(([k, v]) => {
+    const row = el("div", undefined, { class: "kv__row" }), d = el("dd");
+    d.append(v);
+    row.append(el("dt", k), d);
+    return row;
+  }));
+  ui.facts.hidden = false;
 }
 
 async function start() {
   ui = {
-    go: $("go"), state: $("state"), bar: $("bar"), log: $("log"), facts: $("facts"),
+    go: $("go"), state: $("state"), glyph: $("state-glyph"), stateText: $("state-text"), bar: $("bar"), log: $("log"), facts: $("facts"),
+    barBands: $("bar-bands"), bands: Array.from(document.querySelectorAll("#bar-bands .band")), barText: $("bar-text"),
     noserial: $("noserial"), loadfail: $("loadfail")
   };
+  // A Copy button shows the button's done state (B-1) for 1.6 s; its live region says what happened.
   for (const b of document.querySelectorAll(".copy")) {
+    let done = 0;
     b.addEventListener("click", async () => {
       const id = b.dataset.c, msg = $("m-" + id);
+      clearTimeout(done);
       try {
         await navigator.clipboard.writeText($(id).textContent);
+        b.classList.add("is-done");
         msg.textContent = "Copied";
+        done = setTimeout(() => { b.classList.remove("is-done"); msg.textContent = ""; }, 1600);
       } catch (e) {
+        b.classList.remove("is-done");
         msg.textContent = "Copy did not work here; select the text instead";
       }
     });

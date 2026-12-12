@@ -1,0 +1,234 @@
+/* The Wallet page. Values come from design/tokens.css only; everything else from
+   design/components.css. */
+
+/* ---- What's inside (W-2) ----------------------------------------------------------------------
+   The wallet's four parts in one diagram, a column of parts joined by labelled links. Each part is
+   a button in a heading that opens its sentence: the reveal (components.css, "Reveal"), which also
+   gives an open part its look. A band of light crosses the last link, browser to Safe (data-phase,
+   set by wallet.js: 0 rest, 1 crossing, 2 arrived, still). Without JavaScript every sentence shows
+   and the light rests mid-link. */
+
+.w2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.w2__node {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* The heading carries the button and nothing of its own look. */
+.w2__head {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+
+.w2__part {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "pic name" "pic meta";
+  align-items: center;
+  gap: 0 var(--space-4);
+  width: 100%;
+  min-height: var(--target);
+  margin: 0;
+  padding: var(--space-4);
+  border: var(--rule-w) solid var(--field-edge);
+  border-top: var(--rule-w-strong) solid var(--text-muted);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--duration) var(--ease), border-color var(--duration) var(--ease);
+}
+
+.w2__part:hover {
+  background: var(--tint-hover);
+}
+
+.w2__name {
+  grid-area: name;
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-h3);
+  letter-spacing: var(--tracking-h3);
+  color: var(--heading-color);
+}
+
+.w2__meta {
+  grid-area: meta;
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+.w2__say {
+  max-width: var(--measure);
+  padding-inline: var(--space-4);
+}
+
+/* The pictures on the parts: drawn, never a screen. */
+.w2-pic {
+  grid-area: pic;
+  display: grid;
+  place-content: center;
+  width: var(--space-9);
+  height: var(--space-8);
+  color: var(--text-muted);
+}
+
+/* The 12 words: flat bars. */
+.w2-pic--words {
+  grid-template-columns: repeat(4, var(--space-2));
+  gap: var(--space-1);
+}
+
+.w2-pic--words i {
+  display: block;
+  height: var(--space-1);
+  background: currentColor;
+}
+
+/* Three slots, one holding a device's key. */
+.w2-pic--slots {
+  grid-template-columns: repeat(3, var(--space-3));
+  gap: var(--space-1);
+}
+
+.w2-pic--slots i {
+  position: relative;
+  display: block;
+  height: var(--space-6);
+  border: var(--rule-w) dashed currentColor;
+  border-radius: var(--radius);
+}
+
+.w2-pic--slots i.is-full {
+  border-style: solid;
+  border-color: var(--state-amber);
+}
+
+.w2-pic--slots i.is-full::after {
+  content: "";
+  position: absolute;
+  inset: var(--space-1);
+  background: var(--state-amber);
+  transform: skewX(var(--slant));
+}
+
+/* A browser: a frame with a heavy top, and the light it signs with. */
+.w2-pic--browser i {
+  position: relative;
+  display: block;
+  width: var(--space-9);
+  height: var(--space-7);
+  border: var(--rule-w) solid currentColor;
+  border-top-width: var(--space-1);
+  border-radius: var(--radius);
+}
+
+.w2-pic--browser i::after {
+  content: "";
+  position: absolute;
+  top: var(--space-1);
+  bottom: var(--space-1);
+  left: calc(50% - var(--space-1));
+  width: var(--space-2);
+  background: var(--state-amber);
+  transform: skewX(var(--slant));
+}
+
+/* The Safe: a heavy box holding funds. Lit when the light arrives. */
+.w2-pic--safe {
+  place-content: center stretch;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: var(--rule-w-strong) solid currentColor;
+  border-radius: var(--radius);
+  transition: border-color var(--duration-fill) var(--ease);
+}
+
+.w2-pic--safe i {
+  display: block;
+  height: var(--space-1);
+  background: currentColor;
+}
+
+.w2-pic--safe i:last-child {
+  width: 60%;
+}
+
+.w2[data-phase="2"] .w2-pic--safe {
+  border-color: var(--state-amber);
+}
+
+/* The links between the parts: a line down from one picture to the next, and its label. */
+.w2__link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: var(--space-10);
+  padding-inline-start: calc(var(--space-4) + var(--space-9));
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+.w2__line {
+  position: absolute;
+  top: var(--space-2);
+  bottom: var(--space-3);
+  left: calc(var(--space-4) + var(--space-9) / 2);
+  width: 0;
+  border-inline-start: var(--rule-w-strong) solid currentColor;
+}
+
+.w2__link--manage .w2__line {
+  border-inline-start-style: dashed;
+}
+
+.w2__line::after {
+  content: "";
+  position: absolute;
+  bottom: calc(-1 * var(--space-2));
+  left: calc(-1 * var(--rule-w-strong) / 2 - var(--space-1));
+  border-top: var(--space-2) solid currentColor;
+  border-inline: var(--space-1) solid transparent;
+}
+
+/* The light: the slant, moving down the line. */
+.w2-beam {
+  position: absolute;
+  top: 0;
+  left: calc(-1 * var(--rule-w-strong) / 2 - var(--space-1));
+  width: var(--space-2);
+  height: var(--space-5);
+  background: var(--state-amber);
+  opacity: 0;
+  transform: skewX(var(--slant));
+}
+
+.w2[data-phase="1"] .w2-beam {
+  top: calc(100% - var(--space-5));
+  opacity: 1;
+  transition: top calc(var(--loop) / 2) var(--ease-light), opacity var(--duration-fill) var(--ease);
+}
+
+.w2[data-phase="2"] .w2-beam {
+  top: calc(100% - var(--space-5));
+  opacity: 0;
+  transition: opacity var(--duration-fill) var(--ease);
+}
+
+.w2[data-phase="still"] .w2-beam {
+  top: calc(50% - var(--space-5) / 2);
+  opacity: 1;
+}

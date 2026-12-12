@@ -1,0 +1,187 @@
+/* Security page: its layout and the eight parts (S-1). Every value comes from ../design/tokens.css. */
+
+/* The eight parts: ruled rows, each a state mark and a sentence. One column on phones; on wider
+   screens two, filled top to bottom, so the verifiers sit on the left and the owner on the right. */
+.sec-parts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.sec-parts > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: var(--measure);
+  padding-block: var(--space-4);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+@media (min-width: 48em) {
+  .sec-parts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(4, auto);
+    grid-auto-flow: column;
+  }
+}
+
+/* Shown or hidden by security.js. Without it the board stays hidden and the list shows. */
+.sec-pieces[hidden],
+.sec-parts[hidden] {
+  display: none;
+}
+
+/* The eight parts as bands, with security.js. Four columns on phones (the verifiers on one row, the
+   owner and the proxy on the next), eight from 48em. A group spans as many columns as it has parts,
+   so every band is the same width. The tiles open the one panel through the reveal (components.css,
+   "Reveal"), which also gives an open tile its look. */
+.sec-pieces {
+  --sec-gap: var(--space-2);
+}
+
+.sec-board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-6) var(--sec-gap);
+}
+
+.sec-group {
+  display: grid;
+  grid-template-columns: repeat(var(--sec-n), minmax(0, 1fr));
+  gap: var(--space-2) var(--sec-gap);
+  align-content: start;
+  min-width: 0;
+}
+
+.sec-group--3 {
+  --sec-n: 3;
+  grid-column: span 3;
+}
+
+.sec-group--1 {
+  --sec-n: 1;
+  grid-column: span 1;
+}
+
+.sec-group__name {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-end;
+  padding-bottom: var(--space-1);
+  border-bottom: var(--rule-w-strong) solid var(--text-main);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-small);
+  color: var(--text-main);
+}
+
+.sec-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: var(--target);
+  margin: 0;
+  padding: var(--space-2) 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-main);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color var(--duration) var(--ease);
+}
+
+.sec-tile:hover {
+  background: var(--tint-hover);
+}
+
+/* A signer band (V-39): violet, filled with amber from the bottom when its part is proved. Its
+   slant stays clear of the tile's edges. */
+.sec-band {
+  position: relative;
+  display: block;
+  height: var(--bands-h);
+  margin: 0 calc(var(--bands-h) * tan(var(--slant)) / -2 + var(--space-2)) var(--space-1);
+  overflow: hidden;
+  background: var(--state-violet);
+  transform: skewX(var(--slant));
+  mask-image: var(--edge-band);
+  mask-size: 100% 100%;
+}
+
+.sec-band::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--state-amber);
+  transform: scaleY(0);
+  transform-origin: 50% 100%;
+  transition: transform var(--duration-fill) var(--ease);
+}
+
+.sec-band[data-state="proved"]::before {
+  transform: scaleY(1);
+}
+
+.sec-tile__name {
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-small);
+}
+
+.sec-tile__state {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-amber);
+}
+
+.sec-tile--todo .sec-tile__state {
+  color: var(--text-violet);
+}
+
+.sec-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  max-width: var(--measure);
+  padding-top: var(--space-4);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.sec-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  align-self: stretch;
+}
+
+.sec-panel__text {
+  font-size: var(--text-lead);
+  line-height: var(--leading-lead);
+}
+
+@media (max-width: 47.99em) {
+  /* Two lines of room for a group's name, so the bands of a row line up. */
+  .sec-group__name {
+    min-height: calc(var(--text-small) * var(--leading-small) * 2 + var(--space-1));
+  }
+}
+
+@media (min-width: 48em) {
+  .sec-pieces {
+    --sec-gap: var(--space-3);
+  }
+
+  .sec-board {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
