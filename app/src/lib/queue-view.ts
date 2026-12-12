@@ -137,6 +137,22 @@ export function invalidListed(views: readonly SignatureView[]): { n: number; all
   return { n, all: !views.some((v) => v.valid) }
 }
 
+/** Which line a fully signed transaction that pays the relayer nothing gets (transaction.tsx's
+ * data-testid="not-relayable", data-case), or null for none:
+ *   - 'service', 'relayer-only': a Safe with more than one owner; Safe's service has it (Safe's app
+ *     can execute it), or only the relayer's queue does;
+ *   - 'one-owner', 'one-owner-relayer-only': a Safe whose one owner is this browser's, with no
+ *     one-time key left at the nonce to sign a copy that pays the relayer (#75);
+ *   - null while a copy can be signed (`resign`: its offer says it), and on a one-owner Safe whose
+ *     keys at the nonce are any other way (some left, not read yet, or outside the key tree). */
+export type NotRelayableCase = 'service' | 'relayer-only' | 'one-owner' | 'one-owner-relayer-only'
+export function notRelayableCase(p: { atService: boolean; oneOwner: boolean; keysLeft: number | null | undefined; resign: boolean }): NotRelayableCase | null {
+  if (p.resign) return null
+  if (!p.oneOwner) return p.atService ? 'service' : 'relayer-only'
+  if (p.keysLeft !== 0) return null
+  return p.atService ? 'one-owner' : 'one-owner-relayer-only'
+}
+
 /** The SafeTx hashes of the transactions that count at `nonce` (queue-trust.ts's forNonces), from
  * the Safe's nonce `safeNonce`: what a cancel or a replacement there would also replace. */
 export function countingAt(safeNonce: number, items: Checked[], nonce: number): Hex[] {

@@ -28,6 +28,23 @@ export const DEFAULT_HANDLERS: Readonly<Record<string, string>> = {
   '0x3efcbb83a4a7afcb4f68d501e2c2203a38be77f4': '1.5.0',
 }
 
+/**
+ * Safe's CompatibilityFallbackHandler for each Safe version: its canonical address and the
+ * keccak256 of its runtime code, as safe-global/safe-deployments lists them under
+ * "deployments.canonical" in src/assets/v<version>/compatibility_fallback_handler.json, release
+ * v1.37.68 (https://github.com/safe-global/safe-deployments, commit
+ * 9884ff9a5d533f8676d032a6cc34100cfa80deb9; MIT). On 2026-12-11 the code at each address on
+ * Sepolia and on Arbitrum One hashed to these (eth_getCode over their public RPCs).
+ */
+export const DEFAULT_HANDLER: Readonly<Record<string, { address: Address; codeHash: Hex }>> = {
+  '1.3.0': { address: getAddress('0xf48f2B2d2a534e402487b3ee7C18c33Aec0Fe5e4'), codeHash: '0x03e69f7ce809e81687c69b19a7d7cca45b6d551ffdec73d9bb87178476de1abf' },
+  '1.4.1': { address: getAddress('0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99'), codeHash: '0x7c6007a5d711cea8dfd5d91f5940ec29c7f200fe511eb1fc1397b367af3c42f9' },
+  '1.5.0': { address: getAddress('0x3EfCBb83A4A7AfcB4F68D501E2c2203a38be77f4'), codeHash: '0x3c6a85bcf7b563daa624b884b4e9a1b9fa5371edde7be945d998071a48f28bbc' },
+}
+
+/** The release whose default handler is at `a`, if one is. */
+export const handlerRelease = (a: Address): string | undefined => Object.keys(DEFAULT_HANDLER).find((v) => isAddressEqual(DEFAULT_HANDLER[v].address, a))
+
 const SENTINEL: Address = '0x0000000000000000000000000000000000000001'
 /** Modules read at once: more than this many is said, not listed. */
 export const MODULES_PAGE = 10
