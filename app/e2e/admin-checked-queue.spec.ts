@@ -12,7 +12,7 @@
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
 // relayer's build.
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 import { type Address, type Hex, parseEther, toHex } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { contractSignature } from '../src/lib/safe'

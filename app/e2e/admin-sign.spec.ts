@@ -9,7 +9,7 @@
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), the phone
 // example, anvil and the relayer's build.
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 import { type Address, type Hex, parseEther } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { havePhone, newAdminSeed, setUpBrowser, tid } from './admin'

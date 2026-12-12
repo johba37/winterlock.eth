@@ -15,11 +15,18 @@ process.env.E2E_FORK_URL ||= 'state'
 
 export default defineConfig({
   testDir: 'e2e',
-  // the extension's test runs its own browser: playwright.extension.config.ts
-  testIgnore: /extension(-dapp|-walletconnect|-firefox)?\.spec\.ts$/,
   timeout: 15 * 60_000,
-  workers: 1,
+  // Spec files run side by side, each in one worker: its tests share its chain and relayer. Each
+  // spec starts its own anvil and relayer on free ports and keeps its files apart; --workers=1 runs
+  // them one at a time.
+  workers: 4,
   fullyParallel: false,
+  projects: [
+    // the extension's test runs its own browser: playwright.extension.config.ts
+    { name: 'local', testIgnore: [/extension(-dapp|-walletconnect|-firefox)?\.spec\.ts$/, /-live\.spec\.ts$/] },
+    // the live runs on Sepolia, one at a time: they pay from one funding key and share E2E_DIR
+    { name: 'live', testMatch: /-live\.spec\.ts$/, workers: 1 },
+  ],
   reporter: 'list',
   globalSetup: './e2e/sepolia-state.ts',
   // scrubs the run's own files of the .env's values, whatever wrote them
