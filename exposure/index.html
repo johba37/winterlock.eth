@@ -165,7 +165,7 @@
           <div>
             <h3>How a public key goes above the line</h3>
             <dl class="defs">
-              <div><dt>In a signature</dt><dd>From an <span class="term"><button type="button" class="term__label" aria-describedby="term-elliptic-curve">elliptic-curve signature</button><span class="term__tip" role="tooltip" id="term-elliptic-curve">How Ethereum accounts sign today (ECDSA). Each signature reveals its public key; if elliptic curves broke, the private key could be computed from it.</span></span>, anyone can compute the signing key’s public key, so the first signature on the chain or in the public band makes it known for good. <a href="findings/signed-on-chain.html">Signed on the chain</a>, <a href="findings/signed-in-public.html">signed in public</a>.</dd></div>
+              <div><dt>In a signature</dt><dd>From an <span class="term"><button type="button" class="term__label" aria-describedby="term-elliptic-curve">elliptic-curve signature</button><span class="term__tip" role="tooltip" id="term-elliptic-curve">Ordinary Ethereum accounts use ECDSA. A published signature reveals the public key.</span></span>, anyone can compute the signing key’s public key, so the first signature on the chain or in the public band makes it known for good. <a href="findings/signed-on-chain.html">Signed on the chain</a>, <a href="findings/signed-in-public.html">signed in public</a>.</dd></div>
               <div><dt>Written into a contract</dt><dd>Contract signers such as a passkey or a Winterlock owner store a public key on the chain from the day the contract is set up. <a href="findings/written-in.html">Written in at setup</a>.</dd></div>
             </dl>
             <p>For an elliptic-curve key, crossing above the line is what exposes it. For a hash-based key, it gives nothing that breaking elliptic curves could use.</p>
@@ -183,7 +183,7 @@
           <p class="hint">For any other account, the answer is its signer’s state: a key account is its own signer.</p>
         </div>
 
-        <p class="how-scope">The check reads one network at one block through the RPC endpoint, plus <span class="term"><button type="button" class="term__label" aria-describedby="term-transaction-service">Safe’s Transaction Service</button><span class="term__tip" role="tooltip" id="term-transaction-service">Safe’s off-chain service that collects signatures before a transaction runs. Winterlock’s transaction signatures fit it and its coming Queue Service.</span></span>; it doesn’t see off-chain signatures given to websites or what a module’s code can do. <a href="findings/cant-see.html">What the check can’t see</a>, in full.</p>
+        <p class="how-scope">The check reads one network at one block through the RPC endpoint, plus <span class="term"><button type="button" class="term__label" aria-describedby="term-transaction-service">Safe’s Transaction Service</button><span class="term__tip" role="tooltip" id="term-transaction-service">Safe’s service for sharing pending transactions and confirmations.</span></span>; it doesn’t see off-chain signatures given to websites or what a module’s code can do. <a href="findings/cant-see.html">What the check can’t see</a>, in full.</p>
 
         <div>
           <details class="disclosure">
@@ -252,10 +252,11 @@
             </svg>
             <span>Winterlock</span>
           </a>
-          <p class="t-small t-muted">Research prototype: audit under way, not audited yet, on Sepolia only.</p>
+          <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
           <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+          <a href="../hardware-wallet/">Hardware wallet</a>
           <a href="../board/">Board firmware</a>
           <a href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Telegram</a>
           <a href="https://github.com/winterlock-eth/winterlock/blob/main/SECURITY.md" rel="noopener noreferrer">Security policy</a>
@@ -275,8 +276,8 @@
   </footer>
 
   <noscript><p class="wrap noscript-note">This check needs JavaScript: it reads the chain from your browser.</p></noscript>
-  <script src="../design/visuals/kit.js"></script>
-  <script src="../design/visuals/mountain.js"></script>
+  <script type="module" src="../design/visuals/kit.js"></script>
+  <script type="module" src="../design/visuals/mountain.js"></script>
   <script type="module" src="./src/page/main.ts"></script>
 </body>
 </html>

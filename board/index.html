@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Board firmware 0.4.0: put the signer on your board · Winterlock</title>
-  <meta name="description" content="Write the firmware of Winterlock's board, an ESP32 that holds your keys and shows what it signs, from your browser over USB. Reproducible images, their SHA-256s, and what an update keeps.">
+  <meta name="description" content="Experimental ESP32 admin signer for Sepolia. Check compatibility before updating firmware over USB.">
   <meta property="og:title" content="Winterlock board firmware 0.4.0">
-  <meta property="og:description" content="Write the board's firmware from your browser over USB. The images are reproducible: the same commit and tools give the same bytes.">
+  <meta property="og:description" content="Experimental ESP32 admin signer for Sepolia. Check compatibility before updating firmware over USB.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../design/tokens.css">
   <link rel="stylesheet" href="../design/base.css">
@@ -74,8 +74,10 @@
     <section class="stratum stratum--snow stratum--flush stratum--grain" aria-labelledby="page-title">
       <div class="wrap stack">
         <p class="t-label">Board firmware 0.4.0</p>
-        <h1 id="page-title">Put the signer on your board</h1>
-        <p class="t-lead">Winterlock's board is an ESP32 with a small screen and two buttons. It holds your keys and shows what it signs before you confirm. This page writes its firmware from your browser, over USB.</p>
+        <h1 id="page-title">ESP32 admin signer</h1>
+        <p class="t-lead">Experimental hardware for Sepolia. The board approves key changes over USB. Your browser signs transfers.</p>
+        <p>Already set up? <a href="#h-keeps">Check compatibility before flashing.</a> An update can leave you unable to sign for an earlier account.</p>
+        <a class="more-link" href="../hardware-wallet/">Looking for hardware wallet preorder updates? →</a>
       </div>
     </section>
 
@@ -113,12 +115,12 @@
       <div class="wrap columns">
         <div class="stack">
           <h2 id="h-keeps">What an update keeps</h2>
-          <p class="prose">The firmware fills the first 316 KB of the board's flash. What the board stores begins after the first megabyte, and writing the firmware doesn't touch it. Whether the board still signs after the update depends on the version it had:</p>
+          <p class="prose">Flashing preserves stored data. Firmware 0.4.0 works only with the second version of AdminOwner.</p>
           <ul class="ruled-list">
-            <li><b>Set up with 0.3.0 or 0.2.0, as an admin device:</b> it keeps its 12 words, PIN and record, but 0.4.0 serves signers on AdminOwner's second version only, so it no longer signs for the signer it was set up for. Erase it on the board, which also clears its record of signed operations, then set it up again in extension 0.3.0 with new words: that makes a new signer. The earlier signer's Safes keep it as their signer.</li>
-            <li><b>Set up as a member's signer</b> (24 words, 0.2.0 or older): after the update the board shows "Earlier setup" and signs nothing, since the earlier signer is retired. Erase it on the board, then set it up in the extension as an admin device, with 12 words.</li>
+            <li><b>Admin setup on 0.2.0 or 0.3.0.</b> Your words, PIN and signing record remain, but the updated board cannot manage that signer. Before erasing anything, make sure you can still access every affected Safe. Erasing clears the record. New words in extension 0.3.0 create a different signer. Existing Safes keep the old one.</li>
+            <li><b>Earlier 24-word setup.</b> Signing stops. Check access to your old Safes before erasing and setting up a new 12-word admin key.</li>
             <li><b>A blank board:</b> set it up in the extension.</li>
-            <li><b>New in 0.4.0:</b> for AdminOwner's second version, a slot's operation names the key it expects in the slot, and the board shows it before the new key: "Slot 2: empty now", or "Slot 2: REPLACES" or "Slot 2: REMOVES" with that key's check code. If the slot holds anything else, nothing changes and the operation's number is used up. Before the board signs a move of the admin key to another device, it asks whether that device's 12 words are written down.</li>
+            <li><b>Check the screen.</b> Verify the expected slot and old key before replacing or removing a key. A mismatch consumes the operation number without making a change. Back up new words before moving the admin key.</li>
             <li><b>Use extension 0.3.0 or later,</b> and the Android admin app 0.3.0 if a phone signs too: extension 0.2.x can't use a board on 0.4.0.</li>
           </ul>
         </div>
@@ -180,10 +182,10 @@ cat ../board-images/SHA256SUMS</code></pre>
         <h2 id="h-caveats" class="sr-only">Caveats</h2>
         <div class="columns">
           <div class="note note--pending">
-            <p><b>For testnets.</b> The signer contracts the board signs for are on Sepolia only, and neither the firmware nor the contracts are audited.</p>
+            <p>Test funds only. The firmware and contracts are unaudited.</p>
           </div>
           <div class="note">
-            <p>Writing the firmware keeps what the board stores: its keys, its PIN and its record of what it signed.</p>
+            <p>Keep this prototype physically secure. The PIN does not protect the flash against physical access.</p>
           </div>
         </div>
       </div>
@@ -203,10 +205,11 @@ cat ../board-images/SHA256SUMS</code></pre>
             </svg>
             <span>Winterlock</span>
           </a>
-          <p class="t-small t-muted">Research prototype: audit under way, not audited yet, on Sepolia only.</p>
+          <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
           <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+          <a href="../hardware-wallet/">Hardware wallet</a>
           <a href="../board/">Board firmware</a>
           <a href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Telegram</a>
           <a href="https://github.com/winterlock-eth/winterlock/blob/main/SECURITY.md" rel="noopener noreferrer">Security policy</a>

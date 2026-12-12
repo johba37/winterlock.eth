@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Docs: how Winterlock works under the hood · Winterlock</title>
-  <meta name="description" content="Technical documentation for Winterlock: how hash-based Safe signers work, Ethereum’s freeze and fork upgrade paths, the machine-checked Lean proofs, glossary, and setup instructions.">
+  <title>Winterlock documentation</title>
+  <meta name="description" content="Set up a personal test wallet, explore offline devices, verify the signing core and plan a Safe migration.">
   <meta property="og:title" content="Winterlock docs">
-  <meta property="og:description" content="How hash-based Safe signers work, Ethereum’s two upgrade paths, the machine-checked proofs, the glossary, and setup instructions.">
+  <meta property="og:description" content="Set up a personal test wallet, explore offline devices, verify the signing core and plan a Safe migration.">
   <meta name="color-scheme" content="light">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../design/tokens.css">
@@ -102,6 +102,7 @@
           <p class="docs__group">Set up</p>
           <ul class="docs__list">
             <li><a href="../extension/">The extension</a></li>
+            <li><a href="../hardware-wallet/">Hardware wallet</a></li>
             <li><a href="../board/">The board</a></li>
           </ul>
         </nav>
@@ -112,9 +113,9 @@
       <section class="stratum stratum--snow stratum--flush stratum--grain" aria-labelledby="page-title">
         <div class="wrap stack">
           <p class="t-label">Docs</p>
-          <h1 id="page-title">How Winterlock works under the hood</h1>
-          <p class="t-lead">The technical depth behind the wallet: how hash-based Safe signers work, Ethereum’s two upgrade paths away from elliptic-curve keys, the machine-checked proofs, the glossary, and setup instructions.</p>
-          <p class="t-small t-muted">Research prototype: audit under way, not audited yet, on Sepolia only.</p>
+          <h1 id="page-title">Start on Sepolia</h1>
+          <p class="t-lead">Try a <a href="../wallet/#h-ways">personal wallet</a> or <a href="../wallet/#treasuries">rehearse a treasury migration</a>.</p>
+          <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
         </div>
       </section>
 
@@ -124,23 +125,23 @@
           <ul class="doc-index">
             <li>
               <a class="doc-index__link" href="../how-it-works/">How it works</a>
-              <p class="doc-index__desc">One-time keys, ERC-1271 Safe signers, the 12-word admin key, device slots, and how signing works step by step.</p>
+              <p class="doc-index__desc">Keys, device slots, fees and signatures.</p>
             </li>
             <li>
               <a class="doc-index__link" href="../freeze-or-fork/">Freeze or fork</a>
-              <p class="doc-index__desc">Ethereum’s two paths away from elliptic-curve keys (draft EIP-8425 and the planned Hegotá upgrade with EIP-8141), and what each means for your account.</p>
+              <p class="doc-index__desc">How two possible network changes affect you.</p>
             </li>
             <li>
               <a class="doc-index__link" href="../freeze/">The freeze in detail</a>
-              <p class="doc-index__desc">Account-by-account walk through draft EIP-8425: before the freeze, at the freeze, and recovery afterwards.</p>
+              <p class="doc-index__desc">Six account types under draft EIP-8425.</p>
             </li>
             <li>
               <a class="doc-index__link" href="../proof/">The proof</a>
-              <p class="doc-index__desc">Which 7 of 8 parts of <code>AdminOwner</code>’s bytecode have machine-checked Lean proofs, what is assumed, and how to run the check yourself.</p>
+              <p class="doc-index__desc">Check the proofs, scope and assumptions.</p>
             </li>
             <li>
               <a class="doc-index__link" href="glossary/">Glossary</a>
-              <p class="doc-index__desc">Plain-English definitions for every term used across the site.</p>
+              <p class="doc-index__desc">Signing and upgrade terms.</p>
             </li>
           </ul>
         </div>
@@ -152,11 +153,15 @@
           <ul class="doc-index">
             <li>
               <a class="doc-index__link" href="../extension/">The extension</a>
-              <p class="doc-index__desc">Install Winterlock in Chrome’s side panel (Sepolia prototype).</p>
+              <p class="doc-index__desc">Load the released Chrome extension.</p>
+            </li>
+            <li>
+              <a class="doc-index__link" href="../hardware-wallet/">Hardware wallet</a>
+              <p class="doc-index__desc">Get preorder updates or explore offline devices.</p>
             </li>
             <li>
               <a class="doc-index__link" href="../board/">The board</a>
-              <p class="doc-index__desc">Flash the open-source ESP32-WROOM-32 admin signer firmware over USB.</p>
+              <p class="doc-index__desc">Flash experimental ESP32 admin firmware.</p>
             </li>
           </ul>
           <div class="note">
@@ -181,10 +186,11 @@
             </svg>
             <span>Winterlock</span>
           </a>
-          <p class="t-small t-muted">Research prototype: audit under way, not audited yet, on Sepolia only.</p>
+          <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
           <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+          <a href="../hardware-wallet/">Hardware wallet</a>
           <a href="../board/">Board firmware</a>
           <a href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Telegram</a>
           <a href="https://github.com/winterlock-eth/winterlock/blob/main/SECURITY.md" rel="noopener noreferrer">Security policy</a>

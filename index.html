@@ -4,15 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Winterlock: a post-quantum wallet, built on Safe</title>
-  <meta name="description" content="A post-quantum wallet, built on Safe: the keys that sign for your Safe rest on hash functions, not elliptic curves. Check whether a wallet or Safe is exposed, and try Winterlock on Sepolia with the browser extension.">
+  <meta name="description" content="Try a post-quantum Ethereum wallet on Sepolia. Check your public-key exposure, make a test transfer and verify the proofs behind Winterlock’s Safe signer.">
   <meta property="og:title" content="Winterlock: a post-quantum wallet, built on Safe">
-  <meta property="og:description" content="The keys that sign for your Safe rest on hash functions, not elliptic curves. Same address, same balances.">
+  <meta property="og:description" content="Try a post-quantum Ethereum wallet on Sepolia. Check your public-key exposure, make a test transfer and verify the proofs behind Winterlock’s Safe signer.">
   <meta name="color-scheme" content="light">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="design/tokens.css">
   <link rel="stylesheet" href="design/base.css">
   <link rel="stylesheet" href="design/components.css">
   <style>
+    /* Keep the screen-reader labels in the table’s own horizontal scroll area. */
+    .table-wrap {
+      position: relative;
+    }
+
     /* The home page's layout. Values come from tokens.css; the components from components.css. */
 
     /* Hero: one box (.hero-mark) for the turning mark (V-42), above the headline on narrow
@@ -126,17 +131,19 @@
     <section class="stratum stratum--snow stratum--flush stratum--grain home-hero" aria-labelledby="hero-title">
       <div class="wrap hero">
         <div class="stack hero__text" id="try">
-          <h1 id="hero-title" class="t-display">A post-quantum wallet, built on Safe.</h1>
-          <p class="hero__sub">Be ready before <span class="term"><button type="button" class="term__label" aria-describedby="term-fork">the fork</button><span class="term__tip" id="term-fork">Hegotá: a network upgrade the Ethereum Foundation targets for Q1 2027, letting accounts sign without elliptic curves. <span class="term__links"><a href="https://blog.ethereum.org/2026/12/08/pqai-2" rel="noopener noreferrer">The Foundation’s post</a> · <a href="freeze-or-fork/">Freeze or fork</a></span></span></span>. Run a personal <span class="term"><button type="button" class="term__label" aria-describedby="term-pqai">PQAI</button><span class="term__tip" role="tooltip" id="term-pqai">PQAI is the Ethereum Foundation’s term for post-quantum and post-AI security. Winterlock signers use hash-based keys, not elliptic-curve ones.</span></span> wallet, or protect a shared <span class="term"><button type="button" class="term__label" aria-describedby="term-safe">Safe</button><span class="term__tip" role="tooltip" id="term-safe">Safe is a smart-contract account whose signers approve its transactions; teams and DAOs use it for treasuries. Your Winterlock Wallet is a Safe too.</span></span> — signed with hash functions.</p>
+          <p class="t-label">Post-quantum Ethereum wallet</p>
+          <h1 id="hero-title" class="t-display">Move beyond elliptic‑curve signatures.</h1>
+          <p class="hero__sub">Try a personal wallet built on Safe. Send a test payment with hash-based keys. Explore the formal proofs behind your signer.</p>
           <div class="cluster">
             <a class="btn btn--primary" href="extension/">
               <!-- Google Chrome logo: Simple Icons, CC0. Alternative: a white logo, style="fill: var(--field)" in place of fill="currentColor". -->
               <svg class="btn-logo" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="currentColor"><path d="M12 0C8.21 0 4.831 1.757 2.632 4.501l3.953 6.848A5.454 5.454 0 0 1 12 6.545h10.691A12 12 0 0 0 12 0zM1.931 5.47A11.943 11.943 0 0 0 0 12c0 6.012 4.42 10.991 10.189 11.864l3.953-6.847a5.45 5.45 0 0 1-6.865-2.29zm13.342 2.166a5.446 5.446 0 0 1 1.45 7.09l.002.001h-.002l-5.344 9.257c.206.01.413.016.621.016 6.627 0 12-5.373 12-12 0-1.54-.29-3.011-.818-4.364zM12 16.364a4.364 4.364 0 1 1 0-8.728 4.364 4.364 0 0 1 0 8.728Z"/></svg>
-              Get the extension
+              Try Winterlock
             </a>
-            <a class="btn btn--secondary" href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Follow on Telegram</a>
+            <a class="btn btn--secondary" href="#check">Check your exposure</a>
           </div>
-          <p class="t-small t-muted">Research prototype: audit under way, not audited yet, on Sepolia only.</p>
+          <p class="t-small t-muted">Sepolia only · Audit in progress · Use test funds only</p>
+          <a class="more-link" href="hardware-wallet/">Explore offline signing and hardware <span aria-hidden="true">→</span></a>
         </div>
         <div class="hero-mark" data-v="V-42" aria-hidden="true"></div>
       </div>
@@ -146,7 +153,7 @@
       <div class="wrap stack">
         <div class="stack stack--sm">
           <h2 id="check-title">Is your wallet or Safe exposed?</h2>
-          <p class="t-lead">See which of its keys would be open if <span class="term"><button type="button" class="term__label" aria-describedby="term-elliptic-curve">elliptic curves</button><span class="term__tip" role="tooltip" id="term-elliptic-curve">How Ethereum accounts sign today (ECDSA). Each signature reveals its public key; if elliptic curves broke, the private key could be computed from it.</span></span> broke. Read-only: nothing to connect, nothing to sign.</p>
+          <p class="t-lead">Check which public keys are already visible. No wallet connection or signature needed.</p>
         </div>
         <form class="check-form" id="check-form" action="check/">
           <label class="field__label" for="safe">Wallet or Safe address, or a link from Safe’s app</label>
@@ -177,13 +184,13 @@
     <section class="stratum stratum--snow stratum--grain stratum--compact" aria-labelledby="fork-title">
       <div class="wrap">
         <div class="crossroads" data-reveal>
-          <h2 id="fork-title" class="crossroads__title">Freeze or fork: both roads end at your Winterlock Wallet</h2>
+          <h2 id="fork-title" class="crossroads__title">What if Ethereum’s signing keys break before the upgrade?</h2>
           <div class="crossroads__map">
             <div class="crossroads__art" data-v="V-40" aria-hidden="true"></div>
             <span class="crossroads__loop" aria-hidden="true"></span>
             <button type="button" class="btn crossroads__sign crossroads__sign--today" data-road="today" aria-expanded="true" aria-controls="crossroads-today">Today<span class="sr-only">,</span> <span class="crossroads__sub">elliptic-curve keys</span></button>
-            <button type="button" class="btn crossroads__sign crossroads__sign--freeze" data-road="freeze" aria-expanded="true" aria-controls="crossroads-freeze">The freeze<span class="sr-only">,</span> <span class="crossroads__sub">the bad case</span></button>
-            <button type="button" class="btn crossroads__sign crossroads__sign--fork" data-road="fork" aria-expanded="true" aria-controls="crossroads-fork">The fork<span class="sr-only">,</span> <span class="crossroads__sub">the best case</span></button>
+            <button type="button" class="btn crossroads__sign crossroads__sign--freeze" data-road="freeze" aria-expanded="true" aria-controls="crossroads-freeze">The freeze<span class="sr-only">,</span> <span class="crossroads__sub">emergency</span></button>
+            <button type="button" class="btn crossroads__sign crossroads__sign--fork" data-road="fork" aria-expanded="true" aria-controls="crossroads-fork">The fork<span class="sr-only">,</span> <span class="crossroads__sub">planned</span></button>
             <div class="crossroads__mark">
               <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
                 <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
@@ -195,22 +202,22 @@
           <div class="crossroads__panels">
             <div class="note crossroads__panel" id="crossroads-today">
               <h3 class="note__title">Today</h3>
-              <p>Every signature shows your public key. If elliptic curves broke, your private key could be worked out from it.</p>
+              <p>Most Ethereum wallets use a signature scheme called ECDSA. A published signature reveals your public key. If someone could derive its private key, they could sign as you.</p>
               <div class="cluster"><a class="more-link" href="freeze-or-fork/">Freeze or fork, in detail<span aria-hidden="true"> →</span></a><button type="button" class="btn btn--quiet" data-reveal-close hidden>Close</button></div>
             </div>
             <div class="note note--pending crossroads__panel" id="crossroads-freeze">
-              <h3 class="note__title">The freeze, the bad case</h3>
-              <p>An emergency fork would stop elliptic-curve signatures (EIP-8425, a disputed draft). Winterlock signers keep signing: tested with <code>ecRecover</code> removed.</p>
+              <h3 class="note__title">Emergency freeze</h3>
+              <p>Under draft EIP-8425, Safe could still verify Winterlock signatures. Our current relayer could no longer send transactions. An alternative sender would have to pay gas.</p>
               <div class="cluster"><a class="more-link" href="freeze-or-fork/">Freeze or fork, in detail<span aria-hidden="true"> →</span></a><button type="button" class="btn btn--quiet" data-reveal-close hidden>Close</button></div>
             </div>
             <div class="note note--pending crossroads__panel" id="crossroads-fork">
-              <h3 class="note__title">The fork, the best case</h3>
-              <p>Hegotá, an upgrade the Ethereum Foundation targets for Q1 2027, would let accounts sign without elliptic curves (EIP-8141, a draft). Your Winterlock signers switch in place to the protocol’s own check: <a href="https://github.com/winterlock-eth/winterlock/issues/66" rel="noopener noreferrer">planned</a>. After the fork, one transaction moves your signer onto it, and your Safe sends its own transactions, with no relayer.</p>
+              <h3 class="note__title">Planned upgrade</h3>
+              <p>Hegotá could give accounts more ways to verify signatures. Its date is unconfirmed. Moving Winterlock to a protocol verifier is future work.</p>
               <div class="cluster"><a class="more-link" href="freeze-or-fork/">Freeze or fork, in detail<span aria-hidden="true"> →</span></a><button type="button" class="btn btn--quiet" data-reveal-close hidden>Close</button></div>
             </div>
             <div class="note note--protected crossroads__panel" id="crossroads-wallet">
               <h3 class="note__title">Your Winterlock Wallet</h3>
-              <p>A Safe whose signers use hash-based keys, so there’s no elliptic-curve key of yours to expose. Sepolia only; audit under way, not audited yet.</p>
+              <p>Practice on Sepolia with a new Safe and hash-based keys. Your original Ethereum account stays unchanged.</p>
               <div class="cluster"><a class="more-link" href="freeze-or-fork/">Freeze or fork, in detail<span aria-hidden="true"> →</span></a><button type="button" class="btn btn--quiet" data-reveal-close hidden>Close</button></div>
             </div>
           </div>
@@ -222,26 +229,27 @@
       <div class="wrap">
         <div class="questions">
           <h2 id="reasons-title" class="t-h3">Why Winterlock</h2>
+          <p>Winterlock’s Johann Barbie wrote <a href="https://eips.ethereum.org/EIPS/eip-8499" rel="noopener noreferrer">ERC-8499</a>, a draft for deriving hash-based keys from a BIP-39 recovery phrase.</p>
           <ul class="questions__list" aria-labelledby="reasons-title">
             <li class="questions__item">
-              <h3 class="questions__q">What if quantum computers crack today’s wallets?</h3>
+              <h3 class="questions__q">What can I verify?</h3>
               <div class="questions__a">
-                <p><strong>Built for that day:</strong> your wallet signs with <span class="term"><button type="button" class="term__label" aria-describedby="term-hash-based">hash-based keys</button><span class="term__tip" role="tooltip" id="term-hash-based">Built on a hash function alone, with no elliptic curve, so breaking elliptic curves gives nothing to sign with. Winterlock’s keys use keccak.</span></span>, designed to resist quantum computers.</p>
-                <a class="more-link" href="wallet/#h-inside">How it signs<span aria-hidden="true"> →</span></a>
-              </div>
-            </li>
-            <li class="questions__item">
-              <h3 class="questions__q">Does my Safe have to move?</h3>
-              <div class="questions__a">
-                <p><strong>No.</strong> It keeps its address and balances; only its signers change.</p>
-                <a class="more-link" href="wallet/#h-ways">Two ways in<span aria-hidden="true"> →</span></a>
-              </div>
-            </li>
-            <li class="questions__item">
-              <h3 class="questions__q">Why trust new contracts?</h3>
-              <div class="questions__a">
-                <p><strong>Don’t.</strong> 7 of 8 parts are machine-checked; audit under way.</p>
+                <p>Lean checks proofs for 7 of 8 parts of the signing core. You can inspect the assumptions and run the checks yourself.</p>
                 <a class="more-link" href="security/#check">Verify it yourself<span aria-hidden="true"> →</span></a>
+              </div>
+            </li>
+            <li class="questions__item">
+              <h3 class="questions__q">Why start now?</h3>
+              <div class="questions__a">
+                <p>Winterlock is among the first post-quantum wallets you can try with Safe. Create a test wallet and send test funds before you need to migrate.</p>
+                <a class="more-link" href="wallet/#h-ways">Try a personal wallet →</a>
+              </div>
+            </li>
+            <li class="questions__item">
+              <h3 class="questions__q">Can my team keep its Safe?</h3>
+              <div class="questions__a">
+                <p>Yes. Rehearse replacing signers on a test Safe with your team’s threshold. Check who can still approve a transfer if ECDSA fails.</p>
+                <a class="more-link" href="wallet/#treasuries">Plan a treasury migration →</a>
               </div>
             </li>
           </ul>
@@ -255,7 +263,7 @@
       <div class="wrap stack">
         <div class="stack stack--sm">
           <h2 id="compare-title">How Winterlock compares</h2>
-          <p id="compare-note">Gas to send 0.01 ETH from a one-signer account, measured by us the same way for each, on 11 December 2026. <a href="https://github.com/winterlock-eth/winterlock/tree/main/docs/gas" rel="noopener noreferrer">How we measured</a>.</p>
+          <p id="compare-note">Winterlock used the least gas of the post-quantum options we measured on 11 December 2026. Each test sent 0.01 ETH from a single-signer account. <a href="https://github.com/winterlock-eth/winterlock/tree/main/docs/gas" rel="noopener noreferrer">How we measured</a></p>
         </div>
         <div class="table-wrap table-wrap--peek" role="region" aria-labelledby="compare-title" aria-describedby="compare-note" tabindex="0">
           <table class="table" aria-labelledby="compare-title">
@@ -329,10 +337,11 @@
             </svg>
             <span>Winterlock</span>
           </a>
-          <p class="t-small t-muted">Research prototype: audit under way, not audited yet, on Sepolia only.</p>
+          <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
           <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+          <a href="hardware-wallet/">Hardware wallet</a>
           <a href="board/">Board firmware</a>
           <a href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Telegram</a>
           <a href="https://github.com/winterlock-eth/winterlock/blob/main/SECURITY.md" rel="noopener noreferrer">Security policy</a>

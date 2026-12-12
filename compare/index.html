@@ -12,6 +12,11 @@
   <link rel="stylesheet" href="../design/base.css">
   <link rel="stylesheet" href="../design/components.css">
   <style>
+    /* Keep the screen-reader labels in the table’s own horizontal scroll area. */
+    .table-wrap {
+      position: relative;
+    }
+
     /* Page-local layout. Tokens only. */
 
     /* Ten columns, kept narrow: short figures, bars of one length and tight cells. A narrower screen
@@ -174,7 +179,7 @@
                   <td class="table__best"><span class="term"><button type="button" class="term__label state-mark state-mark--chip state-mark--protected" aria-describedby="tip-wl-app"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Works</button><span class="term__tip" role="tooltip" id="tip-wl-app">Signers confirm in Safe’s app, as ordinary ones do: a transaction signature (1,832 bytes) fits Safe’s Transaction Service and coming Queue Service.</span></span><span class="sr-only"> Best in this column</span></td>
                   <td><span class="term"><button type="button" class="term__label state-mark state-mark--chip state-mark--pending" aria-describedby="tip-wl-status"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Testnet</button><span class="term__tip" role="tooltip" id="tip-wl-status">On Sepolia only.</span></span></td>
                   <td class="table__best"><span class="term"><button type="button" class="term__label state-mark state-mark--chip state-mark--pending" aria-describedby="tip-wl-audit"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Under way</button><span class="term__tip" role="tooltip" id="tip-wl-audit">Audit under way; not audited yet.</span></span><span class="sr-only"> Best in this column</span></td>
-                  <td class="table__best"><span class="term"><button type="button" class="term__label state-mark state-mark--chip state-mark--pending" aria-describedby="tip-wl-proofs"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Partly (7 of 8)</button><span class="term__tip" role="tooltip" id="tip-wl-proofs">7 of 8 parts are proved in Lean, about the bytecode of AdminOwner, Winterlock’s Safe signer.</span></span><span class="sr-only"> Best in this column</span></td>
+                  <td class="table__best"><span class="term"><button type="button" class="term__label state-mark state-mark--chip state-mark--pending" aria-describedby="tip-wl-proofs"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Partly (7 of 8)</button><span class="term__tip" role="tooltip" id="tip-wl-proofs">Lean checks proofs for 7 of 8 parts of the signing core, including models and contract code. The proxy is still open.</span></span><span class="sr-only"> Best in this column</span></td>
                   <td>
                     <ul class="cmp-sources">
                       <li><a class="more-link" href="https://github.com/winterlock-eth/winterlock/blob/main/README.md" rel="noopener noreferrer">Our README</a></li>
@@ -322,22 +327,22 @@
           <div class="stack stack--sm">
             <h3>The same</h3>
             <ul class="ruled-list">
-              <li><b>Hash functions only.</b> Winterlock signers rest on keccak alone, with no <span class="term"><button type="button" class="term__label" aria-describedby="term-lattice">lattice</button><span class="term__tip" role="tooltip" id="term-lattice">Another post-quantum signature family, such as ML-DSA (FIPS 204). It rests on hard problems about lattices, not on a hash function alone.</span></span> and no elliptic curve, like PQ1, safu and Safe’s <span class="term"><button type="button" class="term__label" aria-describedby="term-leansphincs">leanSPHINCS</button><span class="term__tip" role="tooltip" id="term-leansphincs">The Ethereum Foundation’s hash-based scheme, of the SPHINCS family. Stateless: one key signs many times. Draft EIP-8141 proposes a verifier for it.</span></span> adapter.</li>
+              <li><b>Hash functions only.</b> Winterlock signers rest on keccak alone, with no <span class="term"><button type="button" class="term__label" aria-describedby="term-lattice">lattice</button><span class="term__tip" role="tooltip" id="term-lattice">A signature family based on lattice problems. ML-DSA is standardized in FIPS 204.</span></span> and no elliptic curve, like PQ1, safu and Safe’s <span class="term"><button type="button" class="term__label" aria-describedby="term-leansphincs">leanSPHINCS</button><span class="term__tip" role="tooltip" id="term-leansphincs">A hash-based scheme from the Ethereum Foundation. One key can sign many times.</span></span> adapter.</li>
               <li><b>Your Safe stays your Safe.</b> Winterlock replaces signers one at a time with Safe’s own <code>swapOwner</code>. The address, the balances and Safe’s contracts stay as they are. PQ1 and ZKNox also leave Safe’s code as it is, and Safe’s adapter adds a signer to the same Safe.</li>
             </ul>
           </div>
           <div class="stack stack--sm">
             <h3>Different</h3>
             <ul class="ruled-list">
-              <li><b>Small signatures.</b> At 1.8 KB, a Winterlock transaction signature is the smallest post-quantum one in the table whose size is known: PQ1’s is 4.0 KB, safu’s and Ethlabs’ 7.7 KB, and ZKNox’s 24.0 KB with its key. The Ethereum Foundation’s leanSPHINCS is 5.6 KB; the parameters Safe’s adapter uses aren’t published. The trade-off: Winterlock’s <span class="term"><button type="button" class="term__label" aria-describedby="term-one-time-key">one-time keys</button><span class="term__tip" role="tooltip" id="term-one-time-key">A hash-based key that signs only once (WOTS). Winterlock signs each Safe transaction with a fresh one from a key tree, and tracks those used.</span></span> are stateful, so the signer has to track which it has used.</li>
-              <li><b>Safe’s own tools keep working.</b> A Winterlock transaction signature, 1,832 bytes, fits <span class="term"><button type="button" class="term__label" aria-describedby="term-transaction-service">Safe’s Transaction Service</button><span class="term__tip" role="tooltip" id="term-transaction-service">Safe’s off-chain service that collects signatures before a transaction runs. Winterlock’s transaction signatures fit it and its coming Queue Service.</span></span> and its coming Queue Service, so Winterlock signers confirm in Safe’s app, as ECDSA signers do.</li>
+              <li><b>Small signatures.</b> At 1.8 KB, a Winterlock transaction signature is the smallest post-quantum one in the table whose size is known: PQ1’s is 4.0 KB, safu’s and Ethlabs’ 7.7 KB, and ZKNox’s 24.0 KB with its key. The Ethereum Foundation’s leanSPHINCS is 5.6 KB; the parameters Safe’s adapter uses aren’t published. The trade-off: Winterlock’s <span class="term"><button type="button" class="term__label" aria-describedby="term-one-time-key">one-time keys</button><span class="term__tip" role="tooltip" id="term-one-time-key">A key for signing one hash. Winterlock uses a fresh key for each transaction version.</span></span> are stateful, so the signer has to track which it has used.</li>
+              <li><b>Safe’s own tools keep working.</b> A Winterlock transaction signature, 1,832 bytes, fits <span class="term"><button type="button" class="term__label" aria-describedby="term-transaction-service">Safe’s Transaction Service</button><span class="term__tip" role="tooltip" id="term-transaction-service">Safe’s service for sharing pending transactions and confirmations.</span></span> and its coming Queue Service, so Winterlock signers confirm in Safe’s app, as ECDSA signers do.</li>
               <li><b>Gas, measured the same way.</b> We sent 0.01 ETH and swapped 100 USDC for WETH from a one-signer account of every kind whose code is public, on one fork of Ethereum mainnet, under its gas rules of 11 December 2026. Glamsterdam’s higher price for calldata, not measured, would raise the figures with large signatures most. <a href="https://github.com/winterlock-eth/winterlock/tree/main/docs/gas" rel="noopener noreferrer">How we measured</a>.</li>
             </ul>
           </div>
         </div>
         <div class="note">
           <p class="note__title">Where Winterlock stands</p>
-          <p>A research prototype: audit under way, not audited yet, on Sepolia only. Its code is under the MIT licence, and 7 of 8 pieces of its core have a machine-checked proof in <span class="term"><button type="button" class="term__label" aria-describedby="term-lean">Lean</button><span class="term__tip" role="tooltip" id="term-lean">A proof assistant: software that checks every step of a proof, so a proof needs no trust in its writer. Its statements still need reading.</span></span>: <a href="../proof/">see the proofs</a>.</p>
+          <p>A research prototype: audit under way, not audited yet, on Sepolia only. Its code is under the MIT licence, and 7 of 8 pieces of its core have a machine-checked proof in <span class="term"><button type="button" class="term__label" aria-describedby="term-lean">Lean</button><span class="term__tip" role="tooltip" id="term-lean">Software that checks each step of a mathematical proof.</span></span>: <a href="../proof/">see the proofs</a>.</p>
         </div>
       </div>
     </section>
@@ -356,10 +361,11 @@
             </svg>
             <span>Winterlock</span>
           </a>
-          <p class="t-small t-muted">Research prototype: audit under way, not audited yet, on Sepolia only.</p>
+          <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
           <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+          <a href="../hardware-wallet/">Hardware wallet</a>
           <a href="../board/">Board firmware</a>
           <a href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Telegram</a>
           <a href="https://github.com/winterlock-eth/winterlock/blob/main/SECURITY.md" rel="noopener noreferrer">Security policy</a>

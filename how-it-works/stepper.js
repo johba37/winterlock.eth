@@ -87,7 +87,7 @@
     2: {
       label: 'Certify a tree',
       actors: {
-        admin: { active: false, tone: 'idle', status: 'Idle \u2014 offline' },
+        admin: { active: false, tone: 'idle', status: 'Idle' },
         slots: { active: true, tone: 'active', status: 'Slot 1 active' },
         browser: { active: true, tone: 'active', status: 'Active: device key certifies 1,024-key tree' }
       },
@@ -100,7 +100,7 @@
         2: { state: 'empty', text: 'Empty' },
         3: { state: 'empty', text: 'Empty' }
       },
-      announce: 'Step 2 of 4: Certify a tree. Admin key stays offline; browser device key certifies a 1,024-key tree under Slot 1.'
+      announce: 'Step 2 of 4: Certify a tree. The browser device key certifies a 1,024-key tree under Slot 1.'
     },
     3: {
       label: 'Sign a Safe tx',
@@ -124,8 +124,8 @@
       label: 'Revoke a device',
       actors: {
         admin: { active: true, tone: 'active', status: 'Active: signs setSlot to empty Slot 1' },
-        slots: { active: true, tone: 'danger', status: 'Slot 1 cleared \u2014 trees stop counting' },
-        browser: { active: false, tone: 'danger', status: 'Lost device locked out' }
+        slots: { active: true, tone: 'danger', status: 'Slot 1 cleared on this chain' },
+        browser: { active: false, tone: 'danger', status: 'Slot revoked on this chain' }
       },
       links: {
         adminSlots: { state: 'active', glyph: '\u2192' },
@@ -136,7 +136,7 @@
         2: { state: 'empty', text: 'Empty' },
         3: { state: 'empty', text: 'Empty' }
       },
-      announce: 'Step 4 of 4: Revoke a device. Admin key signs setSlot to empty Slot 1; lost device is locked out and its trees stop counting.'
+      announce: 'Step 4 of 4: Revoke a device. Admin key signs setSlot to empty Slot 1; trees for that slot stop counting when the chain applies the change.'
     }
   };
 

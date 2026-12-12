@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Wallet · Winterlock</title>
-  <meta name="description" content="Winterlock Wallet: a Chrome extension whose account is a Safe, signed with one-time keys built on hash functions. Make a Winterlock Wallet of your own, or add Winterlock as one more signer to a Safe you already have. On Sepolia; audit under way.">
+  <meta name="description" content="Set up a personal Safe on Sepolia, choose where to keep your keys, or rehearse a treasury migration. Use test funds only.">
   <meta property="og:title" content="Winterlock Wallet">
-  <meta property="og:description" content="A wallet built on Safe, signed with hash functions: a Safe of your own, or the Safe you already have.">
+  <meta property="og:description" content="Set up a personal Safe on Sepolia, choose where to keep your keys, or rehearse a treasury migration. Use test funds only.">
   <meta name="color-scheme" content="light">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../design/tokens.css">
@@ -50,13 +50,13 @@
       <div class="wrap columns">
         <div class="stack prose">
           <p class="t-label">Wallet</p>
-          <h1 id="h-title" class="t-display">A wallet built on Safe, signed with hash functions</h1>
-          <p class="t-lead">Winterlock runs in Chrome’s side panel: your account is a <span class="term"><button type="button" class="term__label" aria-describedby="term-safe">Safe</button><span class="term__tip" role="tooltip" id="term-safe">Safe is a smart-contract account whose signers approve its transactions; teams and DAOs use it for treasuries. Your Winterlock Wallet is a Safe too.</span></span>, and each transfer is signed with a fresh <span class="term"><button type="button" class="term__label" aria-describedby="term-one-time-key">one-time key</button><span class="term__tip" role="tooltip" id="term-one-time-key">A hash-based key that signs only once (WOTS). Winterlock signs each Safe transaction with a fresh one from a key tree, and tracks those used.</span></span>.</p>
+          <h1 id="h-title" class="t-display">Your first post‑quantum wallet</h1>
+          <p class="t-lead">Make a personal Safe on Sepolia. Try a transfer with hash-based keys while your existing wallet stays untouched.</p>
           <div class="cluster">
-            <a class="btn btn--primary" href="../extension/">Get the extension</a>
+            <a class="btn btn--primary" href="../extension/">Try Winterlock</a>
             <a class="btn btn--secondary" href="../check/">Check a wallet or Safe</a>
           </div>
-          <p class="t-small t-muted">Research prototype on Sepolia: audit under way, not audited yet.</p>
+          <p class="t-small t-muted">Use test funds only. The audit is in progress. The Ethereum screens below preview a future release.</p>
         </div>
         <figure class="shot-stack" data-shot-stack>
       <div class="shot-stack__stage">
@@ -137,25 +137,129 @@
 
     <section class="stratum stratum--snow" aria-labelledby="h-ways">
       <div class="wrap stack stack--lg">
-        <h2 id="h-ways">Two ways in</h2>
+        <h2 id="h-ways">Start with a test transfer</h2>
         <div class="columns">
           <div class="stack stack--sm prose">
             <h3>A wallet of your own</h3>
-            <p>Choose Make my Winterlock Wallet: a Safe with you as its only <span class="term"><button type="button" class="term__label" aria-describedby="term-signer">signer</button><span class="term__tip" role="tooltip" id="term-signer">A seat in a Safe that approves its transactions; Safe’s contracts call the same seat an owner. A Winterlock signer checks hash-based signatures.</span></span>. It can receive at once; the <span class="term"><button type="button" class="term__label" aria-describedby="term-relayer">relayer</button><span class="term__tip" role="tooltip" id="term-relayer">A service that sends a signed transaction to the chain and pays its gas. The account it acts for can pay it back.</span></span> creates it with your first transfer, which pays it back.</p>
+            <p>Choose <strong>Make my Winterlock Wallet</strong> in the extension. You’re the only signer. Use fresh test words and send a small amount of test ETH or USDC to another Sepolia address you control.</p>
           </div>
           <div class="stack stack--sm prose">
-            <h3>Same Safe, one more signer</h3>
-            <p>Give a Winterlock signer one seat in your Safe, and replace the old keys one at a time once you trust it. Your <span class="term"><button type="button" class="term__label" aria-describedby="term-threshold">threshold</button><span class="term__tip" role="tooltip" id="term-threshold">How many of a Safe’s signers must approve a transaction. A Winterlock signer counts as one, so with a threshold of 1 it can act alone.</span></span> approves each change. Same address, same funds: Safe’s contracts and app work as they are, and your co-signers confirm there.</p>
+            <h3>Already use Safe?</h3>
+            <p>Use a separate test Safe. Your team can change signers one at a time while the Safe keeps its address. Adding a signer alone may still leave enough ECDSA keys to approve a transfer.</p>
           </div>
         </div>
-        <a class="more-link" href="../how-it-works/#owners">Both ways, in How it works<span aria-hidden="true"> →</span></a>
+        <div class="cluster">
+          <a class="more-link" href="../extension/">Install the extension →</a>
+          <a class="more-link" href="#treasuries">Plan a treasury migration →</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="stratum stratum--dusk stratum--grain" aria-labelledby="devices">
+      <div class="wrap stack stack--lg">
+        <h2 id="devices">Choose where your keys live</h2>
+        <div class="columns">
+          <div class="stack stack--sm">
+            <p class="t-label">Released · Sepolia</p>
+            <h3>Start in your browser</h3>
+            <p>The extension can manage keys and sign transfers. To keep administrative changes offline, use the Android admin app or an ESP32 board. Your browser still signs payments.</p>
+            <a class="more-link" href="../extension/#h-need">Check the requirements →</a>
+          </div>
+          <div class="stack stack--sm">
+            <p class="t-label">Experimental · Separate test build</p>
+            <h3>Sign offline with Android</h3>
+            <p>Our companion prototype keeps both keys on an offline phone. The browser prepares requests and exchanges QR codes with the phone. This build is still in testing.</p>
+            <a class="more-link" href="../hardware-wallet/">See experiments and hardware preorder updates →</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="stratum stratum--sky stratum--grain" aria-labelledby="h-inside">
+      <div class="wrap">
+        <div class="stack prose reveal" data-reveal>
+          <div class="stack stack--sm">
+            <h2 id="h-inside">Inside the released extension</h2>
+            <p class="t-lead">Four parts, each with one job.</p>
+            <p class="t-small t-muted" data-reveal-hint hidden>Tap a part to see what it does.</p>
+          </div>
+          <div class="w2" data-w2 data-phase="still">
+            <div class="w2__node">
+              <h3 class="w2__head"><button type="button" class="w2__part reveal__trigger" aria-expanded="true" aria-controls="w2-say-admin">
+                <span class="w2-pic w2-pic--words" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                <span class="w2__name">The admin key</span>
+                <span class="w2__meta">made from 12 words</span>
+              </button></h3>
+              <p class="w2__say" id="w2-say-admin">Your 12 words control which devices may sign. Keep a backup offline. Moving the admin key to another device creates new words. The Safe keeps its address.</p>
+            </div>
+            <div class="w2__link w2__link--manage"><span class="w2__line" aria-hidden="true"></span><span class="w2__link-text">fills or empties</span></div>
+            <div class="w2__node">
+              <h3 class="w2__head"><button type="button" class="w2__part reveal__trigger" aria-expanded="true" aria-controls="w2-say-slots">
+                <span class="w2-pic w2-pic--slots" aria-hidden="true"><i class="is-full"></i><i></i><i></i></span>
+                <span class="w2__name">Three device slots</span>
+                <span class="w2__meta">one in use</span>
+              </button></h3>
+              <p class="w2__say" id="w2-say-slots">If you lose a browser, remove its key from every slot. Check that the change has taken effect on each network.</p>
+            </div>
+            <div class="w2__link"><span class="w2__line" aria-hidden="true"></span><span class="w2__link-text">let it sign</span></div>
+            <div class="w2__node">
+              <h3 class="w2__head"><button type="button" class="w2__part reveal__trigger" aria-expanded="true" aria-controls="w2-say-browser">
+                <span class="w2-pic w2-pic--browser" aria-hidden="true"><i></i></span>
+                <span class="w2__name">This browser</span>
+                <span class="w2__meta">the extension in Chrome</span>
+              </button></h3>
+              <p class="w2__say" id="w2-say-browser">The extension signs each transfer with a fresh one-time key. Sites find it in your browser or over WalletConnect, and nothing they ask is signed without you.</p>
+            </div>
+            <div class="w2__link w2__link--sign"><span class="w2__line" aria-hidden="true"><span class="w2-beam"></span></span><span class="w2__link-text">signs each transfer</span></div>
+            <div class="w2__node">
+              <h3 class="w2__head"><button type="button" class="w2__part reveal__trigger" aria-expanded="true" aria-controls="w2-say-safe">
+                <span class="w2-pic w2-pic--safe" aria-hidden="true"><i></i><i></i></span>
+                <span class="w2__name">Your Safe</span>
+                <span class="w2__meta">holds your funds</span>
+              </button></h3>
+              <p class="w2__say" id="w2-say-safe">Your account is a Safe. It holds your funds and checks every signature before anything moves.</p>
+            </div>
+          </div>
+          <a class="more-link" href="../how-it-works/#signers">Inside your wallet, step by step<span aria-hidden="true"> →</span></a>
+        </div>
+      </div>
+    </section>
+
+    <section class="stratum stratum--snow" aria-labelledby="h-transfer">
+      <div class="wrap stack stack--lg">
+        <h2 id="h-transfer">Your first transfer in 0.3.0</h2>
+        <ol class="step-list step-list--across">
+          <li><p><strong>Review.</strong> Check the recipient, amount and maximum fee.</p></li>
+          <li><p><strong>Sign.</strong> The browser uses a fresh one-time key.</p></li>
+          <li><p><strong>Send.</strong> The relayer pays gas. Your Safe checks the signature and repays the relayer in ETH or USDC.</p></li>
+        </ol>
+        <a class="more-link" href="../how-it-works/#signers">See how signing works →</a>
+      </div>
+    </section>
+
+    <section class="stratum stratum--sky stratum--grain" aria-labelledby="treasuries">
+      <div class="wrap stack stack--lg">
+        <p class="t-label">For Safe treasuries</p>
+        <h2 id="treasuries">What if ECDSA breaks before Hegotá?</h2>
+        <p class="t-lead">Practice on a test Safe with the same signing threshold as your treasury. Check modules and other ways funds can move outside that threshold.</p>
+        <ol class="step-list step-list--across">
+          <li><p><strong>Prevent theft.</strong> Could compromised ECDSA keys alone still reach the threshold?</p></li>
+          <li><p><strong>Keep approvals possible.</strong> Could the remaining hash-based signers reach it without ECDSA?</p></li>
+          <li><p><strong>Plan for delivery.</strong> Who could submit the transaction and pay gas? A freeze under draft EIP-8425 would disable our current relayer.</p></li>
+        </ol>
+        <p>In a 2-of-3 Safe, replacing one ECDSA signer leaves two who can still approve together. Replacing two lets the hash-based pair approve on their own.</p>
+        <div class="cluster">
+          <a class="btn btn--primary" href="../check/">Check your Safe</a>
+          <a class="btn btn--secondary" href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Plan a rehearsal with us</a>
+          <a class="more-link" href="../freeze-or-fork/">Explore both scenarios →</a>
+        </div>
       </div>
     </section>
 
     <section class="stratum stratum--snow" aria-labelledby="h-0-4-0">
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm prose">
-          <h2 id="h-0-4-0">What’s new in 0.4.0</h2>
+          <h2 id="h-0-4-0">Preview of 0.4.0</h2>
           <p class="t-small t-muted">Not released yet; 0.3.0 is out now, on Sepolia.</p>
         </div>
         <div class="columns">
@@ -317,65 +421,12 @@ gets <span class="g-a">====</span>
       </div>
     </section>
 
-    <section class="stratum stratum--sky stratum--grain" aria-labelledby="h-inside">
-      <div class="wrap">
-        <div class="stack prose reveal" data-reveal>
-          <div class="stack stack--sm">
-            <h2 id="h-inside">What’s inside</h2>
-            <p class="t-lead">Four parts, each with one job.</p>
-            <p class="t-small t-muted" data-reveal-hint hidden>Tap a part to see what it does.</p>
-          </div>
-          <div class="w2" data-w2 data-phase="still">
-            <div class="w2__node">
-              <h3 class="w2__head"><button type="button" class="w2__part reveal__trigger" aria-expanded="true" aria-controls="w2-say-admin">
-                <span class="w2-pic w2-pic--words" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-                <span class="w2__name">The admin key</span>
-                <span class="w2__meta">made from 12 words</span>
-              </button></h3>
-              <p class="w2__say" id="w2-say-admin">Write your 12 words down, with their numbers. They’re your admin key, and they sign nothing for your Safe: they decide which browsers can, by filling or emptying three device slots. Try Winterlock with your admin key in this browser, and move it to an old Android phone or the <a href="../board/">Winterlock board</a> whenever you like: the device makes new words for it. Your Safe, its address and its funds stay as they are.</p>
-            </div>
-            <div class="w2__link w2__link--manage"><span class="w2__line" aria-hidden="true"></span><span class="w2__link-text">fills or empties</span></div>
-            <div class="w2__node">
-              <h3 class="w2__head"><button type="button" class="w2__part reveal__trigger" aria-expanded="true" aria-controls="w2-say-slots">
-                <span class="w2-pic w2-pic--slots" aria-hidden="true"><i class="is-full"></i><i></i><i></i></span>
-                <span class="w2__name">Three device slots</span>
-                <span class="w2__meta">one in use</span>
-              </button></h3>
-              <p class="w2__say" id="w2-say-slots">A browser signs only while its key sits in a slot, so a lost one can be locked out.</p>
-            </div>
-            <div class="w2__link"><span class="w2__line" aria-hidden="true"></span><span class="w2__link-text">let it sign</span></div>
-            <div class="w2__node">
-              <h3 class="w2__head"><button type="button" class="w2__part reveal__trigger" aria-expanded="true" aria-controls="w2-say-browser">
-                <span class="w2-pic w2-pic--browser" aria-hidden="true"><i></i></span>
-                <span class="w2__name">This browser</span>
-                <span class="w2__meta">the extension in Chrome</span>
-              </button></h3>
-              <p class="w2__say" id="w2-say-browser">The extension signs your transfers, each with a fresh one-time key that is used once. Sites find it in your browser or over WalletConnect, and nothing they ask is signed without you.</p>
-            </div>
-            <div class="w2__link w2__link--sign"><span class="w2__line" aria-hidden="true"><span class="w2-beam"></span></span><span class="w2__link-text">signs each transfer</span></div>
-            <div class="w2__node">
-              <h3 class="w2__head"><button type="button" class="w2__part reveal__trigger" aria-expanded="true" aria-controls="w2-say-safe">
-                <span class="w2-pic w2-pic--safe" aria-hidden="true"><i></i><i></i></span>
-                <span class="w2__name">Your Safe</span>
-                <span class="w2__meta">holds your funds</span>
-              </button></h3>
-              <p class="w2__say" id="w2-say-safe">Your account is a Safe. It holds your funds and checks every signature before anything moves.</p>
-            </div>
-          </div>
-          <a class="more-link" href="../how-it-works/#signers">Inside your wallet, step by step<span aria-hidden="true"> →</span></a>
-        </div>
-      </div>
-    </section>
-
-    <section class="stratum stratum--snow" aria-labelledby="h-transfer">
-      <div class="wrap stack stack--lg">
-        <h2 id="h-transfer">How a transfer works</h2>
-        <ol class="step-list step-list--across">
-          <li><p><strong>You press Send.</strong> The relayer quotes the most it can be paid, before anything is signed.</p></li>
-          <li><p><strong>Your browser signs</strong> with a fresh one-time key, used once.</p></li>
-          <li><p><strong>The relayer sends it and pays the gas.</strong> Your Safe checks the signature, moves the funds only if it holds, and pays the relayer back from its balance, in ETH or USDC.</p></li>
-        </ol>
-        <p class="t-small t-muted">In a team Safe, nothing moves until enough signers have signed. Their signatures wait in the relayer’s queue first, with a copy at Safe’s service.</p>
+    <section class="stratum stratum--snow" aria-labelledby="agents">
+      <div class="wrap stack">
+        <p class="t-label">Roadmap · Planned</p>
+        <h2 id="agents">Set limits for AI agents</h2>
+        <p class="t-lead">We plan to let you set policies in Safe for what an agent may do. For example, you could allow payments to one supplier up to a monthly limit. Anything else would need your approval.</p>
+        <p>The current extension has no agent controls.</p>
       </div>
     </section>
 
@@ -407,10 +458,11 @@ gets <span class="g-a">====</span>
             </svg>
             <span>Winterlock</span>
           </a>
-          <p class="t-small t-muted">Research prototype: audit under way, not audited yet, on Sepolia only.</p>
+          <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
           <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+          <a href="../hardware-wallet/">Hardware wallet</a>
           <a href="../board/">Board firmware</a>
           <a href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Telegram</a>
           <a href="https://github.com/winterlock-eth/winterlock/blob/main/SECURITY.md" rel="noopener noreferrer">Security policy</a>

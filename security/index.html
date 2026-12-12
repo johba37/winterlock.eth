@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Security: don’t trust, verify · Winterlock</title>
-  <meta name="description" content="Winterlock’s Safe signer comes with machine-checked proofs: 7 of 8 parts proved in Lean, about the exact bytes on Sepolia. What a proof shows, what it doesn’t, and how to run the check yourself.">
-  <meta property="og:title" content="Don’t trust. Verify.">
-  <meta property="og:description" content="7 of 8 parts of Winterlock’s Safe signer proved in Lean, and one command to check it yourself. Audit under way, not audited yet.">
+  <title>Verify the signing core · Winterlock</title>
+  <meta name="description" content="Verify Winterlock’s signing core in Lean. See what the proofs cover, the remaining gaps and how to reproduce the checks.">
+  <meta property="og:title" content="Verify the Winterlock signing core">
+  <meta property="og:description" content="Verify Winterlock’s signing core in Lean. See what the proofs cover, the remaining gaps and how to reproduce the checks.">
   <meta name="color-scheme" content="light">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../design/tokens.css">
@@ -49,16 +49,16 @@
     <section class="stratum stratum--snow stratum--flush stratum--grain" aria-labelledby="h-title">
       <div class="wrap stack">
         <p class="t-label">Security</p>
-        <h1 id="h-title" class="t-display">Don’t trust. Verify.</h1>
-        <p class="t-lead">You don’t have to take our word for how Winterlock’s signer contract behaves: a machine has checked proofs about its code, and you can run that check yourself.</p>
+        <h1 id="h-title" class="t-display">Verify the signing core</h1>
+        <p class="t-lead">Winterlock is open source. Lean checks the proofs behind our Safe signer. You can run the same checks on your machine.</p>
       </div>
     </section>
 
     <section id="proved" class="stratum stratum--snow" aria-labelledby="h-proved">
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm">
-          <h2 id="h-proved">What’s proved: 7 of 8 parts</h2>
-          <p class="prose">The proofs are about the code behind Winterlock’s current <span class="term"><button type="button" class="term__label" aria-describedby="term-safe">Safe</button><span class="term__tip" role="tooltip" id="term-safe">Safe is a smart-contract account whose signers approve its transactions; teams and DAOs use it for treasuries. Your Winterlock Wallet is a Safe too.</span></span> signer, byte for byte as it runs on Sepolia, a test network: <span class="term"><button type="button" class="term__label" aria-describedby="term-adminowner">AdminOwner</button><span class="term__tip" role="tooltip" id="term-adminowner">Winterlock’s current Safe signer: a contract whose 12-word admin key only manages three device slots. Browsers in the slots sign with one-time keys.</span></span>, in its second version of 2,877 bytes at <code>0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8</code> (as of 11 December 2026), and the two contracts that check its signatures.</p>
+          <h2 id="h-proved">7 of 8 parts have proofs</h2>
+          <p class="prose">The signing core checks which keys may approve a Safe transaction. The eight parts below cover its models, two verifiers, signer contract and proxy.</p>
         </div>
 
         <!-- With security.js: the eight parts as bands; each opens its sentence, read from the list below, which steps aside. -->
@@ -165,8 +165,8 @@
         </ol>
 
         <div class="note note--pending">
-          <p class="note__title">Audit under way, not audited yet</p>
-          <p>Proofs aren’t an audit: they show that the code follows its written rules, not that the cryptography holds.</p>
+          <p class="note__title">Audit in progress · Sepolia only</p>
+          <p>The proofs assume the cryptography holds. They exclude the proxy, app, devices and Safe contracts. The signer proof covers the Prague through BPO2 rules. Sepolia already runs Amsterdam. <a href="../proof/#h-not">Read the limits.</a></p>
         </div>
 
         <div class="note">
@@ -180,9 +180,7 @@
       <div class="wrap stack">
         <h2 id="h-proofs">What a machine-checked proof is</h2>
         <div class="stack stack--sm prose">
-          <p>Unlike a test, a proof shows that code follows its written rules on every call its statement covers.</p>
-          <p>Winterlock’s proofs are written in <span class="term"><button type="button" class="term__label" aria-describedby="term-lean">Lean</button><span class="term__tip" role="tooltip" id="term-lean">A proof assistant: software that checks every step of a proof, so a proof needs no trust in its writer. Its statements still need reading.</span></span>: software checks every step and rejects the proof if one fails, so it needs no trust in whoever wrote it.</p>
-          <p>No machine can say whether the rules are the right ones: that takes people reading the statements.</p>
+          <p>Lean verifies each step against a written specification. People still need to judge whether that specification asks the right question.</p>
         </div>
       </div>
     </section>
@@ -218,6 +216,7 @@ cd winterlock
       <div class="wrap stack stack--sm">
         <h2 id="h-open-source">Open source</h2>
         <p class="prose"><a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">Winterlock’s own code and documentation</a> are under the MIT licence. Code from other projects keeps its own licence.</p>
+        <p>Winterlock’s Johann Barbie authored <a href="https://eips.ethereum.org/EIPS/eip-8499" rel="noopener noreferrer">ERC-8499</a>, a draft for deriving post-quantum keys from BIP-39 recovery phrases. The scope of our proofs excludes this proposal.</p>
       </div>
     </section>
 
@@ -246,10 +245,11 @@ cd winterlock
             </svg>
             <span>Winterlock</span>
           </a>
-          <p class="t-small t-muted">Research prototype: audit under way, not audited yet, on Sepolia only.</p>
+          <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
           <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+          <a href="../hardware-wallet/">Hardware wallet</a>
           <a href="../board/">Board firmware</a>
           <a href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Telegram</a>
           <a href="https://github.com/winterlock-eth/winterlock/blob/main/SECURITY.md" rel="noopener noreferrer">Security policy</a>

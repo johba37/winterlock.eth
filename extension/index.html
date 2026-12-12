@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Browser extension 0.3.0: Winterlock in Chrome · Winterlock</title>
-  <meta name="description" content="Winterlock's app as a Chrome extension: it holds this browser's keys for your Safes and sends their transactions through a relayer. A zip to load by hand, its SHA-256, and how to build the same bytes.">
+  <meta name="description" content="Try Winterlock 0.3.0 on Sepolia. Download the extension, verify it and load it in Chromium. Test funds only.">
   <meta property="og:title" content="Winterlock browser extension 0.3.0">
-  <meta property="og:description" content="Winterlock's app in Chrome's side panel. The zip is reproducible: the same commit and tools give the same bytes.">
+  <meta property="og:description" content="Try Winterlock 0.3.0 on Sepolia. Download the extension, verify it and load it in Chromium. Test funds only.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../design/tokens.css">
   <link rel="stylesheet" href="../design/base.css">
@@ -59,7 +59,8 @@
       <div class="wrap stack">
         <p class="t-label">Browser extension 0.3.0</p>
         <h1 id="page-title">Winterlock in your browser</h1>
-        <p class="t-lead">The extension is Winterlock's app in Chrome's side panel. It holds this browser's signing keys for your Safes, and proposes, confirms and sends their transactions through a relayer. Sites use it as their wallet, in the same browser or over WalletConnect. The admin key, which adds and replaces those keys, lives on your board or an offline phone; to try Winterlock, it can start in the browser and move to a device later.</p>
+        <p class="t-lead">Create a personal Safe and try a transfer in Chrome’s side panel. Use a fresh browser profile, new test words and Sepolia test funds only.</p>
+        <p>Version 0.3.0 stores signing keys in this profile without a wallet password. <a href="../hardware-wallet/#experiments">Compare offline admin options.</a></p>
       </div>
     </section>
 
@@ -92,11 +93,11 @@
               <li>Pin Winterlock in the toolbar. Its button opens the app in the side panel.</li>
             </ol>
             <div class="stack stack--sm">
-              <h3>An update keeps your keys</h3>
+              <h3>Updating an existing setup</h3>
               <ul class="ruled-list">
-                <li><b>To update,</b> replace the folder's files with the new version's, then click the reload arrow on Winterlock's card in <code>chrome://extensions</code>.</li>
-                <li><b>Never click Remove.</b> Removing the extension deletes what it stores, this browser's keys among them. You would pair the browser again with your board, and the relayer would set it up again for each Safe.</li>
-                <li><b>The ID stays the same</b> wherever the folder is, so what the extension stores carries over from one version to the next.</li>
+                <li><b>For compatible updates,</b> replace the folder's files with the new version's, then click the reload arrow on Winterlock's card in <code>chrome://extensions</code>.</li>
+                <li><b>Keep the extension installed.</b> Removing it deletes this browser’s keys and signing history.</li>
+                <li><b>Moving from 0.2.x?</b> Version 0.3.0 cannot manage the earlier signer. Keep the old profile and use new words in a fresh profile for 0.3.0.</li>
               </ul>
             </div>
           </div>
@@ -110,13 +111,19 @@
           <h2 id="h-need">What you need</h2>
           <ul class="ruled-list">
             <li><b>Chrome, Edge or Brave, on a computer.</b> The tests run in Chromium.</li>
-            <li><b>An admin device</b> for the admin key's 12 words, which signs each change of keys: the board with firmware 0.4.0 (<a href="../board/">put it on your board</a>), or the <a href="https://github.com/winterlock-eth/winterlock/releases/tag/android-v0.3.0" rel="noopener noreferrer">Android admin app</a> on a phone kept offline. To try Winterlock first, the admin key can start in the browser: the extension then moves it to the board or the phone, with new words, when you're ready.</li>
-            <li><b>A Safe on Sepolia</b> whose signers add your signer address to it, or none: the extension makes you a Winterlock Wallet, a Safe of your own. The relayer sends its transactions, and the Safe pays it back from its balance; before you sign, the extension shows the most the relayer can be paid. On Sepolia the relayer sets up your signer for free, and gives a new Safe 2 test USDC to start, while it has some: no faucet needed.</li>
+            <li><b>Choose an admin device.</b> Start in this browser or keep admin approvals on an <a href="../hardware-wallet/#android">offline Android phone</a> or an <a href="../board/">ESP32 with firmware 0.4.0</a>. The browser signs transactions.</li>
+            <li><b>Choose a Safe.</b> Make your own or join a test Safe. The Sepolia relayer offers free setup and 2 test USDC per new Safe while supplies last. Check the maximum fee before signing.</li>
           </ul>
         </div>
         <div class="stack">
-          <h2 id="h-inside">What is in it</h2>
-          <p class="prose">The app as it is built for the web, in a Manifest V3 extension. Its only permission is the side panel; a small script on web pages offers the wallet to sites (EIP-6963) and passes their requests to the side panel, where you answer them. Its Content Security Policy allows scripts only from the extension itself, and it loads nothing from other servers: it talks to the RPC endpoints, the relayer and Safe's service you use, and, once you connect a site over WalletConnect, to WalletConnect's relay. WalletConnect's telemetry and its Verify service are switched off. The source is in <code>app/</code>, the extension's own files in <code>app/extension/</code>.</p>
+          <h2 id="h-inside">Your first test</h2>
+          <ol class="step-list">
+            <li>Write down the new admin words in order and pass the backup check. Keep these words separate from every real wallet.</li>
+            <li>Choose <b>Make my Winterlock Wallet</b>. You can receive at the new address before the first transfer deploys your Safe.</li>
+            <li>Use a different Sepolia address you control as the recipient. Check the network, amount, fee and destination before you approve. Confirm the recipient’s balance afterward.</li>
+          </ol>
+          <h3>How the extension connects</h3>
+          <p class="prose">This Manifest V3 extension uses the side panel. A page script offers the wallet to sites. Scripts load locally. See <a href="privacy/">privacy</a> for network requests, WalletConnect and data retention.</p>
         </div>
       </div>
     </section>
@@ -136,7 +143,7 @@ npm ci
 WC=$(unzip -p ~/Downloads/winterlock-extension-0.3.0.zip 'winterlock-extension-0.3.0/assets/index-*.js' | grep -oE '"[0-9a-f]{32}"' | tr -d '"')
 RUSTUP_TOOLCHAIN=1.98.1 RELAYER_URL=https://relayer.offbearin.gs VITE_WALLETCONNECT_PROJECT_ID=$WC npm run extension:zip
 cat release-extension/SHA256SUMS</code></pre>
-          <p class="prose t-small t-muted">The last command prints the SHA-256 above. The relayer's address is part of the build, and so is the WalletConnect project ID, as in every WalletConnect wallet's code: a rebuild needs the same ones. The third line reads the ID from the zip you downloaded (change the path to where it is). How the zip is packed, and why, is in <code>app/scripts/pack-extension.mjs</code>.</p>
+          <p class="prose t-small t-muted">The last command prints the SHA-256 above. Two local builds matched, including a clean checkout. Reproduction on a second machine remains open. The relayer's address is part of the build, and so is the WalletConnect project ID, as in every WalletConnect wallet's code: a rebuild needs the same ones. The third line reads the ID from the zip you downloaded (change the path to where it is). How the zip is packed, and why, is in <code>app/scripts/pack-extension.mjs</code>.</p>
         </div>
       </div>
     </section>
@@ -146,7 +153,7 @@ cat release-extension/SHA256SUMS</code></pre>
         <h2 id="h-caveats" class="sr-only">Caveats</h2>
         <div class="columns">
           <div class="note note--pending">
-            <p><b>For testnets.</b> The signer contract is on Sepolia only, and neither the extension nor the contract is audited.</p>
+            <p><b>Sepolia only.</b> The extension and signer contracts are unaudited.</p>
           </div>
           <div class="note">
             <p>The extension isn't in the Chrome Web Store: you load it by hand, and Chrome doesn't update it. This page names the newest build.</p>
@@ -170,10 +177,11 @@ cat release-extension/SHA256SUMS</code></pre>
             </svg>
             <span>Winterlock</span>
           </a>
-          <p class="t-small t-muted">Research prototype: audit under way, not audited yet, on Sepolia only.</p>
+          <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
           <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+          <a href="../hardware-wallet/">Hardware wallet</a>
           <a href="../board/">Board firmware</a>
           <a href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Telegram</a>
           <a href="https://github.com/winterlock-eth/winterlock/blob/main/SECURITY.md" rel="noopener noreferrer">Security policy</a>

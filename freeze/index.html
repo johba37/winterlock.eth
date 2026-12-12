@@ -474,6 +474,7 @@
           <p class="docs__group">Set up</p>
           <ul class="docs__list">
             <li><a href="../extension/">The extension</a></li>
+            <li><a href="../hardware-wallet/">Hardware wallet</a></li>
             <li><a href="../board/">The board</a></li>
           </ul>
         </nav>
@@ -486,9 +487,9 @@
         <header class="stack">
           <p class="t-label">A scenario</p>
           <h1 id="page-title" class="t-display">The freeze</h1>
-          <p class="t-lead">What would happen to an account if someone could compute private keys from public keys before Ethereum has moved off elliptic-curve keys: step by step, for six kinds of account.</p>
+          <p class="t-lead">Compare six account types if Ethereum were to retire ECDSA after a break.</p>
           <div class="note">
-            <p>A scenario, not a plan. Nothing below has been adopted, and whether to freeze at all is disputed. It follows the published proposals as of 6 December 2026, our tests of Safe, and our own estimates where marked. The proposals are still changing.</p>
+            <p>Draft EIP-8425 is a scenario. Its adoption is uncertain. This table assumes no modules or other paths around a Safe’s signers. <a href="../freeze-or-fork/">Compare with a planned upgrade.</a></p>
           </div>
         </header>
 
@@ -505,31 +506,30 @@
             <section class="step" aria-labelledby="s1">
               <span class="t-label">Step 01</span>
               <h2 id="s1">It starts quietly</h2>
-              <p class="gist">Keys whose public key is known get computed, the largest accounts first.</p>
-              <p>Each key costs time or money to compute, so the largest accounts whose public key is known go first. A computed key signs exactly as the owner does: nobody can tell a theft from a transfer.</p>
+              <p class="gist">Exposed public keys become a risk.</p>
+              <p>A signature made with a recovered key looks genuine. We can’t predict which accounts would be affected first.</p>
               <button class="toggle" type="button" aria-expanded="false" data-more="More" data-less="Less">More</button>
             </section>
             <section class="step" aria-labelledby="s2">
               <span class="t-label">Step 02</span>
               <h2 id="s2">The chain keeps running</h2>
-              <p class="gist">No off switch: nothing in the protocol stops the thefts until a fork is ready.</p>
-              <p>There is no off switch: blocks keep coming. Even halting finality would take the keys behind about a third of all staked ETH. Nothing in the protocol stops the thefts until a fork is ready.</p>
+              <p class="gist">Transactions continue.</p>
+              <p>A break in ECDSA would not automatically change Ethereum’s transaction rules.</p>
               <button class="toggle" type="button" aria-expanded="false" data-more="More" data-less="Less">More</button>
             </section>
             <section class="step" aria-labelledby="s3">
               <span class="t-label">Step 03 · The fork</span>
               <h2 id="s3">The freeze</h2>
-              <p class="gist">A hard fork refuses ordinary accounts’ signatures. No rollback in the current draft.</p>
-              <p>A hard fork refuses the signatures ordinary accounts use (secp256k1) from a set time on, and removes ecRecover, the check contracts use for them. The current draft, <span class="nb">EIP-8425</span>, does not roll back: what was taken before is very likely gone.</p>
-              <p class="when">When, our estimate: days after the thefts are recognised, if the fork is built and tested beforehand; weeks to months as things stand.</p>
+              <p class="gist">The draft rejects ECDSA transactions.</p>
+              <p>It also removes <code>ecRecover</code>, which Safe uses for ECDSA. Earlier transfers remain final.</p>
               <button class="toggle" type="button" aria-expanded="false" data-more="More" data-less="Less">More</button>
             </section>
             <section class="step" aria-labelledby="s4">
               <span class="t-label">Step 04</span>
               <h2 id="s4">The queue</h2>
-              <p class="gist">Frozen accounts come back one at a time, each with a proof: by the draft’s numbers, about 29,000 a day.</p>
-              <p>Frozen accounts come back one at a time, each with a proof that its owner knows the recovery phrase. By the draft’s numbers a proof is 223 KB and its transaction about 14.3 million gas: at today’s block size (60 million gas) four fill a block, some 29,000 accounts a day. A million accounts take about five weeks.</p>
-              <p class="when">An account made from an imported private key can’t make the proof, and a hardware wallet may have no prover.</p>
+              <p class="gist">Eligible accounts must prove control of their seed.</p>
+              <p>Proofs compete for block space. Recovery time depends on demand, gas limits and the final design.</p>
+              <p class="when">A private key alone cannot produce a seed proof.</p>
               <button class="toggle" type="button" aria-expanded="false" data-more="More" data-less="Less">More</button>
             </section>
           </div>
@@ -546,18 +546,18 @@
             <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="say">Blocks as usual. Thefts look like ordinary transfers.</span></div>
             <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="say">Blocks keep coming, and so do thefts.</span></div>
             <div class="cell"><span class="at">Step 03 · The freeze</span><span class="say">Ordinary accounts’ signatures refused, ecRecover gone. No rollback in the current draft.</span></div>
-            <div class="cell"><span class="at">Step 04 · The queue</span><span class="say">Recovery proofs, four to a block at today’s 60 million gas.</span></div>
+            <div class="cell"><span class="at">Step 04 · The queue</span><span class="say">Recovery proofs compete for block space.</span></div>
           </div>
 
           <div class="row">
             <div class="lane">
               <h3 class="lane__title"><span>Key account that has signed</span></h3>
-              <p>It has sent a transaction or signed a message, so its public key is known: exposed, in the check’s words. An account upgraded with <span class="nb">EIP-7702</span> belongs here too: its delegation takes no power from the key.</p>
+              <p>A published signature reveals the public key. An EIP-7702 delegation still leaves the original key active.</p>
             </div>
             <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Can be taken</span><span class="say">Its private key can be computed from the public key.</span></div>
             <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Can be taken</span><span class="say">Until the freeze.</span></div>
-            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Frozen</span><span class="say">Its own key can no longer sign: what’s left can’t move, and what was taken stays taken. The exception is an <span class="nb">EIP-7702</span> delegation: it stays callable, so any other key its code accepts keeps working, a thief’s included, until the owner’s proof replaces that code.</span></div>
-            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Back after a proof</span><span class="say">A proof of its recovery phrase puts new wallet code, with a new kind of key, at the same address. With only a private key and no phrase, there is no way back. Nor if a thief put wallet code on the address before the freeze: the draft ends recovery there.</span></div>
+            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Frozen</span><span class="say">Delegated code may still accept other keys.</span></div>
+            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Conditional recovery</span><span class="say">A seed proof may restore control at the same address. Some code changes end eligibility.</span></div>
             <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
           </div>
 
@@ -569,55 +569,55 @@
             <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Not known yet</span><span class="say">No public key to compute from.</span></div>
             <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Not known yet</span><span class="say">Until it signs anything: the first signature reveals the key.</span></div>
             <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Frozen</span><span class="say">Frozen like every key account, with all it holds.</span></div>
-            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Back after a proof</span><span class="say">The same queue and the same proof. Until then it holds only while it never signs.</span></div>
+            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Back after a proof</span><span class="say">Eligibility depends on how the key was created. Keeping the public key private does not guarantee recovery.</span></div>
             <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
           </div>
 
           <div class="row">
             <div class="lane">
               <h3 class="lane__title"><span>Smart account with a passkey</span></h3>
-              <p>A passkey signs for it. A passkey is an elliptic-curve key too, on another curve (<span class="nb">P-256</span>); this row assumes the same method computes it. The account stores the passkey’s public key from the day it’s set up, signed or not.</p>
+              <p>Assume the passkey’s stored P-256 public key is vulnerable too.</p>
             </div>
             <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Can be taken</span><span class="say">Its private key can be computed from the stored public key.</span></div>
             <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Can be taken</span><span class="say">And past the freeze.</span></div>
-            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Not frozen</span><span class="say">The draft keeps passkey (<span class="nb">P-256</span>) checks, and some of these accounts, Coinbase Smart Wallet among them, can check passkeys in their own code, which removing a precompile doesn’t touch. A computed key keeps signing.</span></div>
-            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Can still be taken</span><span class="say">The recovery proof is for keys made from a recovery phrase, and a passkey isn’t one. The draft’s answer is a second signature of another kind, required with the passkey’s, and required before the passkey’s key is computed: after that, a thief can change the account’s rules too.</span></div>
+            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Still active</span><span class="say">The draft keeps P-256 checks.</span></div>
+            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Still at risk</span><span class="say">A passkey alone lacks seed recovery. Independent authorization would need to be in place beforehand.</span></div>
             <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
           </div>
 
           <div class="row">
             <div class="lane">
-              <h3 class="lane__title"><span>Safe or smart account with key signers</span></h3>
+              <h3 class="lane__title"><span>Safe with ECDSA signers</span></h3>
               <p>Its signers are key accounts. Every signer who has signed for it has a known public key.</p>
             </div>
             <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Can be taken</span><span class="say">Once enough signers’ keys to meet the threshold can be computed.</span></div>
             <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Can be taken</span><span class="say">Until the freeze.</span></div>
             <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Locked · tested</span><span class="say">It checks its signers with ecRecover, so no signer’s signature counts any more.</span></div>
-            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Back after proofs</span><span class="say">Once enough signers have recovered their own addresses and act from them; that last part is tested. Safe and Kernel allow it; an account that only takes signatures has no way back.</span></div>
+            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Back after proofs</span><span class="say">Enough signers must recover their addresses and approve on chain.</span></div>
             <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
           </div>
 
           <div class="row">
             <div class="lane">
-              <h3 class="lane__title"><span>Safe whose threshold needs a hash-based signer</span></h3>
+              <h3 class="lane__title"><span>Safe with a mixed threshold</span></h3>
               <p>Key signers and at least one hash-based signer; the key signers can’t meet the threshold alone.</p>
             </div>
             <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Keys alone can’t sign</span><span class="say">Computed keys don’t meet the threshold.</span></div>
             <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Keys alone can’t sign</span><span class="say">Still, until the freeze.</span></div>
-            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Locked · tested</span><span class="say">Unless the hash-based signers alone meet the threshold.</span></div>
-            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Back after proofs</span><span class="say">Once enough key signers have recovered their addresses and act from them; that last part is tested.</span></div>
+            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Depends on threshold</span><span class="say">Approvals require enough hash-based signers to meet the threshold without ECDSA.</span></div>
+            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Back after proofs</span><span class="say">Recovered signers can contribute the missing approvals on chain.</span></div>
             <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
           </div>
 
           <div class="row">
             <div class="lane">
               <h3 class="lane__title"><span>Safe or smart account with hash-based signers only</span></h3>
-              <p>Every signer checks a hash-based signature. Winterlock signers are this kind: test networks only, audit under way, not audited yet.</p>
+              <p>Winterlock tests these signers on Sepolia.</p>
             </div>
             <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Nothing to compute</span><span class="say">Elliptic-curve keys give nothing to sign with.</span></div>
             <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Nothing to compute</span><span class="say">The same.</span></div>
-            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Keeps working · tested</span><span class="say">No ecRecover in its signers’ checks. Someone with an account on a new kind of key has to send the transaction and pay for it.</span></div>
-            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>No proof needed</span><span class="say">Nothing to recover.</span></div>
+            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Signatures verified</span><span class="say">The current relayer would stop. A compatible sender must pay gas.</span></div>
+            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>No seed proof</span><span class="say">The signers remain usable for approvals.</span></div>
             <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
           </div>
         </div>
@@ -643,14 +643,11 @@
           <summary class="disclosure__summary"><h2 id="sources-title">What this rests on</h2></summary>
           <div class="disclosure__body">
             <ol class="sources-list">
-              <li>Vitalik Buterin, <a href="https://ethresear.ch/t/how-to-hard-fork-to-save-most-users-funds-in-a-quantum-emergency/18901" rel="noopener noreferrer">“How to hard-fork to save most users’ funds in a quantum emergency”</a>, ethresear.ch, 9 March 2024. Its first step was a rollback: “Revert all blocks after the first block where it’s clear that large-scale theft is happening.”</li>
-              <li><a href="https://eips.ethereum.org/EIPS/eip-8425" rel="noopener noreferrer">EIP-8425, “Quantum Freeze and Account Recovery”</a>, a draft created 27 September 2026, as it stood on 6 December: secp256k1 signatures refused, ecRecover removed, recovery by a proof of the wallet seed. A proof is 222,668 bytes; verifying it costs 2,000,000 gas, and its bytes bring the transaction to about 14.3 million. Proving took 17 min 38 s and 7 GB on an Apple M2 Max; a hardware wallet may have no prover. It keeps P-256 checks: “P-256 alone remains vulnerable to quantum forgery.” Existing EIP-7702 delegations “remain callable”. “Users may be unable to withdraw assets if the only withdrawal path relies on ecRecover.” Activating it is “a separate decision”, <a href="https://ethereum-magicians.org/t/eip-8425-quantum-freeze-and-account-recovery/29770" rel="noopener noreferrer">disputed in its discussion</a>.</li>
-              <li>The DAO, 2016: drained from 17 June, forked on 20 July at block 1,920,000 by moving the funds, with no rollback. Part of the network stayed on the old chain.</li>
-              <li>Safe v1.4.1 and v1.5.0, and Kernel v3.3 with its ECDSA validator, tested by us with ecRecover removed: key signers locked; back by approvals from recovered signer addresses (Safe) or by calls from them (Kernel); hash-based signers and validators unaffected (<a href="https://github.com/winterlock-eth/winterlock/blob/pre-cleanup-2026-12/contracts/test/integration/SafeWinterlockOwner.t.sol" rel="noopener noreferrer">the Safe tests</a>, <a href="https://github.com/winterlock-eth/winterlock/blob/main/contracts/test/integration/SafeAdminOwner.t.sol" rel="noopener noreferrer">AdminOwner’s</a> and <a href="https://github.com/winterlock-eth/winterlock/blob/pre-cleanup-2026-12/contracts/test/integration/KernelWinterlock.t.sol" rel="noopener noreferrer">the Kernel tests</a>, “the freeze”).</li>
-              <li>Passkey accounts, from their code: Coinbase Smart Wallet stores a passkey owner’s public key (<a href="https://github.com/coinbase/smart-wallet/blob/main/src/MultiOwnable.sol" rel="noopener noreferrer">MultiOwnable.sol</a>), and its <a href="https://github.com/base/webauthn-sol/blob/main/src/WebAuthn.sol" rel="noopener noreferrer">WebAuthn library</a> tries the P-256 precompile and falls back to checking in contract code. Safe’s passkey signer is created with the public key (<a href="https://github.com/safe-global/safe-modules/blob/main/modules/passkey/contracts/SafeWebAuthnSignerFactory.sol" rel="noopener noreferrer">SafeWebAuthnSignerFactory.sol</a>).</li>
-              <li>The queue: 60 million gas a block on Ethereum today ÷ 14,269,590 gas for the smallest recovery transaction (the draft’s own figure, set by its 222,760 bytes) = 4 a block, × 7,200 blocks a day ≈ 28,800. The draft defines no batched proofs; the 2024 post proposes them.</li>
-              <li>The rows about Safes and smart accounts leave out modules, which can move an account’s funds without its signers.</li>
-              <li>Our estimates: which keys go first, and how long a fork takes.</li>
+              <li><a href="https://eips.ethereum.org/EIPS/eip-8425">Draft EIP-8425</a> covers retirement, seed proof eligibility, delegations and P-256.</li>
+              <li>In these examples an EIP-7702 delegation can leave other ways to spend in place. Recovery depends on the original seed, key derivation path and account code. Read the draft’s eligibility rules before drawing conclusions about an individual address.</li>
+              <li>We tested <a href="https://github.com/winterlock-eth/winterlock/blob/main/contracts/test/integration/SafeAdminOwner.t.sol">Safe 1.4.1 and 1.5.0</a> with <code>ecRecover</code> disabled. The simulation used a sender that a real freeze would reject. See <a href="https://github.com/winterlock-eth/winterlock/blob/main/docs/claims.md#what-nothing-covers-yet">remaining gaps</a>.</li>
+              <li>For examples of passkeys in contract code see <a href="https://github.com/coinbase/smart-wallet/blob/main/src/MultiOwnable.sol">Coinbase Smart Wallet</a> and <a href="https://github.com/safe-global/safe-modules/blob/main/modules/passkey/contracts/SafeWebAuthnSignerFactory.sol">Safe’s passkey signer</a>.</li>
+              <li>The Safe recovery test starts with control of the recovered signer addresses. It exercises approval from those addresses. It does not implement the proposed seed-proof system.</li>
             </ol>
           </div>
         </details>
@@ -672,10 +669,11 @@
             </svg>
             <span>Winterlock</span>
           </a>
-          <p class="t-small t-muted">Research prototype: audit under way, not audited yet, on Sepolia only.</p>
+          <p class="t-small t-muted">Sepolia prototype · Audit in progress · Test funds only</p>
         </div>
         <nav class="footer-links" aria-label="Footer">
           <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+          <a href="../hardware-wallet/">Hardware wallet</a>
           <a href="../board/">Board firmware</a>
           <a href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Telegram</a>
           <a href="https://github.com/winterlock-eth/winterlock/blob/main/SECURITY.md" rel="noopener noreferrer">Security policy</a>
