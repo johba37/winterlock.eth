@@ -11,7 +11,8 @@
 //   - typed data addressed to the member's own wallet: refused in plain words, and the site hears
 //     why with the same code as for the SafeTx (#81);
 //   - an unlimited permit asked as a message: no Sign button, a hold that is a secondary button,
-//     Reject first; its fields named, the typed data in full folded (#80, #81);
+//     Reject first; its fields named, the typed data in full folded (#80, #81); one line before
+//     the buttons, what a permit is folded with the EIP-1271 note (#92, #94);
 //   - a dapp on Winterlock's list of those that don't take a Safe's signature (one put there for
 //     the test): the note with its source, and the ordinary Sign button.
 // Needs anvil. Spends nothing.
@@ -96,10 +97,17 @@ test.describe('the message screen’s guards', () => {
     await expect(tid(page, 'dapp-hash-like')).toContainText('This message is 32 bytes long, the length of a hash.')
     await expect(tid(page, 'dapp-sign')).toHaveCount(0)
     await expect(tid(page, 'dapp-no-1271')).toHaveCount(0)
-    await expect(tid(page, 'dapp-signature-note')).toHaveText(
-      'The site gets your wallet’s signature (EIP-1271): anyone the site shows it to can check that your wallet signed this message. This browser’s key signs it. Before the site gets it, Winterlock asks your wallet’s contract whether the signature holds: a read that costs nothing and sends no transaction.',
-    )
+    // the EIP-1271 note: one line in view, the rest folded (#94, point 3)
+    const signatureNote = tid(page, 'dapp-signature-note')
+    await expect(signatureNote.locator('summary')).toHaveText('The site gets your wallet’s signature (EIP-1271)')
+    await expect(signatureNote).not.toHaveAttribute('open')
+    await expect(tid(page, 'dapp-signature-more')).toBeHidden()
     await snap(page, '1-hash-like')
+    await signatureNote.locator('summary').click()
+    await expect(tid(page, 'dapp-signature-more')).toHaveText(
+      'Anyone the site shows it to can check that your wallet signed this message. This browser’s key signs it. Before the site gets it, Winterlock asks your wallet’s contract whether the signature holds: a read that costs nothing and sends no transaction.',
+    )
+    await signatureNote.locator('summary').click()
     const hold = tid(page, 'dapp-sign-hold')
     await expect(hold).toHaveText('Hold to sign anyway')
     // a click is too short: nothing starts, and the button says how long to hold (#81)
@@ -238,6 +246,13 @@ test.describe('the message screen’s guards', () => {
     await expect(tid(page, 'permit-no-change')).toHaveText(
       'The site uses the signature with the amount it asked for, so the amount can’t be changed here. If you don’t want to allow an unlimited amount, reject it.',
     )
+    // that is its one line before the buttons: what a permit is, folded with the EIP-1271 note (#92, point 3)
+    await expect(tid(page, 'permit-line')).toHaveCount(0)
+    await expect(tid(page, 'permit-facts')).toBeHidden()
+    await expect(tid(page, 'permit-facts')).toHaveText(
+      'A permit is a signature, not a transaction: once signed, it can be used until its deadline without asking you again. No queue shows it, since it isn’t a transaction. Many tokens take a permit only from an ordinary account’s key and refuse a Safe’s signature.',
+    )
+    await expect(tid(page, 'dapp-signature-note').locator('summary')).toHaveText('The site gets your wallet’s signature (EIP-1271)')
     await expect(tid(page, 'dapp-buttons')).toHaveAttribute('data-hold', 'unlimited')
     await expect(tid(page, 'dapp-sign')).toHaveCount(0)
     const permitHold = tid(page, 'dapp-sign-hold')

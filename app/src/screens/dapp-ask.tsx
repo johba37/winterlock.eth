@@ -40,7 +40,7 @@ import { suppliesIn } from '../lib/approvals'
 import { refuseTakeover } from '../lib/takeover'
 import { isMade, isSoloSafe, soloSafe } from '../lib/solo'
 import { ErrorLine, Explorer, Panel, Progress, Screen, ShortAddr, go, useAction } from '../ui'
-import { ApprovalEdit, ApprovalWarnings, notApproval, usePermitReads } from './approvals'
+import { ApprovalEdit, ApprovalWarnings, PermitFacts, notApproval, usePermitReads } from './approvals'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { noteTokens } from '../lib/held-tokens'
@@ -96,11 +96,13 @@ export const TEXTS = {
   meansShared: (n: number, of: number) => `It needs ${n} of its ${of} owners: a site’s transactions are proposed here, and nothing moves until enough owners confirm them.`,
   /** the request's panel title ("From your wallet", "Sign as your wallet"), and the connected sites ("sees your wallet") */
   wallet: 'your wallet',
-  /** a message's note (EIP-1271; data-testid="dapp-signature-note") */
-  signature: (who: 'site' | 'dapp', wallet: boolean) =>
+  /** a message's note (EIP-1271; data-testid="dapp-signature-note"): one line in view, the fold's
+   * summary, and the rest in the fold (#92 point 3, #94 point 3) */
+  signature: (who: 'site' | 'dapp', wallet: boolean) => (wallet ? `The ${who} gets your wallet’s signature (EIP-1271)` : `The ${who} gets this Safe’s signature (EIP-1271)`),
+  signatureMore: (who: 'site' | 'dapp', wallet: boolean) =>
     wallet
-      ? `The ${who} gets your wallet’s signature (EIP-1271): anyone the ${who} shows it to can check that your wallet signed this message. This browser’s key signs it. Before the ${who} gets it, Winterlock asks your wallet’s contract whether the signature holds: a read that costs nothing and sends no transaction.`
-      : `The ${who} gets this Safe’s signature (EIP-1271): anyone the ${who} shows it to can check that this Safe signed this message. This browser’s key signs it. Before the ${who} gets it, Winterlock asks the Safe’s contract whether the signature holds: a read that costs nothing and sends no transaction.`,
+      ? `Anyone the ${who} shows it to can check that your wallet signed this message. This browser’s key signs it. Before the ${who} gets it, Winterlock asks your wallet’s contract whether the signature holds: a read that costs nothing and sends no transaction.`
+      : `Anyone the ${who} shows it to can check that this Safe signed this message. This browser’s key signs it. Before the ${who} gets it, Winterlock asks the Safe’s contract whether the signature holds: a read that costs nothing and sends no transaction.`,
   /** data-testid="relayer-cost" with data-debt="create" */
   creating: 'creating your wallet and setting up your owner on it',
   /** data-testid="create-first" */
@@ -474,9 +476,14 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       {account}
       {message(false)}
       <MessageNotes a={a} />
-      <p class="muted small" data-testid="dapp-signature-note">
-        {TEXTS.signature(a.via ? 'dapp' : 'site', wallet)}
-      </p>
+      {/* one line in view, the rest folded; a permit's facts too (#92 point 3, #94 point 3) */}
+      <details class="small" data-testid="dapp-signature-note">
+        <summary class="muted">{TEXTS.signature(a.via ? 'dapp' : 'site', wallet)}</summary>
+        <div class="fold muted">
+          {w.view.typed?.permit && <PermitFacts permit={w.view.typed.permit} reads={reads} />}
+          <p data-testid="dapp-signature-more">{TEXTS.signatureMore(a.via ? 'dapp' : 'site', wallet)}</p>
+        </div>
+      </details>
       <ErrorLine error={act.error} />
       {act.busy ? <Progress step={act.step} started={act.started} /> : <MessageButtons a={a} reads={reads} onSign={sign} />}
     </Panel>

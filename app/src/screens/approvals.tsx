@@ -69,7 +69,14 @@ export const TEXTS = {
   oneTransfer: 'after one transfer',
   /** Permit2 batches with more than one end: after each token (data-testid="permit-detail") */
   detailEnds: (date: string) => `, until ${date}`,
-  /** an unlimited permit (data-testid="permit-no-change"); `who`: "site" or "dapp" */
+  /** a permit's one line before the buttons (#92 point 3): a limited permit's (data-testid="permit-line"),
+   * the rest in the signature's fold (PermitFacts) */
+  permitIs: 'A permit is a signature, not a transaction: once signed, it can be used until its deadline without asking you again.',
+  /** in the signature's fold (data-testid="permit-facts"), after permitIs where the line in view is noChange */
+  noQueue: 'No queue shows it, since it isn’t a transaction.',
+  ownerKey: 'Many tokens take a permit only from an ordinary account’s key and refuse a Safe’s signature.',
+  /** an unlimited permit's one line before the buttons, in place of permitIs (data-testid="permit-no-change");
+   * `who`: "site" or "dapp" */
   noChange: (who: string) => `The ${who} uses the signature with the amount it asked for, so the amount can’t be changed here. If you don’t want to allow an unlimited amount, reject it.`,
   /** the button that puts the site's amount back, link-style (data-testid="approval-reset") */
   reset: 'Use the requested amount',
@@ -583,15 +590,30 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
           {w}
         </p>
       ))}
-      {unlimited && (
+      {/* one line before the buttons, the rest in the signature's fold (PermitFacts, #92 point 3) */}
+      {unlimited ? (
         <p class="small" data-testid="permit-no-change">
           {TEXTS.noChange(props.who ?? 'site')}
         </p>
+      ) : (
+        <p class="muted small" data-testid="permit-line">
+          {TEXTS.permitIs}
+        </p>
       )}
-      <p class="muted small">
-        A permit is a signature, not a transaction: once signed, it can be used until its deadline without asking you again, and no queue shows it.
-        {(p.kind === 'eip2612' || p.kind === 'dai') && ' Many tokens take a permit only from an ordinary account’s key and refuse a Safe’s signature.'}
-      </p>
     </div>
+  )
+}
+
+/** What a permit is, past PermitView's one line, in the signature's fold (screens/dapp-ask.tsx):
+ * the whole of it where that line is the unlimited permit's. */
+export function PermitFacts(props: { permit: Permit; reads: PermitReads }) {
+  const p = props.permit
+  const unlimited = permitUnlimited(p, suppliesIn(props.reads.tokens))
+  return (
+    <p data-testid="permit-facts">
+      {unlimited && `${TEXTS.permitIs} `}
+      {TEXTS.noQueue}
+      {(p.kind === 'eip2612' || p.kind === 'dai') && ` ${TEXTS.ownerKey}`}
+    </p>
   )
 }
