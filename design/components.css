@@ -326,7 +326,10 @@
   border-spacing: 0;
 }
 
+/* The caption, what the table compares and when it was read, sits under the table, before the
+   legend line and any note; it stays the table's caption, so a screen reader names the table by it. */
 .table caption {
+  caption-side: bottom;
   padding-block: var(--space-3);
   text-align: start;
   font-size: var(--text-small);
@@ -355,7 +358,8 @@
   border-bottom-color: var(--text-main);
 }
 
-.table tbody tr:last-child > * {
+/* The wrap's rule closes the table; a caption under it keeps the last row's rule above it. */
+.table:not(:has(> caption)) tbody tr:last-child > * {
   border-bottom: 0;
 }
 
@@ -383,6 +387,27 @@
   position: static;
   background: none;
   border-inline-end: 0;
+}
+
+/* A group's units switch (.table-switch, below) goes in a header row of its own, under the group's
+   columns: one <td> spanning them (.table__units), so the switch is never read as a header, and the
+   other headers span this row too (rowspan="3"). The headers above the switch take no rule; while
+   the switch shows, the other headers keep their words on the line of the headers above it.
+   <tr><td colspan="2" class="table__units"><span class="table-switch" …>…</span></td></tr> */
+.table thead .table__units {
+  padding-block: 0;
+  border-bottom-color: var(--text-main);
+}
+
+.table thead tr:has(+ tr > .table__units) > th {
+  vertical-align: bottom;
+  border-bottom: 0;
+}
+
+.table thead:has(.table__units .table-switch:not([hidden])) th[rowspan]::after {
+  content: "";
+  display: block;
+  height: var(--target);
 }
 
 /* Tips in a table: a header's tip asks the column's question and says what each answer means; a
@@ -426,19 +451,14 @@
   font-weight: var(--weight-semibold);
 }
 
-/* The best answer in its column: lit, in amber. Among the rows being compared (never a reference
-   row), the cell with the best answer shows it in the light: its state chip filled with amber as a
-   yes chip is, or its figure's bar in amber; the cell itself takes no wash. A small tab of light
-   marks the cell's top corner, at the slant, and it says so in words to a screen reader. Ties share
-   it; no cell is lit when the best answer is a no or not known. Write each column's order of
-   answers down beside the table. One line under the table says what it means, with the same mark
-   (.table-best-key).
+/* The best answer in its column: lit, in amber alone. Among the rows being compared (never a
+   reference row), the cell with the best answer shows it in the light: its state chip filled with
+   amber as a yes chip is, or its figure's bar in amber; the cell itself takes no wash and no mark,
+   and it says so in words to a screen reader. Ties share it; no cell is lit when the best answer is
+   a no or not known. Write each column's order of answers down beside the table. One line under the
+   table says what the amber means, its key a small amber chip with no words (.table-best-key).
    <td class="table__best">…the answer…<span class="sr-only"> Best in this column</span></td>
    <p class="table-best-legend"><span class="table-best-key" aria-hidden="true"></span>Best answer in its column</p> */
-.table td.table__best {
-  position: relative;
-}
-
 .table td.table__best .state-mark--chip {
   border-color: var(--state-amber);
   background: var(--state-amber);
@@ -447,18 +467,6 @@
 
 .table td.table__best .table-bar rect {
   fill: var(--state-amber);
-}
-
-.table td.table__best::after,
-.table-best-key::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: var(--space-2);
-  width: var(--space-3);
-  height: var(--space-2);
-  background: var(--text-amber);
-  transform: skewX(var(--slant));
 }
 
 .table-best-legend {
@@ -471,23 +479,23 @@
 }
 
 .table-best-key {
-  position: relative;
   flex: none;
-  width: var(--space-8);
-  height: var(--space-6);
+  width: var(--space-6);
+  height: var(--space-4);
   border-radius: var(--radius);
   background: var(--state-amber);
 }
 
-/* Figures in one of two units, as a transaction's cost in gas or in dollars: a switch in the
-   group's header, two buttons of which the one shown is pressed, lit as an open reveal is. The
-   page's script flips aria-pressed and the figures; write the switch hidden, and show it once the
-   script has what the second unit needs. The choice lasts for the page view. It changes only how
-   the table shows its figures; a choice an action follows is .choice (4), a view .tabs (25).
+/* Figures in one of two units, as a transaction's cost in gas or in dollars: a small switch under
+   the group's columns (.table__units, above), two buttons of which the one shown is pressed, lit as
+   an open reveal is. Each button is still a whole 44 px target; what shows of it is --space-7 high,
+   in the small size, its borders above and below clear and its fill kept inside them. The page's
+   script flips aria-pressed and the figures; write the switch hidden, and show it once the script
+   has what the second unit needs. The choice lasts for the page view. It changes only how the table
+   shows its figures; a choice an action follows is .choice (4), a view .tabs (25).
    <span class="table-switch" role="group" aria-label="Show the cost in" hidden><button type="button" class="btn btn--quiet" aria-pressed="true">Gas</button><button type="button" class="btn btn--quiet" aria-pressed="false">$<span class="sr-only"> (dollars)</span></button></span> */
 .table-switch {
   display: flex;
-  margin-top: var(--space-1);
 }
 
 .table-switch[hidden] {
@@ -496,8 +504,10 @@
 
 .table-switch .btn {
   min-width: var(--target);
-  padding-inline: var(--space-2);
-  font-size: var(--text-label);
+  padding: 0 var(--space-2);
+  border-block-width: calc((var(--target) - var(--space-7)) / 2);
+  background-clip: padding-box;
+  font-size: var(--text-small);
   color: var(--text-muted);
 }
 
@@ -4428,4 +4438,248 @@ select.input:focus {
   .switch__input::before {
     transition: none;
   }
+}
+
+/* =============================================================================================
+   33. The shot stack (12 Dec): up to three screens of the extension, each as wide as Chrome's side
+   panel, standing one behind the other in 2.5D, as product shots. A screen is a mockup rebuilt in
+   HTML from the extension's own markup and these components, with sample data, in a frame like
+   the side panel's (.side-shot: Chrome's bar with the # mark and the name, then the screen, cropped
+   at --shot-h); a caption under the stack says it is a mockup. The front screen is sharp; each
+   place back stands --stack-depth further away, smaller in the perspective and under a veil of the
+   stratum (--stack-veil), as the mountain's far range is palest; each casts a flat shade, hard
+   edged (--shot-shade). The screens are turned a little about the upright (--stack-turn), never at
+   the slant. Each keeps its place across and only its depth changes, so a screen never moves out
+   from under the pointer. With visuals/shots.js: hovering a screen with a mouse or pen brings it
+   forward while the pointer stays; a click, a tap or keyboard focus brings it forward to stay; the
+   others stand back by their distance from it, on --duration-stack and --ease. Each screen is one
+   picture to a screen reader (role="img", its words in aria-label) and takes keyboard focus; what
+   it shows is inert. Below 28rem of width, and with reduced motion, the screens stand flat side
+   by side in a row that scrolls a screen at a time, smaller on a phone (--shot-zoom-narrow) so the
+   next one shows. Without JavaScript the screens stand as written (data-depth), and hover or focus
+   brings one forward.
+   <figure class="shot-stack" data-shot-stack>
+     <div class="shot-stack__stage">
+       <div class="shot-stack__item" data-depth="0">
+         <div class="side-shot stratum--snow" tabindex="0" role="img" aria-label="Home: …">
+           <div class="side-shot__chrome" aria-hidden="true"><svg class="side-shot__mark" viewBox="0 0 32 32">…</svg>Winterlock</div>
+           <div class="side-shot__screen" inert><div class="screen-bar">…</div><div class="body">…</div></div>
+         </div>
+       </div>
+       <div class="shot-stack__item" data-depth="1">…</div>
+       <div class="shot-stack__item" data-depth="2">…</div>
+     </div>
+     <figcaption class="t-small t-muted">A mockup …</figcaption>
+   </figure>
+   Inside a screen, .body, .panel, .panel__title and .spaced lay it out as the extension's own
+   styles do, a .screen-foot as the body's last child sits at the frame's foot, and the wallet
+   home's figure takes the side panel's size (--text-h1-floor). A screen's light, played by
+   shots.js when it comes forward on screen (in the row: when it scrolls into view): a figure with
+   data-shot-play="count" counts up from 0 in four steps a beat (0.34 s) apart, once a page; an
+   .addr-blocks with data-shot-play="light" lights its blocks in amber one after another, each for
+   a beat; a .btn--hold with data-shot-play="hold" fills as a hold does, then shows its done label
+   (data-s="done") for 1.6 s. Nothing plays by itself again, no character changes more than 3
+   times a second, and with reduced motion nothing plays.
+   ============================================================================================= */
+
+.shot-stack {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  min-width: 0;
+}
+
+/* The row: on a phone or in a narrow column, and with reduced motion. */
+.shot-stack__stage {
+  display: flex;
+  gap: var(--space-5);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  padding: var(--space-1) var(--space-4) var(--space-4) var(--space-1);
+}
+
+.shot-stack__item {
+  position: relative;
+  flex: none;
+  scroll-snap-align: start;
+  zoom: var(--shot-zoom-narrow);
+}
+
+@container (min-width: 28rem) {
+  .shot-stack__item {
+    zoom: normal;
+  }
+}
+
+/* The stack: one behind the other, in perspective. --step is the place each screen keeps across,
+   narrower where the column is. */
+@media (prefers-reduced-motion: no-preference) {
+  @container (min-width: 28rem) {
+    .shot-stack__stage {
+      --step: min(var(--stack-step), (100cqi - var(--panel-narrow) - 2 * var(--rule-w) - var(--space-3)) / 2);
+      position: relative;
+      display: block;
+      width: calc(var(--panel-narrow) + 2 * var(--rule-w) + 2 * var(--step));
+      height: calc(var(--shot-h) + 2 * var(--space-5));
+      margin-inline: auto;
+      padding: 0;
+      overflow: visible;
+      perspective: var(--stack-perspective);
+    }
+
+    .shot-stack__item {
+      --d: 0;
+      position: absolute;
+      top: var(--space-5);
+      left: 0;
+      z-index: 3;
+      transform: translateZ(calc(var(--d) * -1 * var(--stack-depth))) rotateY(var(--stack-turn));
+      transition: transform var(--duration-stack) var(--ease);
+    }
+
+    .shot-stack__item:nth-child(2) {
+      left: var(--step);
+    }
+
+    .shot-stack__item:nth-child(3) {
+      left: calc(2 * var(--step));
+    }
+
+    .shot-stack__item[data-depth="1"] {
+      --d: 1;
+      z-index: 2;
+    }
+
+    .shot-stack__item[data-depth="2"] {
+      --d: 2;
+      z-index: 1;
+    }
+
+    /* Without the script, hover and focus bring a screen forward. */
+    .shot-stack:not(.is-live) .shot-stack__item:is(:hover, :focus-within) {
+      --d: 0;
+      z-index: 4;
+    }
+
+    .shot-stack__item:not([data-depth="0"]) .side-shot {
+      cursor: pointer;
+    }
+
+    /* The veil: the stratum's own colour over a screen standing back. */
+    .shot-stack__item::after {
+      content: "";
+      position: absolute;
+      inset: 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) 0;
+      z-index: 1;
+      background: var(--surface);
+      opacity: calc(var(--d) * var(--stack-veil));
+      pointer-events: none;
+      transition: opacity var(--duration-stack) var(--ease);
+    }
+  }
+}
+
+/* A screen in a frame like the side panel's. It carries the snow context (.stratum--snow), so the
+   extension's components inside read the side panel's inks on any stratum. */
+.side-shot {
+  --text-h1: var(--text-h1-floor);
+  display: flex;
+  flex-direction: column;
+  width: calc(var(--panel-narrow) + 2 * var(--rule-w));
+  height: var(--shot-h);
+  overflow: hidden;
+  border: var(--rule-w) solid var(--field-edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-main);
+  box-shadow: var(--space-3) var(--space-3) 0 var(--shot-shade);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  text-align: start;
+}
+
+.side-shot__chrome {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--space-8);
+  padding-inline: var(--space-3);
+  border-bottom: var(--rule-w) solid var(--rule);
+  background: var(--stratum-snow-alt);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-small);
+  color: var(--text-main);
+}
+
+.side-shot__mark {
+  display: block;
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+}
+
+.side-shot__screen {
+  container-type: inline-size;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The extension's own layout (app/src/styles.css), inside a screen. */
+.side-shot .body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-4) var(--space-3);
+}
+
+.side-shot .body:has(> .screen-foot) {
+  padding-bottom: 0;
+}
+
+.side-shot .body > .screen-foot {
+  margin: auto calc(-1 * var(--space-3)) 0;
+}
+
+.side-shot .panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.side-shot .panel__title {
+  font-family: var(--font-display);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-h3);
+  letter-spacing: var(--tracking-h3);
+  color: var(--heading-color);
+}
+
+.side-shot .spaced {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* A block of an address, lit by its light (data-shot-play="light"). */
+.side-shot .addr-blocks__group {
+  transition: background-color var(--duration) var(--ease), color var(--duration) var(--ease);
+}
+
+.side-shot .addr-blocks__group.is-lit,
+.side-shot .addr-blocks__group.is-lit .addr-blocks__prefix {
+  background: var(--state-amber);
+  color: var(--state-amber-ink);
 }
