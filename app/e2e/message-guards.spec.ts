@@ -94,9 +94,8 @@ test.describe('the message screen’s guards', () => {
 
     // 32 bytes: warned, held to sign
     const h = await ask(page, site, safe, 'personal_sign', [toHex(crypto.getRandomValues(new Uint8Array(32))), safe])
-    await expect(tid(page, 'dapp-bar')).toContainText(`${site} asks for a signature`)
     await toPanel(page)
-    await expect(page.locator('h1')).toHaveText('A site asks for a signature')
+    await expect(tid(page, 'dapp-ask').locator('h1')).toHaveText('A site asks for a signature')
     await expect(tid(page, 'dapp-hash-like')).toContainText('This message is 32 bytes long, the length of a hash.')
     await expect(tid(page, 'dapp-sign')).toHaveCount(0)
     await expect(tid(page, 'dapp-no-1271')).toHaveCount(0)
@@ -158,11 +157,14 @@ test.describe('the message screen’s guards', () => {
       domain: { chainId: 11155111, verifyingContract: '0x1FD721fE2C564fFcf6Ef60ac7514fca1FeA056A2' },
       message: { to: owner, value: '0', data: '0x', operation: 1, safeTxGas: '0', baseGas: '0', gasPrice: '0', gasToken: zeroAddress, refundReceiver: zeroAddress, nonce: '0' },
     }
+    // asked while the member types on another screen: the request waits under the bar, which says
+    // it won't be signed (#94, point 1)
+    await page.evaluate(() => (location.hash = '#/settings'))
+    await tid(page, 'book-address-input').click()
     const t = await ask(page, site, safe, 'eth_signTypedData_v4', [safe, JSON.stringify(tx)])
-    // the bar on the screen behind says it won't be signed, before the panel opens (#94, point 1)
     await expect(tid(page, 'dapp-bar')).toContainText(`${site} asked for a signature Winterlock doesn’t give`)
     await toPanel(page)
-    await expect(page.locator('h1')).toHaveText('A site asked for a signature Winterlock doesn’t give')
+    await expect(tid(page, 'dapp-ask').locator('h1')).toHaveText('A site asked for a signature Winterlock doesn’t give')
     // a refusal from the start: its heading, reason and Close in view, the request folded (#81)
     const refusal = tid(page, 'dapp-refusal')
     await expect(refusal.locator('h2')).toHaveText('Winterlock doesn’t sign this')
