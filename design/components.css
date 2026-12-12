@@ -4698,10 +4698,12 @@ select.input:focus {
      </div>
      <figcaption class="t-small t-muted">A mockup …</figcaption>
    </figure>
-   Inside a screen, .body, .panel, .panel__title and .spaced lay it out as the extension's own
-   styles do, a .screen-foot as the body's last child sits at the frame's foot, and a heading at
-   h1 takes the side panel's size (--text-h1-floor); the wallet home's figure reads the hero's own
-   width (--text-figure), so it shows at the side panel's size too. A screen's light, played by
+   Inside a screen, .body, .panel, .panel__title, .spaced, Receive's band (.receive-band: the code
+   and the address on sky, the address a step larger) and a token's amount at the body's size lay
+   it out as the extension's own styles do, a .screen-foot as the body's last child sits at the
+   frame's foot, and a heading at h1 or h2 takes the side panel's size (--text-h1-floor,
+   --text-h2-floor), as a leading summary's amount does; the wallet home's figure reads the hero's
+   own width (--text-figure), so it shows at the side panel's size too. A screen's light, played by
    shots.js when it comes forward on screen (in the row: when it scrolls into view): a figure with
    data-shot-play="count" counts up from 0 in four steps a beat (0.34 s) apart, once a page; an
    .addr-blocks with data-shot-play="light" lights its blocks in amber one after another, each for
@@ -4816,6 +4818,7 @@ select.input:focus {
    extension's components inside read the side panel's inks on any stratum. */
 .side-shot {
   --text-h1: var(--text-h1-floor);
+  --text-h2: var(--text-h2-floor);
   display: flex;
   flex-direction: column;
   width: calc(var(--panel-narrow) + 2 * var(--rule-w));
@@ -4890,8 +4893,8 @@ select.input:focus {
 
 .side-shot .panel__title {
   font-family: var(--font-display);
-  font-size: var(--text-body);
-  font-weight: var(--weight-semibold);
+  font-size: var(--text-h3);
+  font-weight: var(--weight-bold);
   line-height: var(--leading-h3);
   letter-spacing: var(--tracking-h3);
   color: var(--heading-color);
@@ -4901,6 +4904,24 @@ select.input:focus {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+.side-shot .token-row__amount {
+  font-size: var(--text-body);
+}
+
+/* Receive: the code and the address in a band of sky, edge to edge
+   (<div class="receive-band stratum stratum--sky stratum--panel stratum--flush stratum--grain
+   stratum--bleed">), the address a step larger. */
+.side-shot .receive-band {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding-block: var(--space-6);
+}
+
+.side-shot .receive-band .addr-blocks {
+  font-size: var(--text-lead);
 }
 
 /* A block of an address, lit by its light (data-shot-play="light"). */

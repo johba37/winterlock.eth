@@ -149,7 +149,8 @@
   --text-h1: clamp(var(--text-h1-floor), 3.6vw, 3rem);
   --leading-h1: 1.08;
   --tracking-h1: -0.02em;
-  --text-h2: clamp(1.5rem, 2.4vw, 2.125rem);
+  --text-h2-floor: 1.5rem; /* --text-h2 in a narrow window, as in Chrome's 320 px side panel: the shot stack's screens set it */
+  --text-h2: clamp(var(--text-h2-floor), 2.4vw, 2.125rem);
   --leading-h2: 1.14;
   --tracking-h2: -0.015em;
   --text-h3: 1.25rem;
