@@ -140,7 +140,9 @@
   --weight-semibold: 600;
   --weight-bold: 700;
 
-  --text-display: clamp(2.125rem, 5vw, 4.125rem);
+  --text-display-floor: 2.125rem; /* --text-display in a narrow window, as in Chrome's 320 px side panel */
+  --text-display: clamp(var(--text-display-floor), 5vw, 4.125rem);
+  --text-figure: max(var(--text-display-floor), min(var(--text-display), 11cqi)); /* the wallet home's balance figure (components.css, 30): the display size, at most 11 % of the hero's width, so a 320 px side panel, the shot stack and the reference page's frames show it at the floor whatever the window */
   --leading-display: 1.04;
   --tracking-display: -0.025em;
   --text-h1-floor: 2rem; /* --text-h1 in a narrow window, as in Chrome's 320 px side panel: the shot stack's screens set it */
@@ -189,6 +191,7 @@
   --docs-sidebar: 15.5rem; /* width of the desktop docs sidebar */
   --mark-size: 28px;
   --mark-size-sm: 22px; /* compact # mark inside the extension screen bar */
+  --mark-panel: 10rem; /* the turning mark (V-42) in a band of a side-panel screen (.hero-mark--panel): half the band, at most this */
   --bands-h: 52px;
   --bands-h-small: 20px;
   --slab-max: 26rem;
