@@ -187,7 +187,7 @@ test.describe('AdminOwner: the relayer’s queue, with Safe’s service away', (
     await ca.close()
 
     // B finds it in the relayer's queue, confirms it, and has it executed
-    await b.p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await b.p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
     const item = b.p.locator(`[data-testid="queue-item"][data-hash="${h1}"]`)
     await expect(item).toBeVisible({ timeout: 30_000 })
     await expect(item.getByTestId('not-at-service')).toContainText('Only in the relayer’s queue')

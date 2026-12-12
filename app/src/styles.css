@@ -307,6 +307,31 @@ details:not(.disclosure) > summary {
   grid-template-columns: auto minmax(0, 1fr) auto;
 }
 
+/* ---- The home (screens/safe.tsx): the balance, Send and Receive, then rows ------------------- */
+
+/* The balance: amounts in mono, at a heading's size. */
+.balance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  font-family: var(--font-mono);
+  font-size: var(--text-h3);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
+  font-variant-numeric: tabular-nums;
+  color: var(--heading-color);
+}
+
+.send-receive {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.home-rows > .disclosure {
+  border-top: 0;
+}
+
 /* ---- QR codes, the owner's address and the camera -------------------------------------------- */
 
 .qr-box {

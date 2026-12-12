@@ -109,7 +109,7 @@ test.describe('AdminOwner: transactions through the relayer', () => {
       h2,
     )
     confirmAs(h2, await other.sign({ hash: h2 }))
-    await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
     await expect(page.locator(`[data-testid="queue-item"][data-hash="${h2}"]`)).toBeVisible({ timeout: 30_000 })
     await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${h2}`)
     await tid(page, 'confirm').click()

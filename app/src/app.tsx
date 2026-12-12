@@ -220,12 +220,17 @@ function Home() {
   return chosen ? <SafeHome chain={chosen.chain} safe={chosen.safe} /> : <AdminHome />
 }
 
-/** A Safe's screen at the top, with the sites connected to it and WalletConnect under it. */
+/** A Safe's home, with the sites connected to it and WalletConnect in a row that opens. */
 function SafeHome(props: { chain: number; safe: `0x${string}` }) {
   return (
     <SafeScreen key={`${props.chain}/${props.safe}`} chain={props.chain} safe={props.safe}>
-      <ConnectedSites here={{ chain: props.chain, safe: props.safe }} />
-      <WalletConnectPanel />
+      <details class="disclosure" data-testid="home-sites">
+        <summary class="disclosure__summary">Sites and dapps</summary>
+        <div class="disclosure__body">
+          <ConnectedSites here={{ chain: props.chain, safe: props.safe }} />
+          <WalletConnectPanel />
+        </div>
+      </details>
     </SafeScreen>
   )
 }
@@ -239,5 +244,6 @@ function safePage(p: string[]) {
   if (p[3] === 'owners') return <OwnersScreen key={`${chain}/${safe}/owners`} chain={chain} safe={safe} />
   if (p[3] === 'batch') return <BatchScreen key={`${chain}/${safe}/batch`} chain={chain} safe={safe} />
   if (p[3] === 'receive') return <Receive key={`${chain}/${safe}/receive`} chain={chain} safe={safe} />
+  if (p[3] === 'waiting') return <SafeScreen key={`${chain}/${safe}/waiting`} chain={chain} safe={safe} view="waiting" />
   return <SafeHome key={`${chain}/${safe}`} chain={chain} safe={safe} />
 }

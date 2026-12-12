@@ -104,7 +104,7 @@ test.describe('Two queues that disagree, and the lists the app chooses from', ()
     await relayerLies(p, relayer.url, { ...structuredClone(t1), value: String(parseEther('0.02')) })
 
     // the queue: the fields that hash, 1 of 2
-    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
     const one = p.locator(`[data-testid="queue-item"][data-hash="${h1}"]`)
     await expect(one.getByTestId('queue-count')).toHaveAttribute('data-valid', '1', { timeout: 60_000 })
     await expect(one.getByTestId('queue-hash-differs')).toHaveCount(0)
@@ -129,7 +129,7 @@ test.describe('Two queues that disagree, and the lists the app chooses from', ()
     svc.add(safe, { ...fields, value: String(parseEther('0.003')), nonce: 1 }, hx)
 
     // a new transfer: nonce 0 (open) or 1 (the next free one), nothing at 5 or 6
-    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
     await expect(p.locator(`[data-testid="queue-item"][data-hash="${h5}"]`).getByTestId('queue-count')).toHaveAttribute('data-valid', '0', { timeout: 60_000 })
     await tid(p, 'new-transfer').click()
     await expect(tid(p, 'nonce-choice')).toHaveValue('1', { timeout: 60_000 })

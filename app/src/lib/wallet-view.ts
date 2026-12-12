@@ -16,8 +16,14 @@ export function plainWallet(own: boolean, threshold: number | undefined): boolea
   return own && threshold === 1
 }
 
-/** Whether the "Waiting for signatures" panel shows: always in the full layout; in the short one
- * only while something is pending, or a queue didn't answer. */
-export function showQueue(plain: boolean, pending: number, queueAway: boolean): boolean {
-  return !plain || pending > 0 || queueAway
+/** Whether the home shows the row of what waits ("2 waiting · Review"): while something is pending,
+ * or a queue didn't answer. */
+export function showWaiting(pending: number, queueAway: boolean): boolean {
+  return pending > 0 || queueAway
+}
+
+/** Whether this browser's one-time keys for a Safe run low, so the home shows its key tree: a
+ * tenth of the tree's nonces left, or 16, whichever is more. */
+export function keysLow(left: number, capacity: number): boolean {
+  return left <= Math.max(16, Math.floor(capacity / 10))
 }

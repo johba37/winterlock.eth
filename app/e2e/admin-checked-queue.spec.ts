@@ -68,7 +68,7 @@ test.describe('AdminOwner: a queue’s confirmations, checked here', () => {
     svc.add(safe, { ...fields, value: String(parseEther('0.02')) }, h2)
 
     // the queue: 1 of 2, three listed that don't count; the other one not decoded
-    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
     const one = p.locator(`[data-testid="queue-item"][data-hash="${h1}"]`)
     await expect(one.getByTestId('queue-count')).toHaveAttribute('data-valid', '1', { timeout: 60_000 })
     await expect(one.getByTestId('queue-count')).toContainText('1 of 2 signatures')

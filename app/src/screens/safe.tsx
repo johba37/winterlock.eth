@@ -18,7 +18,7 @@ import { type Away, queuesFor, transaction } from '../lib/queues'
 import type { Refusal } from '../lib/confirmations'
 import { type Decoded, ERC20_ABI, decode, formatUnits, fromService, parseSignature, parseUnits, safeTx, signatureDevice, tokensOf } from '../lib/safe'
 import type { ServiceTx } from '../lib/service'
-import { Addr, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
+import { Addr, Chevron, ErrorLine, Explorer, Glyph, Panel, Progress, Screen, go, useAction } from '../ui'
 import { ApprovalLine } from './approvals'
 import { BalanceChanges } from './balance-changes'
 import { SafeSettingsView, TakeoverCheck, useSafeSettings } from './guards'
@@ -35,7 +35,7 @@ import { LastKeyGate } from './last-key'
 import { type Hit, listHits, targetsOf } from '../lib/warning-lists'
 import { SelfCall } from './safe-undo'
 import { removesGuard } from '../lib/safe-undo'
-import { defaultAsset, plainWallet, showQueue } from '../lib/wallet-view'
+import { defaultAsset, keysLow, plainWallet, showWaiting } from '../lib/wallet-view'
 
 export function useTokens(chain: number) {
   const app = useApp()
@@ -174,7 +174,7 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
 
 /** A Safe's screen, at the top of the app: the home shows the chosen Safe here, and opening a Safe
  * chooses it (lib/current.ts). `children` come last: the sites connected to it (app.tsx). */
-export function SafeScreen(props: { chain: number; safe: Address; children?: ComponentChildren }) {
+export function SafeScreen(props: { chain: number; safe: Address; children?: ComponentChildren; view?: 'home' | 'waiting' }) {
   const app = useApp()
   const admin = app.adminDevice!
   useEffect(() => {
@@ -265,69 +265,113 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
   const canSign = !!aview?.tree || (!!aview?.toCreate && !aview.problem)
   // the member's own 1-of-1 Safe (lib/solo.ts) is their Winterlock Wallet
   const wallet = isSoloSafe(props.safe, getAddress(admin.owner))
-  // its short layout (lib/wallet-view.ts): the address, balances and Send first, the Safe's details
-  // under one click, warnings as they are; a team Safe keeps the full one. While the Safe is being
-  // read, a wallet counts as one of one.
-  const plain = plainWallet(wallet, state ? state.threshold : 1)
   // the free creation is the first step there: a transfer waits for it
   const createFirst = !!aview?.toCreate && !aview.problem && !!offer?.freeSetups
+  const here = `/safe/${props.chain}/${props.safe}`
   const stateLine = state && !aview?.toCreate && (
     <p class="t-small" data-testid="safe-state">
       {state.threshold} of {state.owners.length} owners, next nonce <code>{state.nonce}</code>, Safe v{state.version}
-      {isOwner && (
-        <>
-          {' · '}
-          <a href={`#/safe/${props.chain}/${props.safe}/owners`} data-testid="go-owners">
-            Owners and threshold
-          </a>
-        </>
-      )}
     </p>
   )
-  const actions = (
-    <div class="actions row">
-      <button type="button" class={plain && createFirst ? 'btn btn--secondary' : 'btn btn--primary'} data-testid="new-transfer" disabled={!canSign} onClick={() => go(`/safe/${props.chain}/${props.safe}/send`)}>
-        New transfer
-      </button>
-      <button type="button" class="btn btn--secondary" data-testid="refresh" onClick={() => setK(k + 1)}>
-        Refresh
-      </button>
-    </div>
-  )
   const relayerAway = away.some((a) => a.source === 'relayer')
-  return (
-    <Screen title={wallet ? 'Winterlock Wallet' : 'Safe'} testid="safe">
-      <Panel>
-        <Addr label={`${wallet ? 'Your Winterlock Wallet' : 'Safe'} on ${c.name}`} value={props.safe} testid="safe-address" full />
-        {!plain && stateLine}
-        {aview && (
-          <p class="t-small" data-testid="safe-balance" data-wei={aview.balance.toString()} data-usdc={usdc?.toString()}>
-            It holds <strong>{fmtEth(aview.balance)} ETH</strong>
-            {usdc !== null && (
-              <>
-                {' '}
-                and <strong>{formatUnits(usdc, 6)} USDC</strong>
-              </>
-            )}
-            .
-          </p>
-        )}
-        {aview && !aview.toCreate && <SafeSettingsView chain={props.chain} safe={props.safe} read={settings} undo={!!aview.tree && !aview.problem} part={plain ? 'rest' : undefined} />}
+  const pending = items?.length ?? 0
+  // the key tree shows on the home only while it runs low, or there is none
+  const treeLow = !!aview && !aview.toCreate && !!aview.isOwner && !aview.problem && (!aview.tree || keysLow(aview.left, aview.capacity))
+
+  // what waits for signatures, on its own screen
+  if (props.view === 'waiting')
+    return (
+      <Screen title="Waiting for signatures" back={here} testid="waiting">
         {loadError && <p class="error">{loadError}</p>}
-        {plain && actions}
-        {plain && aview && !aview.toCreate && (
-          <details data-testid="wallet-details">
-            <summary class="t-small t-muted">Details</summary>
-            {stateLine}
-            <SafeSettingsView chain={props.chain} safe={props.safe} read={settings} part="default" />
-            {aview.isOwner && !aview.problem && aview.tree && (
-              <p class="t-small" data-testid="tree-state" data-left={aview.left}>
-                Key tree: {aview.left} of {aview.capacity} nonces left for this browser on your wallet (nonces {aview.tree.start} to {aview.tree.start + aview.capacity - 1}).
-              </p>
-            )}
-          </details>
+        <section class="panel" data-testid="queue">
+          {items === null && !loadError && <p class="t-muted">Reading the queues…</p>}
+          <QueuesAway away={away} shared={(state?.threshold ?? 1) > 1} />
+          {items?.length === 0 && <p class="t-muted">Nothing pending.</p>}
+          <ul class="list">
+            {items?.map((it) => (
+              <li key={it.hash}>
+                <a class="list-row list-row--link" href={`#${here}/tx/${it.hashOk ? it.hash : it.service.safeTxHash}`} data-testid="queue-item" data-hash={it.hash}>
+                  <span class="list-row__main">
+                    <span class="list-row__eyebrow">
+                      Nonce <span class="mono">{it.tx.nonce.toString()}</span>
+                    </span>
+                    {it.hashOk ? (
+                      <Describe d={it.decoding.decoded} tokens={tokens} safe={props.safe} />
+                    ) : (
+                      <span class="error" data-testid="queue-hash-differs">
+                        The queue’s hash differs from the one computed here, so what it does isn’t shown, and this browser won’t sign it.
+                      </span>
+                    )}
+                    <span class="list-row__meta" data-testid="queue-count" data-valid={it.confirmations}>
+                      {it.confirmations} of {state?.threshold ?? '?'} signatures{it.mine ? ', including yours' : ''}
+                    </span>
+                    <NotCounted n={it.notCounted} />
+                    {(state?.threshold ?? 1) > 1 && <NotAtService held={it.held} onlyRelayer={it.onlyRelayer} />}
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+          <div class="actions row">
+            <button type="button" class="btn btn--primary" data-testid="new-transfer" disabled={!canSign} onClick={() => go(`${here}/send`)}>
+              New transfer
+            </button>
+            <button type="button" class="btn btn--secondary" data-testid="refresh" onClick={() => setK(k + 1)}>
+              Refresh
+            </button>
+          </div>
+        </section>
+      </Screen>
+    )
+
+  // the home: the balance, Send and Receive, what waits, then rows that open
+  return (
+    <Screen title={wallet ? 'Winterlock Wallet' : 'Safe'} testid="safe" switcher>
+      <section class="stack stack--sm" aria-label="Balance">
+        {aview ? (
+          <p class="balance" data-testid="safe-balance" data-wei={aview.balance.toString()} data-usdc={usdc?.toString()}>
+            <span>{fmtEth(aview.balance)} ETH</span>
+            {usdc !== null && <span>{formatUnits(usdc, 6)} USDC</span>}
+          </p>
+        ) : (
+          !loadError && <p class="t-muted">Reading…</p>
         )}
-      </Panel>
+        <div class="send-receive">
+          <button type="button" class={`btn ${createFirst ? 'btn--secondary' : 'btn--primary'}`} data-testid="new-transfer" disabled={!canSign} onClick={() => go(`${here}/send`)}>
+            Send
+          </button>
+          <a class="btn btn--secondary" href={`#${here}/receive`} data-testid="go-receive">
+            Receive
+          </a>
+        </div>
+      </section>
+      {loadError && <p class="error">{loadError}</p>}
+      {showWaiting(pending, relayerAway) && (
+        <ul class="list">
+          <li>
+            <a class="list-row list-row--link" href={`#${here}/waiting`} data-testid="go-waiting" data-count={pending}>
+              <span class="list-row__main">
+                <span class="list-row__title">
+                  {pending > 0 ? (
+                    <span class="state-mark state-mark--pending">
+                      <Glyph id="state-part" />
+                      {pending} waiting
+                    </span>
+                  ) : (
+                    'Waiting for signatures'
+                  )}
+                </span>
+                {relayerAway && <span class="list-row__meta">The relayer’s queue doesn’t answer.</span>}
+              </span>
+              <span class="list-row__side">
+                Review
+                <Chevron />
+              </span>
+            </a>
+          </li>
+        </ul>
+      )}
+      {aview && !aview.toCreate && <SafeSettingsView chain={props.chain} safe={props.safe} read={settings} undo={!!aview.tree && !aview.problem} part="rest" />}
       {aview?.toCreate && (
         <Panel title={`Your Winterlock Wallet, not on ${c.name} yet`} tone={aview.problem ? 'danger' : 'plain'} testid="to-create">
           {aview.problem ? (
@@ -394,11 +438,11 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
           )}
         </Panel>
       )}
-      {aview && !aview.toCreate && aview.isOwner && !aview.problem && !(plain && aview.tree) && (
-        <Panel title="Key tree" tone={aview.tree ? 'plain' : 'warn'} testid="tree-panel">
+      {treeLow && (
+        <Panel title="Key tree" tone="warn" testid="tree-panel">
           {aview.tree ? (
             <p data-testid="tree-state" data-left={aview.left}>
-              {aview.left} of {aview.capacity} nonces left for this browser on this Safe (nonces {aview.tree.start} to {aview.tree.start + aview.capacity - 1}).
+              {aview.left} of {aview.capacity} nonces left for this browser on {wallet ? 'your wallet' : 'this Safe'} (nonces {aview.tree.start} to {aview.tree.start + aview.capacity - 1}).
             </p>
           ) : (
             <>
@@ -412,50 +456,54 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
           )}
         </Panel>
       )}
-      {showQueue(plain, items?.length ?? 0, relayerAway) && (
-        <Panel title="Waiting for signatures" testid="queue">
-          {items === null && !loadError && <p class="t-muted">Reading the queues…</p>}
-          <QueuesAway away={away} shared={(state?.threshold ?? 1) > 1} />
-          {items?.length === 0 && <p class="t-muted">Nothing pending.</p>}
-          <ul class="list">
-            {items?.map((it) => (
-              <li key={it.hash}>
-                <a class="list-row list-row--link" href={`#/safe/${props.chain}/${props.safe}/tx/${it.hashOk ? it.hash : it.service.safeTxHash}`} data-testid="queue-item" data-hash={it.hash}>
-                  <span class="t-small mono">NONCE {String(it.tx.nonce).padStart(3, '0')}</span>
-                  {it.hashOk ? (
-                    <Describe d={it.decoding.decoded} tokens={tokens} safe={props.safe} />
-                  ) : (
-                    <span class="error" data-testid="queue-hash-differs">
-                      The queue’s hash differs from the one computed here, so what it does isn’t shown, and this browser won’t sign it.
-                    </span>
-                  )}
-                  <span class="t-small" data-testid="queue-count" data-valid={it.confirmations}>
-                    {it.confirmations} of {state?.threshold ?? '?'} signatures{it.mine ? ', including yours' : ''}
+      <div class="home-rows">
+        <ul class="list">
+          {isOwner && state && (
+            <li>
+              <a class="list-row list-row--link" href={`#${here}/owners`} data-testid="go-owners">
+                <span class="list-row__main">
+                  <span class="list-row__title">Owners and threshold</span>
+                  <span class="list-row__meta">
+                    {state.threshold} of {state.owners.length} must sign
                   </span>
-                  <NotCounted n={it.notCounted} />
-                  {(state?.threshold ?? 1) > 1 && <NotAtService held={it.held} onlyRelayer={it.onlyRelayer} />}
-                </a>
-              </li>
-            ))}
-          </ul>
-          {!plain && actions}
-        </Panel>
-      )}
-      {!aview?.toCreate &&
-        (wallet ? (
-          <p class="t-muted t-small" data-testid="wallet-is-safe">
-            Your wallet is a Safe contract:{' '}
-            <a href={`${c.safeApp}/home?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener">
-              Safe’s app
-            </a>{' '}
-            shows all its balances and its history.
-          </p>
-        ) : (
-          <p class="t-muted t-small">
-            Balances and history: <a href={`${c.safeApp}/home?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener">Safe’s app</a>.
-          </p>
-        ))}
-      {props.children}
+                </span>
+                <Chevron />
+              </a>
+            </li>
+          )}
+          <li>
+            <a class="list-row list-row--link" href="#/owner" data-testid="go-owner">
+              <span class="list-row__title">Your owner and keys</span>
+              <Chevron />
+            </a>
+          </li>
+          {!aview?.toCreate && (
+            <li>
+              <a class="list-row list-row--link" href={`${c.safeApp}/home?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener" data-testid="wallet-is-safe">
+                <span class="list-row__main">
+                  <span class="list-row__title">Activity and all balances</span>
+                  <span class="list-row__meta">{wallet ? 'In Safe’s app: your wallet is a Safe contract' : 'In Safe’s app'}</span>
+                </span>
+                <Chevron />
+              </a>
+            </li>
+          )}
+        </ul>
+        <details class="disclosure" data-testid="wallet-details">
+          <summary class="disclosure__summary">{wallet ? 'Wallet details' : 'Safe details'}</summary>
+          <div class="disclosure__body">
+            <Addr label={`${wallet ? 'Your Winterlock Wallet' : 'Safe'} on ${c.name}`} value={props.safe} testid="safe-address" full />
+            {stateLine}
+            {aview && !aview.toCreate && <SafeSettingsView chain={props.chain} safe={props.safe} read={settings} part="default" />}
+            {aview?.tree && !treeLow && (
+              <p class="t-small" data-testid="tree-state" data-left={aview.left}>
+                Key tree: {aview.left} of {aview.capacity} nonces left for this browser on {wallet ? 'your wallet' : 'this Safe'} (nonces {aview.tree.start} to {aview.tree.start + aview.capacity - 1}).
+              </p>
+            )}
+          </div>
+        </details>
+        {props.children}
+      </div>
     </Screen>
   )
 }
