@@ -44,6 +44,12 @@ import { factoryProblem, isSoloSafe } from './solo'
 import { sources, staleLogCheck } from './stale'
 import { refuseTakeover } from './takeover'
 
+/** The sentences this file changes (#69), in one place for the wording read. */
+const TEXTS = {
+  notRelayable:
+    'This transaction pays the relayer nothing (its refund goes elsewhere, or there is none): another owner executes it, in Safe’s app, say. Anyone with a funded account can execute it there, you too.',
+}
+
 // --- this browser's key on a chain ---
 
 /** Why this browser signs nothing on the chain now, or null. Read at `block` if given. */
@@ -372,7 +378,7 @@ export async function adminRelay(env: Env, chainId: number, safe: Address, hash:
   if ((await safeTxHash(env.core, chainId, safe, tx)).toLowerCase() !== hash.toLowerCase()) throw new Refused('The proposal’s fields don’t hash to its SafeTx hash: refusing.')
   const { url, terms } = await relayerOf(env)
   if (!paysRelayer(tx, terms.feeAccount))
-    throw new Refused('This transaction pays the relayer nothing (its refund goes elsewhere, or there is none): another owner executes it, in Safe’s app say.')
+    throw new Refused(TEXTS.notRelayable)
   step('Checking each signature with its owner contract')
   const c = await collect(env, chainId, safe, hash, rec)
   if (c.sigs.length < c.threshold) throw new Error(`${c.sigs.length} valid signature${c.sigs.length === 1 ? '' : 's'} of ${c.threshold} needed.`)

@@ -12,7 +12,7 @@ import { isSoloSafe } from '../lib/solo'
 import type { Hex } from '../lib/db'
 import { type Collected, collect, listingHash, type Rejected, safeTxHash } from '../lib/flows'
 import { type Away, queuesFor, transaction } from '../lib/queues'
-import type { Refusal } from '../lib/confirmations'
+import { type Reason, type SignatureView, type Who, invalidListed, signatureView } from '../lib/queue-view'
 import { decode, formatUnits, fromService, parseSignature, signatureDevice, tokensOf } from '../lib/safe'
 import type { ServiceTx } from '../lib/service'
 import { ErrorLine, Explorer, Panel, Progress, Screen, useAction } from '../ui'
@@ -27,18 +27,67 @@ import { ListWarning, useListHits } from './warning-lists'
 import { LastKeyGate } from './last-key'
 import { targetsOf } from '../lib/warning-lists'
 import { removesGuard } from '../lib/safe-undo'
-import { Describe, NotAtService, QueuesAway, useTokens } from './safe-shared'
+import { Describe, FieldsDiffer, NotAtService, QueuesAway, useTokens } from './safe-shared'
 import { relayedLine } from './send'
+import { shortAddress } from '../lib/wallet-view'
 
-/** Why a listed signature doesn't count, in a few words. */
-const NOT_COUNTED: Record<Refusal, string> = {
-  'wrong-hash': 'not checked: the fields don’t match the hash',
-  unreadable: 'not a signature the Safe takes',
-  'not-owner': 'doesn’t count',
-  'no-code': 'no owner contract at this address',
-  invalid: 'not a valid signature of this transaction',
-  'not-approved': 'not approved on chain',
-  duplicate: 'this owner’s signature counts once',
+/** The sentences this file adds or changes (#69), in one place for the wording read. */
+const TEXTS = {
+  /** a signature's tag: short, so that it fits on one line in the 360 px panel */
+  tag: { counts: 'counts', duplicate: 'duplicate', 'not-valid': 'not valid', 'not-checked': 'not checked' },
+  /** what a signature's line says its address is (queue-view.ts's Who) */
+  who: {
+    you: 'you',
+    owner: 'another owner',
+    other: 'not an owner of this Safe',
+    named: 'named by the queue only',
+    'your-owner-address': 'your owner’s address',
+    'owner-address': 'another owner’s address',
+  } satisfies Record<Who, string>,
+  /** the queue lists it under an owner, and it isn't that owner's valid signature */
+  claim: (yours: boolean, owner: string) => (yours ? 'The queue lists it as your owner’s signature, and that claim is false: ' : `The queue lists it as the signature of another owner, ${owner}, and that claim is false: `),
+  /** why it doesn't count: after the claim (lower case), or alone */
+  reason: {
+    duplicate: 'this owner’s signature is listed again, and it counts once.',
+    'wrong-hash': 'not checked, since the fields don’t match the hash.',
+    unreadable: 'the Safe can’t read it as a signature.',
+    'not-owner': 'it is from the address above, which isn’t an owner of this Safe.',
+    'no-code': 'there is no owner contract at this address.',
+    'not-approved': 'this owner hasn’t approved this transaction on chain.',
+    'contract-refuses': 'this owner contract doesn’t take it as a signature of this transaction.',
+    'other-signer': 'it is from the address above, not from that owner.',
+    'no-signer': 'no signer can be recovered from it.',
+  } satisfies Record<Reason, string>,
+  /** a fully signed transaction that doesn't pay the relayer */
+  notRelayable: 'It pays the relayer nothing, so the relayer can’t send it: another owner executes it, in Safe’s app, say. Anyone with a funded account can execute it there, you too.',
+  safeAppQueue: 'The Safe’s queue in Safe’s app',
+  /** fields that don't hash to the hash the entry is listed under */
+  hashDiffers: 'This entry is broken or forged: you can ignore it.',
+  hashDiffersDetail: 'These fields don’t hash to this SafeTx hash, so what they do isn’t shown, and this browser won’t sign them.',
+  /** on such an entry: transactions that count are pending at its nonce */
+  validPending: (n: number, nonce: number) => (n === 1 ? `A valid transaction is pending at nonce ${nonce}: ` : `${n} valid transactions are pending at nonce ${nonce}: `),
+  validPendingLink: (n: number) => (n === 1 ? 'see it' : 'see the queue'),
+  /** before Confirm, where the queue lists signatures for it that aren't valid */
+  forgedTitle: 'Check what it does first',
+  forged: (n: number, all: boolean) =>
+    all
+      ? 'None of the signatures the queue lists for it is valid: whoever posted it may have forged them.'
+      : n === 1
+        ? 'One of the signatures the queue lists for it isn’t valid: whoever posted it may have forged it.'
+        : `${n} of the signatures the queue lists for it aren’t valid: whoever posted it may have forged them.`,
+  forgedKeys: (nonce: number) => `Confirming uses one of this browser’s two one-time keys for nonce ${nonce}. Check what it does before you confirm.`,
+}
+
+/** A tag's tone: a duplicate is harmless, so neutral, not red as a signature that isn't valid. */
+const TAG_TONE = { counts: 'green', duplicate: 'muted', 'not-valid': 'red', 'not-checked': 'muted' } as const
+
+/** One listed signature's line under its address: what the queue claims for it and why it doesn't
+ * count, or nothing for one that counts. */
+function signatureDetail(v: SignatureView): string | null {
+  if (!v.reason) return null
+  const why = TEXTS.reason[v.reason]
+  if (v.forged && v.listedAs) return TEXTS.claim(v.listedRole === 'you', shortAddress(v.listedAs)) + why
+  return why[0].toUpperCase() + why.slice(1)
 }
 
 export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
@@ -113,6 +162,11 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   const keys = useNonceKeys(props.chain, props.safe, t && !rec?.isExecuted ? Number(t.nonce) : null, k)
   const listed = useListHits(null, decoding ? targetsOf(decoding.decoded) : [])
   const mineValid = col?.sigs.some((s) => s.owner.toLowerCase() === admin.owner.toLowerCase())
+  // each listed signature as shown (lib/queue-view.ts), and whether to warn before Confirm
+  const views = col ? col.checked.map((x) => signatureView(x, col.owners, admin.owner)) : null
+  const forged = views ? invalidListed(views) : null
+  // on an entry whose fields don't hash to its hash: the transactions that count at its nonce
+  const validThere = hashOk === false && keys.state === 'ready' && keys.option && !keys.option.next ? (keys.option.hashes ?? []) : []
   const ready = col && t && col.sigs.length >= col.threshold && Number(t.nonce) === col.nonce
   // through the relayer: a transaction that pays it, not handed in yet (or refused before)
   const relayable = !!t && !!feeAccount && paysRelayer(t, feeAccount)
@@ -139,10 +193,20 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
           <Panel>
             <p class="small mono">NONCE {String(t.nonce).padStart(3, '0')}</p>
             {hashOk === false && (
-              <p class="error" data-testid="hash-differs">
-                These fields don’t hash to this SafeTx hash, so what they do isn’t shown, and this browser won’t sign them.
-              </p>
+              <>
+                <p class="error" data-testid="hash-differs">
+                  {TEXTS.hashDiffers}
+                </p>
+                <p class="small muted">{TEXTS.hashDiffersDetail}</p>
+                {validThere.length > 0 && (
+                  <p class="small" data-testid="valid-pending" data-n={validThere.length} data-hash={validThere[0]}>
+                    {TEXTS.validPending(validThere.length, Number(t.nonce))}
+                    <a href={validThere.length === 1 ? `#/safe/${props.chain}/${props.safe}/tx/${validThere[0]}` : `#/safe/${props.chain}/${props.safe}`}>{TEXTS.validPendingLink(validThere.length)}</a>.
+                  </p>
+                )}
+              </>
             )}
+            {hashOk === true && <FieldsDiffer other={rec.otherFields} />}
             {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} />}
             {hashOk === true && <Readable chain={props.chain} safe={props.safe} tx={t} />}
             {hashOk === true && decoding.decoded.kind === 'owners' && !rec.isExecuted && <OwnerChangeChecks chain={props.chain} safe={props.safe} change={decoding.decoded.change} />}
@@ -182,7 +246,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
             <QueuesAway away={away} shared={(col?.threshold ?? 1) > 1} />
             {(col?.threshold ?? 1) > 1 && (
               <p>
-                <NotAtService held={rec.held ?? []} onlyRelayer={(rec.confirmations ?? []).filter((x) => !x.held?.includes('service')).length} />
+                <NotAtService held={rec.held ?? []} signatures={views ?? []} />
               </p>
             )}
             <dl class="kv small">
@@ -212,13 +276,12 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
             {(rec.confirmations ?? []).length === 0 && <p class="muted">None yet.</p>}
             <ul class="list">
               {(col
-                ? col.checked.map((c) => ({ owner: c.signer ?? c.owner ?? '', signature: c.signature, held: !!c.here, check: c }))
-                : (rec.confirmations ?? []).map((cf) => ({ owner: cf.owner, signature: cf.signature, held: false, check: null }))
+                ? col.checked.map((c, i) => ({ owner: c.signer ?? c.owner ?? '', signature: c.signature, held: !!c.here, check: c, v: views![i] }))
+                : (rec.confirmations ?? []).map((cf) => ({ owner: cf.owner, signature: cf.signature, held: false, check: null, v: null }))
               ).map((cf, i) => {
-                // the signer the checks found, else the queue's label for it
-                const named = !!cf.check && !cf.check.signer
-                const you = !named && cf.owner.toLowerCase() === admin.owner.toLowerCase()
-                const owner = !col || col.owners.some((o) => o.toLowerCase() === cf.owner.toLowerCase())
+                // checked: what the line says the address is (lib/queue-view.ts); before, the queue's label for it
+                const v = cf.v
+                const you = v ? v.who === 'you' : cf.owner.toLowerCase() === admin.owner.toLowerCase()
                 let dev_: number | undefined
                 try {
                   if (cf.check?.kind === 'contract' && cf.check.data) dev_ = signatureDevice(cf.check.data)
@@ -226,15 +289,34 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 } catch {
                   /* unknown form */
                 }
+                const detail = v && signatureDetail(v)
                 return (
-                  <li key={`${i}${cf.owner}${cf.held}`} class="item small" data-testid="signature" data-counts={cf.check ? String(cf.check.counts) : undefined} data-why={cf.check?.why}>
+                  <li
+                    key={`${i}${cf.owner}${cf.held}`}
+                    class="item small"
+                    data-testid="signature"
+                    data-counts={cf.check ? String(cf.check.counts) : undefined}
+                    data-why={cf.check?.why}
+                    data-valid={v ? String(v.valid) : undefined}
+                    data-forged={v ? String(v.forged) : undefined}
+                    data-signer={v?.shown}
+                    data-who={v?.who}
+                    data-listed-as={v?.listedAs ?? undefined}
+                    data-listed-role={v?.listedRole ?? undefined}
+                    data-held={v?.held ?? undefined}
+                  >
                     <code>{cf.owner}</code>
                     <span>
-                      {named ? 'named by the queue only' : you ? 'you' : owner ? 'another owner' : 'not an owner of this Safe'}
+                      {v ? TEXTS.who[v.who] : you ? 'you' : 'another owner'}
                       {dev_ !== undefined && you ? `, slot ${dev_}` : ''}
                       {cf.held ? ', kept on this device (the service kept an earlier one)' : ''}{' '}
-                      {cf.check ? cf.check.counts ? <span class="tag green">counts</span> : <span class="tag red">{NOT_COUNTED[cf.check.why!]}</span> : '…'}
+                      {v ? <span class={`tag ${TAG_TONE[v.verdict]}`}>{TEXTS.tag[v.verdict]}</span> : '…'}
                     </span>
+                    {detail && (
+                      <span class="muted" data-testid="signature-detail">
+                        {detail}
+                      </span>
+                    )}
                   </li>
                 )
               })}
@@ -245,6 +327,15 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               </p>
             )}
           </Panel>
+          {/* where Confirm is offered: a warning, not a block */}
+          {!rec.isExecuted && hashOk === true && !mineValid && !refused && forged && (
+            <Panel title={TEXTS.forgedTitle} tone="warn" testid="forged-warning">
+              <p data-n={forged.n} data-all={String(forged.all)} data-testid="forged-warning-line">
+                {TEXTS.forged(forged.n, forged.all)}
+              </p>
+              <p class="small">{TEXTS.forgedKeys(Number(t.nonce))}</p>
+            </Panel>
+          )}
           {!rec.isExecuted && (
             <Panel>
               <ErrorLine error={act.error} />
@@ -276,7 +367,10 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                   )}
                   {ready && feeAccount && !relayable && (
                     <p class="muted small" data-testid="not-relayable">
-                      It pays the relayer nothing, so the relayer can’t send it: another owner executes it, in Safe’s app say.
+                      {TEXTS.notRelayable}{' '}
+                      <a href={`${c.safeApp}/transactions/queue?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener" data-testid="safe-app-queue">
+                        {TEXTS.safeAppQueue}
+                      </a>
                     </p>
                   )}
                   {col && !ready && Number(t.nonce) > col.nonce && <p class="muted small">{wallet ? 'Your wallet' : 'The Safe'} executes nonce {col.nonce} first.</p>}
@@ -285,12 +379,13 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                       Nonce {String(t.nonce)} is used up: another transaction at it was executed, so this one can’t execute any more.
                     </p>
                   )}
-                  {!rejecting && !rejected && decoding.decoded.kind !== 'cancel' && col && Number(t.nonce) >= col.nonce && canCancel(keys) && (
+                  {/* never on an entry whose fields don't hash to its hash (#69): a cancel there would replace what is valid at its nonce */}
+                  {!rejecting && !rejected && hashOk === true && decoding.decoded.kind !== 'cancel' && col && Number(t.nonce) >= col.nonce && canCancel(keys) && (
                     <button type="button" class="secondary" data-testid="reject" onClick={() => setRejecting(true)}>
                       Reject…
                     </button>
                   )}
-                  {!rejecting && !rejected && col && Number(t.nonce) >= col.nonce && <ReplaceAction chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} keys={keys} />}
+                  {!rejecting && !rejected && hashOk === true && col && Number(t.nonce) >= col.nonce && <ReplaceAction chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} keys={keys} />}
                 </div>
               )}
               {rejecting && !act.busy && (
