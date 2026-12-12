@@ -4,7 +4,7 @@
 // account, an account with an EIP-7702 delegation, the member's own Safes. The chain is stand-in
 // answers.
 
-import type { Address } from 'viem'
+import { type Address, HttpRequestError } from 'viem'
 import { describe, expect, it } from 'vitest'
 import { addSafe } from '../src/lib/admin-join'
 import type { Ctx } from '../src/lib/chain'
@@ -310,7 +310,14 @@ describe('why a call failed, as the screens say it (chainErrorReason)', () => {
     expect(chainErrorReason('insufficient funds for gas * price + value')).toBe('funds')
     expect(chainErrorReason('HTTP request failed.')).toBe('endpoint')
     expect(chainErrorReason({ shortMessage: 'Request failed', cause: { name: 'TimeoutError', message: 'took too long' } })).toBe('endpoint')
-    expect(chainErrorReason('Please specify an address in your request or, to remove restrictions, order a dedicated full node here: https://www.allnodes.com')).toBe('other')
+    // the endpoint's refusals, as rpc-errors.ts reads them
+    expect(chainErrorReason('Please specify an address in your request or, to remove restrictions, order a dedicated full node here: https://www.allnodes.com')).toBe('endpoint')
+    expect(chainErrorReason('HTTP request failed. Status: 429')).toBe('endpoint')
+    expect(chainErrorReason('HTTP request failed. Status: 503')).toBe('endpoint')
+    expect(chainErrorReason(new HttpRequestError({ url: 'https://rpc.example', status: 502 }))).toBe('endpoint')
+    // a revert reason is the contract's words, even when they read like an endpoint's
+    expect(chainErrorReason('Execution reverted with reason: too many requests.')).toBe('reverted')
+    expect(chainErrorReason('Something odd happened.')).toBe('other')
     for (const r of ['reverted', 'funds', 'endpoint', 'other'] as const) expect(CHAIN_TEXTS[r]).not.toMatch(/https?:/)
   })
 })

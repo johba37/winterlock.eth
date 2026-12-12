@@ -4,10 +4,12 @@
 // (console.debug) only.
 //
 // It takes an error or the one-line text that chain.ts's `short` made of one (safeCallFails keeps
-// that text). An endpoint's refusal is mapped in more detail by lib/rpc-errors.ts (rpcReason), once
-// that is on main: 'endpoint' here can then say its reason.
+// that text). Whether the endpoint refused is read by lib/rpc-errors.ts (rpcReason), after the
+// contract's refusal and the balance: a revert reason is the contract's words, and may read like an
+// endpoint's.
 
 import { stripUrls } from './chain'
+import { rpcReason } from './rpc-errors'
 
 /** Why a call failed: the contract refused it, the balance isn't enough, the endpoint didn't answer
  * as asked, or something else. */
@@ -36,15 +38,17 @@ function words(e: unknown): string {
 
 const REVERTED = /revert|invalid opcode|out of gas|stack (over|under)flow|bad instruction/i
 const FUNDS = /insufficient (funds|balance)|exceeds the balance|total cost .* exceeds/i
-const ENDPOINT =
-  /HttpRequestError|TimeoutError|HTTP request failed|failed to fetch|fetch failed|network ?error|timed? ?out|took too long|rate.?limit|too many requests|\b429\b|\b5\d\d\b|ECONN(REFUSED|RESET)|ENOTFOUND|socket hang up|connection (refused|reset|closed)|unavailable/i
+/** an HTTP failure in `short`'s one-line text, where rpcReason can't read the status */
+const HTTP_FAILED = /HTTP request failed|\bStatus: [45]\d\d\b|service unavailable/i
 
 /** Why the call failed, from its error or its text; the words themselves go to the developer log. */
 export function chainErrorReason(e: unknown): ChainErrorReason {
   const w = words(e)
-  console.debug('A call to the chain failed:', stripUrls(w))
-  if (REVERTED.test(w)) return 'reverted'
-  if (FUNDS.test(w)) return 'funds'
-  if (ENDPOINT.test(w)) return 'endpoint'
-  return 'other'
+  const own = REVERTED.test(w) ? 'reverted' : FUNDS.test(w) ? 'funds' : null
+  if (own) {
+    console.debug('A call to the chain failed:', stripUrls(w))
+    return own
+  }
+  // the endpoint's refusal, as rpc-errors.ts reads it (it logs the words)
+  return rpcReason(e) !== 'other' || HTTP_FAILED.test(w) ? 'endpoint' : 'other'
 }
