@@ -564,6 +564,15 @@ textarea {
   display: grid;
   gap: 0.5rem;
 }
+/* a queue entry, with its Hide or Unhide under it (#88) */
+.list li.entry {
+  display: grid;
+  gap: 0.2rem;
+}
+.list li.entry > button.link {
+  justify-self: end;
+  font-size: 0.9rem;
+}
 .list a.item,
 .list .item {
   display: grid;

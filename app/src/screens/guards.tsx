@@ -14,7 +14,7 @@ import type { SafeTx } from '../lib/safe'
 import { type SafeSettings, MODULES_PAGE, allDefault, defaultHandler, readSafeSettings } from '../lib/safe-settings'
 import type { UndoAsk } from '../lib/safe-undo'
 import { isSoloSafe } from '../lib/solo'
-import { SIGNED_SELF_CALLS, refuseTakeover } from '../lib/takeover'
+import { RULE_FOLD, SIGNED_SELF_CALLS, refuseTakeover, splitRule } from '../lib/takeover'
 import { Panel } from '../ui'
 import { Names, UndoButton, UndoPanel } from './safe-undo'
 
@@ -27,7 +27,7 @@ const TEXTS = {
    * member's own Safe ("your wallet"), or another ("this Safe") */
   heading: {
     module: (wallet: boolean) =>
-      wallet ? 'A module can make transactions for your wallet without your owner’s signature.' : 'A module can make transactions for this Safe without its owners’ signatures.',
+      wallet ? 'A module can make transactions for your wallet without your signature.' : 'A module can make transactions for this Safe without its owners’ signatures.',
     guard: (wallet: boolean) => `A guard checks each of ${wallet ? 'your wallet’s' : 'this Safe’s'} transactions and can block any of them.`,
     'module-guard': () => 'A module guard checks each transaction a module makes and can block it.',
     handler: (wallet: boolean) => `A fallback handler that isn’t Safe’s default decides what counts as signed by ${wallet ? 'your wallet' : 'this Safe'}.`,
@@ -78,10 +78,20 @@ export function TakeoverCheck(props: { chain: number; safe: Address; tx: SafeTx;
     }
   }, [key])
   if (!why) return null
+  // the refusal's own reason first; the rule it ends with folded under it (#91)
+  const { reason, rule } = splitRule(why)
   return (
-    <p class="error" data-testid="takeover-refused">
-      {why}
-    </p>
+    <>
+      <p class="error" data-testid="takeover-refused">
+        {reason}
+      </p>
+      {rule && (
+        <details class="small" data-testid="takeover-rule">
+          <summary class="muted">{RULE_FOLD}</summary>
+          <p class="small">{rule}</p>
+        </details>
+      )}
+    </>
   )
 }
 
@@ -217,10 +227,14 @@ export function SafeSettingsView(props: { chain: number; safe: Address; read: Se
           }}
         />
       )}
+      {/* the rule folded, all of it (#91) */}
       {!asked && (
-        <p class="muted small" data-testid="undo-rule">
-          {SIGNED_SELF_CALLS}
-        </p>
+        <details class="small" data-testid="undo-rule-fold">
+          <summary class="muted">{RULE_FOLD}</summary>
+          <p class="muted small" data-testid="undo-rule">
+            {SIGNED_SELF_CALLS}
+          </p>
+        </details>
       )}
     </div>
   )

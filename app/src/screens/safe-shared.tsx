@@ -10,15 +10,15 @@ import { type ChainOffer, chainOffer } from '../lib/relayer'
 import { ctxFor } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { tokenInfo } from '../lib/flows'
-import { type Away, RELAYER_QUEUE } from '../lib/queues'
+import type { Away } from '../lib/queues'
 import { type SignatureView, countingOnlyAtRelayer } from '../lib/queue-view'
 import type { Decoded } from '../lib/safe'
-import { SAFE_SERVICE, type Source } from '../lib/service'
+import type { Source } from '../lib/service'
 import { shortAddress } from '../lib/wallet-view'
 import { ApprovalLine } from './approvals'
 import { exactUnits } from '../lib/safe'
 import type { Held } from '../lib/held-tokens'
-import { Amount, ShortAddr } from '../ui'
+import { Amount, Panel, ShortAddr } from '../ui'
 import { callKey } from '../lib/readable'
 import { isSoloSafe } from '../lib/solo'
 import { CallReading, type Reads } from './readable'
@@ -31,10 +31,20 @@ export const TEXTS = {
    * short address of the owner */
   onlyAtRelayer: (who: (string | null)[]) =>
     who.length === 1
-      ? `${who[0] === null ? 'Your owner’s signature' : `Another owner’s signature (${who[0]})`} is only in the relayer’s queue: Safe’s app doesn’t show it, so co-owners who use Safe’s app see one valid signature fewer.`
-      : `${who.length} valid signatures (${who.map((w) => w ?? 'your owner’s').join(', ')}) are only in the relayer’s queue: Safe’s app doesn’t show them, so co-owners who use Safe’s app see ${who.length} fewer.`,
-  /** a queue lists other fields under the hash: `names` the queues */
-  fieldsDiffer: (names: string[]) => `${names.join(' and ')} ${names.length === 1 ? 'lists' : 'list'} other fields under this SafeTx hash. Shown here are the fields that match it.`,
+      ? `${who[0] === null ? 'Your signature' : `Another owner’s signature (${who[0]})`} is only in the relayer’s queue: Safe’s app doesn’t show it, so co-owners who use Safe’s app see one valid signature fewer.`
+      : `${who.length} valid signatures (${who.map((w) => w ?? 'yours').join(', ')}) are only in the relayer’s queue: Safe’s app doesn’t show them, so co-owners who use Safe’s app see ${who.length} fewer.`,
+  /** #88: a queue lists other fields under the hash than those that give it (data-testid="fields-differ",
+   * data-source): the queues by name, never who runs them */
+  queueName: { relayer: 'the relayer’s queue', service: 'Safe’s service' },
+  /** the warning's heading: on the transaction's screen (a box, data-testid="fields-wrong"), or on
+   * the queue's entry (`entry`, a red line) */
+  fieldsWrongTitle: (names: string[], entry: boolean) => {
+    const who = names.join(' and ')
+    return `${who[0].toUpperCase()}${who.slice(1)} ${names.length === 1 ? 'lists' : 'list'} wrong details for ${entry ? 'it' : 'this transaction'}`
+  },
+  fieldsWrong: (n: number) =>
+    `${n === 1 ? 'It lists' : 'They list'} other fields under its SafeTx hash, fields that don’t give that hash. They aren’t shown here, and nothing signed here uses them: what is shown are the fields that match the hash. A queue that does this is broken, or not to be trusted.`,
+  fieldsWrongEntry: 'They aren’t shown, and nothing signed here uses them.',
   /** a raw call nothing describes or names (no data-named) */
   cantSay: 'The app can’t say what it does.',
   /** the fold under a described call: its address, ETH, selector and data (data-testid="raw-call") */
@@ -98,11 +108,12 @@ export function useSafeService(chain: number): boolean | undefined {
   return !offer?.onlyQueue
 }
 
-/** Under a quote's cost, folded: what the member can't act on, its nonce first (#79). */
-export function TxDetails(props: { nonce: bigint; children?: ComponentChildren }) {
+/** Under a quote's cost, folded: what the member can't act on, its nonce first (#79). `summary`:
+ * the fold's name where another "Details" is on the same screen (#91). */
+export function TxDetails(props: { nonce: bigint; summary?: string; children?: ComponentChildren }) {
   return (
     <details class="small" data-testid="tx-details">
-      <summary class="muted">{TEXTS.details}</summary>
+      <summary class="muted">{props.summary ?? TEXTS.details}</summary>
       <dl class="kv">
         <dt>{TEXTS.nonce}</dt>
         <dd>
@@ -310,13 +321,26 @@ export function NotAtService(props: { held: string[]; signatures: SignatureView[
 }
 
 /** Where a queue lists other fields under the transaction's SafeTx hash than the ones shown, which
- * hash to it (queues.ts's mergeChecked): one line. */
-export function FieldsDiffer(props: { other?: Source[] }) {
+ * hash to it (queues.ts's mergeChecked): a warning, as the other refusals are (#88). `panel`: the
+ * transaction's screen, a box of its own; else, on the queue's entry, a red line and a small one. */
+export function FieldsDiffer(props: { other?: Source[]; panel?: boolean }) {
   if (!props.other?.length) return null
+  const names = props.other.map((x) => TEXTS.queueName[x === 'relayer' ? 'relayer' : 'service'])
+  if (props.panel)
+    return (
+      <Panel title={TEXTS.fieldsWrongTitle(names, false)} tone="warn" testid="fields-wrong">
+        <p class="small" data-testid="fields-differ" data-source={props.other.join(' ')}>
+          {TEXTS.fieldsWrong(names.length)}
+        </p>
+      </Panel>
+    )
   return (
-    <span class="small muted" data-testid="fields-differ" data-source={props.other.join(' ')}>
-      {TEXTS.fieldsDiffer(props.other.map((x) => (x === 'relayer' ? RELAYER_QUEUE : SAFE_SERVICE)))}
-    </span>
+    <>
+      <span class="error" data-testid="fields-differ" data-source={props.other.join(' ')}>
+        {TEXTS.fieldsWrongTitle(names, true)}
+      </span>
+      <span class="small muted">{TEXTS.fieldsWrongEntry}</span>
+    </>
   )
 }
 

@@ -126,6 +126,40 @@ export const SIGNED_SELF_CALLS = TEXTS.signedSelfCalls
 
 /** What a call to the Safe itself can do. */
 export const SELF_WHY = 'A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner.'
+
+/** The rule a queue's refusal of a call to the Safe itself ends with: what such a call can do, and
+ * what Winterlock signs of them. The screens fold it under RULE_FOLD, after the refusal's own
+ * reason (#91), with all of its facts. */
+export const SELF_RULE = `${SELF_WHY} ${SIGNED_SELF_CALLS}`
+export const RULE_FOLD = 'What Winterlock signs of a Safe’s calls to itself'
+
+/** A refusal's own reason, and the rule it ends with (SELF_RULE), for the screens to fold. */
+export function splitRule(message: string): { reason: string; rule: string | null } {
+  if (!message.endsWith(` ${SELF_RULE}`)) return { reason: message, rule: null }
+  return { reason: message.slice(0, -SELF_RULE.length - 1), rule: SELF_RULE }
+}
+
+/** A call to the Safe itself in words, by its function's name (`named`), for a site's refusal
+ * (#91); null for one without words here, which the screens show by its name. */
+export function selfCallWords(what: string): string | null {
+  const fn = what.split(' ')[0]
+  const words: Record<string, string> = {
+    addOwnerWithThreshold: 'to add an owner',
+    removeOwner: 'to remove an owner',
+    swapOwner: 'to replace an owner',
+    changeThreshold: 'to change how many owners must sign',
+    enableModule: 'to add a module',
+    disableModule: 'to remove a module',
+    setGuard: 'to set a guard',
+    setModuleGuard: 'to set a module guard',
+    setFallbackHandler: 'to set a fallback handler',
+    setup: 'to set it up again',
+    execTransaction: 'to make another transaction',
+    execTransactionFromModule: 'to make a transaction as a module',
+    approveHash: 'to approve a transaction',
+  }
+  return words[fn] ?? null
+}
 /** Why a dapp's call to the Safe itself is refused, and where the member makes such a change. */
 export const DAPP_SELF = 'Winterlock signs no such call for a site or dapp: owners and threshold change on the Safe’s Owners screen, and modules, guards and the fallback handler are put back on the Safe’s screen.'
 
