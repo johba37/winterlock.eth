@@ -60,12 +60,24 @@ async function setPassword(p: Page, password: string) {
   await t(p, 'password-set').click()
 }
 
+/** Both fields at once, as a password manager fills them: one input event after the other, no
+ * render between. */
+async function fillBothAtOnce(p: Page, password: string) {
+  await p.evaluate((pw) => {
+    for (const id of ['password-new', 'password-again']) {
+      const e = document.querySelector(`[data-testid="${id}"]`) as HTMLInputElement
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(e, pw)
+      e.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+  }, password)
+}
+
 async function unlockWith(p: Page, password: string) {
   await t(p, 'password').fill(password)
   await t(p, 'unlock').click()
 }
 
-test('a password before the setup; a reload locks; a wrong password; lock now; starting again without it', async ({ page, baseURL }) => {
+test('a password before the setup; a reload locks; a wrong password; lock now; starting again without it, from the 12 words', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 430, height: 760 })
   await page.goto(`${baseURL}/#/`)
   await expect(t(page, 'welcome')).toBeVisible()
@@ -77,16 +89,27 @@ test('a password before the setup; a reload locks; a wrong password; lock now; s
 
   await t(page, 'go-setup').click()
   await expect(t(page, 'vault-create')).toBeVisible()
-  await expect(t(page, 'vault-create')).toContainText('The password doesn’t stop malware on this computer')
-  await t(page, 'password-forget-note').locator('summary').click()
-  await expect(t(page, 'password-forget-note')).toContainText('They don’t give back this browser’s own key or its one-time keys')
+  // one sentence first; what the password protects and doesn't (the malware), behind a fold
+  await expect(t(page, 'password-lead')).toBeVisible()
+  await expect(t(page, 'password-what')).not.toHaveAttribute('open')
+  await t(page, 'password-what').locator('summary').click()
+  await expect(t(page, 'password-what')).toHaveAttribute('open')
+  // if you forget it: the practical answer first, the details behind a fold of their own
+  await t(page, 'password-forget-note').locator(':scope > summary').click()
+  await expect(t(page, 'forgot-lead')).toBeVisible()
+  await expect(t(page, 'forgot-details')).not.toHaveAttribute('open')
+  // too short: told on "Set the password", gone as soon as what is typed is long enough
   await setPassword(page, 'short')
-  await expect(t(page, 'error')).toContainText('Use at least 8 characters')
+  await expect(t(page, 'password-problem')).toHaveAttribute('data-problem', 'short')
   await t(page, 'password-new').fill('a good password')
+  await expect(t(page, 'password-problem')).toHaveCount(0)
   await t(page, 'password-again').fill('a good passw0rd')
   await t(page, 'password-set').click()
-  await expect(t(page, 'error')).toHaveText('The two passwords differ.')
-  await setPassword(page, 'a good password')
+  await expect(t(page, 'password-problem')).toHaveAttribute('data-problem', 'differ')
+  await t(page, 'password-again').fill('a good password')
+  await expect(t(page, 'password-problem')).toHaveCount(0)
+  await fillBothAtOnce(page, 'a good password')
+  await t(page, 'password-set').click()
   await expect(t(page, 'setup-choose')).toBeVisible({ timeout: 30_000 })
   const vault = (await raw(page, 'settings', 'vault')).value
   expect(vault).toMatchObject({ v: 1, kdf: 'PBKDF2-SHA-256', iterations: 600_000 })
@@ -100,15 +123,17 @@ test('a password before the setup; a reload locks; a wrong password; lock now; s
   for (let i = 0; i < 3; i++) await t(page, `check-word-${i}`).fill(words[Number(await t(page, `check-word-${i}`).getAttribute('data-position')) - 1])
   await t(page, 'check-submit').click()
   await expect(t(page, 'owner-read')).toBeVisible({ timeout: 60_000 })
+  const owner = await t(page, 'owner-address').getAttribute('data-value')
   await t(page, 'key-next').click()
   await expect.poll(async () => (await raw(page, 'settings', 'adminSetup'))?.sealed, { timeout: 30_000 }).toBeTruthy()
   const pending = await raw(page, 'settings', 'adminSetup')
   expect(pending.value).toBeUndefined()
   expect(JSON.stringify(pending)).not.toContain('adminSeed')
 
-  // a reload locks; a wrong password is told
+  // a reload locks, and the locked screen says why; a wrong password is told
   await page.reload()
   await expect(t(page, 'vault-unlock')).toBeVisible()
+  await expect(t(page, 'lock-reason')).toHaveAttribute('data-reason', 'restart')
   await expect(t(page, 'setup-pair')).toHaveCount(0)
   await unlockWith(page, 'a wrong password')
   await expect(t(page, 'error')).toHaveText('That password is wrong.')
@@ -119,7 +144,9 @@ test('a password before the setup; a reload locks; a wrong password; lock now; s
   await page.goto(`${baseURL}/#/settings`)
   await expect(t(page, 'lock-panel')).toBeVisible()
   await expect(t(page, 'auto-lock')).toHaveValue('60')
+  await expect(t(page, 'auto-lock-saved')).toHaveCount(0)
   await t(page, 'auto-lock').selectOption('10')
+  await expect(t(page, 'auto-lock-saved')).toHaveAttribute('data-value', '10')
   await t(page, 'password-change').locator('summary').click()
   await t(page, 'password-current').fill('a wrong password')
   await t(page, 'password-next').fill('another good password')
@@ -131,6 +158,7 @@ test('a password before the setup; a reload locks; a wrong password; lock now; s
   await expect(t(page, 'password-changed')).toBeVisible({ timeout: 30_000 })
   await t(page, 'lock-now').click()
   await expect(t(page, 'vault-unlock')).toBeVisible()
+  await expect(t(page, 'lock-reason')).toHaveAttribute('data-reason', 'now')
   await unlockWith(page, 'a good password')
   await expect(t(page, 'error')).toHaveText('That password is wrong.')
   await unlockWith(page, 'another good password')
@@ -140,8 +168,12 @@ test('a password before the setup; a reload locks; a wrong password; lock now; s
   // forgotten: the way out deletes everything, after a hold
   await page.reload()
   await expect(t(page, 'vault-unlock')).toBeVisible()
-  await t(page, 'forgot').locator('summary').click()
-  await expect(t(page, 'forgot')).toContainText('Your 12 words give back your admin key')
+  await t(page, 'forgot').locator(':scope > summary').click()
+  await expect(t(page, 'forgot-lead')).toBeVisible()
+  // no record says where the admin key is yet: the lead names the words, the phone and the board
+  await expect(t(page, 'forgot-lead')).toHaveAttribute('data-admin', '')
+  await t(page, 'forgot-details').locator('summary').click()
+  await expect(t(page, 'forgot-details')).toHaveAttribute('open')
   const hold = t(page, 'forget-all')
   await hold.click()
   await expect(t(page, 'vault-unlock')).toBeVisible()
@@ -149,9 +181,24 @@ test('a password before the setup; a reload locks; a wrong password; lock now; s
   await page.mouse.down()
   await page.waitForTimeout(1_900)
   await page.mouse.up()
-  await expect(t(page, 'welcome')).toBeVisible({ timeout: 30_000 })
+  // the next screen says what went and what is needed now; this browser wasn't paired yet: no slot known
+  await expect(t(page, 'keys-deleted')).toBeVisible({ timeout: 30_000 })
+  await expect(t(page, 'keys-deleted-need')).toHaveAttribute('data-admin', '')
+  await expect(t(page, 'keys-deleted-slot')).toHaveAttribute('data-slot', '')
   expect(await raw(page, 'settings', 'vault')).toBeUndefined()
   expect(await raw(page, 'settings', 'adminSetup')).toBeUndefined()
+
+  // set up again from the 12 words: a new password first, then the words, which give the same owner
+  await expect(t(page, 'keys-deleted-restore')).toHaveAttribute('data-to', '/setup/words')
+  await t(page, 'keys-deleted-restore').click()
+  await expect(t(page, 'vault-create')).toBeVisible()
+  await setPassword(page, 'a third good password')
+  await expect(t(page, 'admin-phrase-input')).toBeVisible({ timeout: 30_000 })
+  await t(page, 'admin-phrase-input').fill(words.join(' '))
+  await t(page, 'admin-words-nowhere-else').check()
+  await t(page, 'admin-phrase-submit').click()
+  await expect(t(page, 'owner-read')).toBeVisible({ timeout: 60_000 })
+  await expect(t(page, 'owner-address')).toHaveAttribute('data-value', owner!)
 })
 
 test('a browser set up before keys were encrypted: its keys are sealed once it has a password', async ({ page, baseURL }) => {
@@ -206,6 +253,26 @@ test('a browser set up before keys were encrypted: its keys are sealed once it h
   await expect(t(page, 'vault-unlock')).toBeVisible()
   await unlockWith(page, PASSWORD)
   await expect(t(page, 'first-version-owner')).toBeVisible({ timeout: 30_000 })
+
+  // "Lock" in the switcher's menu, next to Settings: as "Lock now"
+  await t(page, 'safe-switch').click()
+  await expect(t(page, 'menu-settings')).toBeVisible()
+  await t(page, 'menu-lock').click()
+  await expect(t(page, 'vault-unlock')).toBeVisible()
+  await expect(t(page, 'lock-reason')).toHaveAttribute('data-reason', 'now')
+
+  // forgotten, for a browser that was set up: the lead names its admin key, the next screen its slot
+  await t(page, 'forgot').locator(':scope > summary').click()
+  await expect(t(page, 'forgot-lead')).toHaveAttribute('data-admin', 'browser')
+  await t(page, 'forget-all').hover()
+  await page.mouse.down()
+  await page.waitForTimeout(1_900)
+  await page.mouse.up()
+  await expect(t(page, 'keys-deleted')).toBeVisible({ timeout: 30_000 })
+  await expect(t(page, 'keys-deleted-need')).toHaveAttribute('data-admin', 'browser')
+  await expect(t(page, 'keys-deleted-slot')).toHaveAttribute('data-slot', '1')
+  await expect(t(page, 'keys-deleted-restore')).toHaveAttribute('data-to', '/setup/words')
+  expect(await raw(page, 'device', 'this')).toBeUndefined()
 })
 
 test('the auto-lock: an hour without input locks; input keeps it open', async ({ page, baseURL }) => {
@@ -221,4 +288,5 @@ test('the auto-lock: an hour without input locks; input keeps it open', async ({
   await expect(t(page, 'setup-choose')).toBeVisible()
   await page.clock.fastForward('11:00')
   await expect(t(page, 'vault-unlock')).toBeVisible()
+  await expect(t(page, 'lock-reason')).toHaveAttribute('data-reason', 'idle')
 })

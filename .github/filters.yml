@@ -1,0 +1,56 @@
+# The paths each job of the workflows reads (dorny/paths-filter; issue #61): a job runs only when one of its paths
+# changed. tests.yml uses every filter; e2e.yml (the browser specs on main) uses `app`.
+ci: &ci
+  - '.github/workflows/**'
+  - '.github/actions/**'
+  - '.github/scripts/**'
+  - '.github/filters.yml'
+# forge test, with the key verifier's cases from formal/lsf/gen (on the core) and the core's vectors
+contracts:
+  - *ci
+  - 'contracts/**'
+  - '.gitmodules'
+  - 'formal/lsf/gen/**'
+  - 'core/**'
+  - 'device/**'
+rust:
+  - *ci
+  - 'Cargo.toml'
+  - 'Cargo.lock'
+  - 'core/**'
+  - 'device/**'
+  - 'hardware/board-signer/logic/**'
+# the app's WebAssembly (core-wasm, the board's bindings, the admin tool) and what its tests read: the
+# crates' vectors, the Python reference (the local chain, vectors, contracts.json), Safe's release
+# build (contracts/setup.sh), the exposure check's vectors and the proved owner's bytes; the browser
+# specs also run the phone's stand-in (android/testtool's example, on android/rust)
+app:
+  - *ci
+  - 'app/**'
+  - 'extension/**'
+  - 'Cargo.toml'
+  - 'Cargo.lock'
+  - 'core/**'
+  - 'device/**'
+  - 'core-wasm/**'
+  - 'hardware/board-signer/logic/**'
+  - 'hardware/board-signer/wasm/**'
+  - 'android/rust/**'
+  - 'android/testtool/**'
+  - 'signer/**'
+  - 'contracts/setup.sh'
+  - 'contracts/lib/**'
+  - '.gitmodules'
+  - 'exposure/test/vectors/**'
+  - 'formal/owner-evm/AdminOwner.runtime.hex'
+exposure:
+  - *ci
+  - 'exposure/**'
+  - 'fonts/**'
+  - 'core/src/admin.rs'
+  - 'core/tests/vectors/**'
+  - 'signer/winterlock_signer/contracts.json'
+signer:
+  - *ci
+  - 'signer/**'
+  - 'contracts/test/fixtures/**'

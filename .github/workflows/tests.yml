@@ -1,14 +1,17 @@
 # Runs the test suites on a push to any branch, on pull requests, and by hand from the Actions tab: that every file
 # and name docs/claims.md cites exists (docs/check-claims.py), the contracts, the Rust core and the board's logic, the
-# app, the exposure check, and the Python reference. Tests that need a network or keys skip themselves. The relayer is
-# in its own repository (private for now), with its own workflow.
+# app, the exposure check, and the Python reference; and the app's browser specs, the smoke tier (app/e2e/ci.ts; on
+# main, e2e.yml runs them instead). Tests that need a network or keys skip themselves. The relayer is in its own
+# repository (private for now), with its own workflow; this workflow has no access to it, so the browser specs that
+# need its build skip here, and the job's summary names them.
 # Not here: the Android app (Gradle and the NDK; android/README.md) and the core's no_std build for the ESP32
-# (Espressif's toolchain; core/check.sh). The proofs have their own workflow, check-proofs.yml.
+# (Espressif's toolchain; core/check.sh). The proofs have their own workflow, check-proofs.yml; the browser specs'
+# full tier and their runs with the relayer, e2e.yml.
 #
-# A job runs only when a file it reads changed (the `changes` job's filters; issue #61), and every job runs when a
-# workflow changed or when started by hand; `claims`, which reads the whole tree and takes seconds, runs always. What
-# changed: on main, the pushed commits; on another branch, everything since it left main, so a branch's latest run
-# covers all it would merge; on a pull request, the pull request.
+# A job runs only when a file it reads changed (the `changes` job's filters, in .github/filters.yml; issue #61), and
+# every job runs when a workflow changed or when started by hand; `claims`, which reads the whole tree and takes
+# seconds, runs always. What changed: on main, the pushed commits; on another branch, everything since it left main,
+# so a branch's latest run covers all it would merge; on a pull request, the pull request.
 name: tests
 
 on:
@@ -54,57 +57,7 @@ jobs:
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           token: ""
-          filters: |
-            ci: &ci
-              - '.github/workflows/**'
-            # forge test, with the key verifier's cases from formal/lsf/gen (on the core) and the core's vectors
-            contracts:
-              - *ci
-              - 'contracts/**'
-              - '.gitmodules'
-              - 'formal/lsf/gen/**'
-              - 'core/**'
-              - 'device/**'
-            rust:
-              - *ci
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - 'core/**'
-              - 'device/**'
-              - 'hardware/board-signer/logic/**'
-            # the app's WebAssembly (core-wasm, the board's bindings, the admin tool) and what its tests read: the
-            # crates' vectors, the Python reference (the local chain, vectors, contracts.json), Safe's release
-            # build (contracts/setup.sh), the exposure check's vectors and the proved owner's bytes
-            app:
-              - *ci
-              - 'app/**'
-              - 'extension/**'
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - 'core/**'
-              - 'device/**'
-              - 'core-wasm/**'
-              - 'hardware/board-signer/logic/**'
-              - 'hardware/board-signer/wasm/**'
-              - 'android/rust/**'
-              - 'android/testtool/**'
-              - 'signer/**'
-              - 'contracts/setup.sh'
-              - 'contracts/lib/**'
-              - '.gitmodules'
-              - 'exposure/test/vectors/**'
-              - 'formal/owner-evm/AdminOwner.runtime.hex'
-            exposure:
-              - *ci
-              - 'exposure/**'
-              - 'fonts/**'
-              - 'core/src/admin.rs'
-              - 'core/tests/vectors/**'
-              - 'signer/winterlock_signer/contracts.json'
-            signer:
-              - *ci
-              - 'signer/**'
-              - 'contracts/test/fixtures/**'
+          filters: .github/filters.yml
 
   claims:
     runs-on: ubuntu-latest
@@ -269,6 +222,29 @@ jobs:
           npm run wasm
           npm run typecheck
           npm test
+
+  # The browser specs' smoke tier (issue #59), without the relayer: see app/e2e/ci.ts for the list. On a push to main
+  # e2e.yml runs them, with the relayer's build when it has the key for it.
+  e2e-smoke:
+    needs: changes
+    if: needs.changes.outputs.app == 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/e2e-setup
+      - name: The smoke tier
+        working-directory: app
+        run: node e2e/ci.ts smoke
+      - name: Keep the HTML report of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-smoke
+          path: app/playwright-report/
+          retention-days: 7
 
   exposure:
     needs: changes

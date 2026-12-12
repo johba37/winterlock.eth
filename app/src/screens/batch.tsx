@@ -36,6 +36,7 @@ import { type Ask, type Site, asks, begin, lastAnswer, noteAnswer, reject, setAs
 import type { AdminDeviceRecord, Hex } from '../lib/db'
 import { refusePaymentToOwner } from '../lib/flows'
 import { QUIET, allowAgain, quietSites, watchQuiet } from '../lib/quiet'
+import { chainRefusals, dismissChainRefusal, watchChainRefusals } from '../lib/site-chains'
 import { type Call, NOT_DECODED, decode, safeTx } from '../lib/safe'
 import { undescribed } from '../lib/readable'
 import { isSoloSafe } from '../lib/solo'
@@ -310,7 +311,8 @@ export function CallsAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   )
 }
 
-/** On every screen: the batches waiting to be signed, and the sites quieted now. */
+/** On every screen: the batches waiting to be signed, the sites quieted now, and the sites refused
+ * an L2 (lib/site-chains.ts). */
 export function BatchBar() {
   const app = useApp()
   const tick = useBatchTick()
@@ -318,6 +320,8 @@ export function BatchBar() {
   const [list, setList] = useState<OpenBatch[]>([])
   useEffect(() => watchQuiet(() => setQ((x) => x + 1)), [])
   useEffect(() => watchAsks(() => setQ((x) => x + 1)), [])
+  useEffect(() => watchChainRefusals(() => setQ((x) => x + 1)), [])
+  const refused = chainRefusals()
   useEffect(() => {
     openBatches(app.env.db).then(setList, () => setList([]))
   }, [tick])
@@ -333,7 +337,7 @@ export function BatchBar() {
   // a request's screen says what its batch holds, and an answer's screen opens it (#79)
   const asking = here === '#/dapp' && (asks().length > 0 || !!lastAnswer())
   const shown = list.filter((b) => here !== `#${batchPath(b.chain, b.safe)}`.toLowerCase() && !asking)
-  if (!shown.length && !quiet.length) return null
+  if (!shown.length && !quiet.length && !refused.length) return null
   return (
     <div class="batchbars">
       {shown.map((b) => {
@@ -350,6 +354,14 @@ export function BatchBar() {
           {new Date(s.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.{' '}
           <button type="button" class="secondary" data-testid="quiet-allow" onClick={() => allowAgain(s.origin)}>
             Allow them again
+          </button>
+        </p>
+      ))}
+      {refused.map((r) => (
+        <p key={`${r.origin} ${r.chain}`} class="batchbar quiet" data-testid="site-chain-refused" data-origin={r.origin}>
+          {r.origin} asked to use {r.chain}, and was refused. {r.why}{' '}
+          <button type="button" class="secondary" data-testid="site-chain-ok" onClick={() => dismissChainRefusal(r)}>
+            OK
           </button>
         </p>
       ))}

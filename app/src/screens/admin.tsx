@@ -20,6 +20,7 @@ import { ConnectedSites } from './dapp-ask'
 import { WalletConnectPanel } from './walletconnect'
 import { ApplyRow, OwnerSlots } from './slots'
 import { FindSafes } from './find-safes'
+import { ChainPicker } from './l2'
 import { Blockie } from './switcher'
 import { useChainOffer } from './safe-shared'
 
@@ -78,21 +79,28 @@ export function AdminHome(props: { back?: string }) {
   const answered = list.filter((o) => o.call).length
   const read = rows.every((r) => r.state || r.error)
   const slots = read ? ownerSlots(list, rows.flatMap((r) => (r.state ? [r.state] : []))) : null
-  const chain = enabledChains()[0]
   const own = soloSafe(dev.owner)
-  const haveOwn = !!safes?.some((s) => s.chain === chain.id && s.safe.toLowerCase() === own.toLowerCase())
+  // the chains whose list lacks the member's own Safe: the first of them, unless the member picks
+  // another where more than one chain is on (the chain picker)
+  const missing = enabledChains().filter((c) => !safes?.some((s) => s.chain === c.id && s.safe.toLowerCase() === own.toLowerCase()))
+  const [picked, setPicked] = useState<number | null>(null)
+  const chain = missing.find((c) => c.id === picked) ?? missing[0] ?? enabledChains()[0]
+  const haveOwn = missing.length === 0
   const offer = useChainOffer(chain.id)
   /** The member's own Safe: its address is known before it exists, the same on every chain. */
   async function makeOwn() {
-    const o = await addOwnSafe(env.db, dev.owner)
+    const o = await addOwnSafe(env.db, dev.owner, chain.id)
     go(`/safe/${o.chain}/${o.safe}`)
   }
   const makeOwnOffer = !haveOwn && !earlierOwner && (
     <>
       <p class="small" data-testid="make-own-text" data-free={offer === undefined ? undefined : offer?.freeSetups ? 'yes' : 'no'}>
-        Make a Winterlock Wallet: your own wallet, which you use from here. Your owner is its only owner.
+        {missing.length < enabledChains().length
+          ? 'Your Winterlock Wallet has the same address on every network: add it on another one too. Your owner is its only owner there as well.'
+          : 'Make a Winterlock Wallet: your own wallet, which you use from here. Your owner is its only owner.'}
         {offer === undefined ? '' : offer?.freeSetups ? ` On ${chain.name}, creating it is free.` : ' Its address is known at once, so it can receive funds before it exists. Your first transfer creates it.'}
       </p>
+      <ChainPicker chains={missing} value={chain.id} onChange={setPicked} whose="wallet" />
       <button type="button" class={safes?.length ? 'secondary' : undefined} data-testid="make-own" onClick={makeOwn}>
         Make my Winterlock Wallet
       </button>

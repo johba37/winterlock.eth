@@ -199,6 +199,16 @@ button.safechip {
 .safemenu .opt[aria-current='true'] {
   background: var(--bg);
 }
+.safemenu button.opt {
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  font-weight: 400;
+  text-align: left;
+}
+.safemenu button.opt:not(:hover) {
+  background: none;
+}
 .safemenu hr {
   border: 0;
   border-top: 1px solid var(--frost);
@@ -310,6 +320,15 @@ button.safechip {
 
 .muted {
   color: var(--slate);
+}
+/* paragraphs one after another, spaced, where no grid spaces them: inside a fold (a details
+   element lays its content out as blocks, also in a .panel) */
+.spaced {
+  display: grid;
+  gap: 0.6rem;
+}
+details > .spaced {
+  margin-top: 0.6rem;
 }
 .small {
   font-size: 0.875rem;
@@ -786,6 +805,32 @@ ol.calls li p {
 }
 .owner-address .dim {
   opacity: 0.5;
+}
+/* an address in groups of 4, a line breaking only between groups (screens/recipients.tsx) */
+code.grouped {
+  word-break: normal;
+  overflow-wrap: normal;
+  font-weight: 400;
+}
+code.grouped strong {
+  font-weight: 700;
+}
+code.grouped .group {
+  white-space: nowrap;
+}
+code.grouped .dim {
+  opacity: 0.5;
+}
+/* an address book entry: the name and address, "Remove" at the right */
+.book-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.5rem 0;
+}
+.book-entry p {
+  margin: 0;
 }
 .check-code {
   font-size: 1.2em;

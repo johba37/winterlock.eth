@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { ctxFor, forgetContexts, rpcUrlFor, short } from '../lib/chain'
-import { CHAINS, enabledChains, safeUrl } from '../lib/chains'
+import { CHAINS, chainOn, enabledChains, safeUrl } from '../lib/chains'
 import { putSetting } from '../lib/db'
 import { persisted } from '../lib/platform'
 import { DEFAULT_RELAYER, putRelayerUrl, relayerUrl } from '../lib/relayer'
@@ -12,6 +12,7 @@ import { CONNECTED_SITES, type OutsideService, PRIVACY_PAGE, SERVICES, serviceOn
 import { holdsTreeBeforeRule } from '../lib/stale'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 import { LockSettings } from './lock'
+import { BrowserStorage } from './browser-storage'
 import { AddressBookSetting } from './recipients'
 import { WarningListsSetting } from './warning-lists'
 
@@ -61,7 +62,7 @@ export function Settings(props: { at?: string }) {
           <div key={c.id} class="kv" data-testid={`rpc-${c.id}`}>
             <dt>{c.name}</dt>
             <dd>
-              {c.enabled ? <span class="tag green">on</span> : <span class="tag">off for now</span>}{' '}
+              {chainOn(c) ? <span class="tag green">on</span> : <span class="tag">off for now</span>}{' '}
               <span class="small">
                 RPC <code data-testid={`rpc-host-${c.id}`}>{urls[c.id] ? safeUrl(urls[c.id]) : '…'}</code>
               </span>{' '}
@@ -101,11 +102,7 @@ export function Settings(props: { at?: string }) {
       <LockSettings />
       <AddressBookSetting />
       <WarningListsSetting />
-      <Panel title="This browser">
-        <p class="small">
-          Storage: {stored === true ? 'kept (persistent)' : stored === false ? 'not marked persistent: the browser may delete it under pressure' : 'unknown'}
-        </p>
-      </Panel>
+      <BrowserStorage stored={stored} />
     </Screen>
   )
 }

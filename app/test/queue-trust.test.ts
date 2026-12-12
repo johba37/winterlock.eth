@@ -197,7 +197,7 @@ describe('the flows, from two queues that lie', () => {
     chain.addSafe({ address: SAFE, owners: [alice.address, bob.address], threshold: 2, nonce: 4 })
     const r = new RelayerStandIn({ chain, feeAccount: alice.address, currencies: {}, limits: null })
     r.queue.put(...relayer)
-    const s = new QueueStandIn({ kind: 'service', base: CHAINS[0].service, chain })
+    const s = new QueueStandIn({ kind: 'service', base: CHAINS[0].service!, chain })
     s.put(...service)
     stubNetwork(chain, r, s)
     const { db } = await freshDb()

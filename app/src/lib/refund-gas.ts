@@ -7,7 +7,7 @@
 // contracts/test/integration/SafeRefundGas.t.sol, which also checks that baseGasFor's estimate
 // covers each measured transaction, by at most 15% more.
 
-import { type Address, decodeAbiParameters, encodeAbiParameters, hexToBytes, keccak256, size } from 'viem'
+import { type Address, decodeAbiParameters, encodeAbiParameters, encodePacked, hexToBytes, keccak256, size } from 'viem'
 import type { Hex } from './db'
 import { batchCalls, execCalldata, pack, type SafeTx } from './safe'
 
@@ -92,10 +92,10 @@ export function calldataGas(data: Hex): { standard: bigint; tokens: bigint } {
   return { standard: 4n * zeros + 16n * others, tokens: zeros + 4n * others }
 }
 
-/** A stand-in for each signer's signature, of its size and its zero bytes: an AdminOwner's with its
- * header words and the transaction's words in it as the real one has (the costlier key and a slot,
- * one byte each), and pseudo-random bytes for the rest. */
-export function standIns(tx: SafeTx, safe: Address, signers: { owner: Address; kind: SignerKind }[]): Hex {
+/** The signatures for `signers`, each of its real size and with the zero bytes the real one has: an
+ * AdminOwner's with its header words and the transaction's words in it as the real one has (the
+ * costlier key and a slot, one byte each), `fill`'s bytes for the rest. */
+function signatureStandIns(tx: SafeTx, safe: Address, signers: { owner: Address; kind: SignerKind }[], fill: (n: number, seed: number) => Uint8Array): Hex {
   const words = hexToBytes(
     encodeAbiParameters(
       [{ type: 'address' }, { type: 'uint256' }, { type: 'bytes32' }, { type: 'uint8' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'address' }, { type: 'address' }, { type: 'uint256' }],
@@ -103,16 +103,57 @@ export function standIns(tx: SafeTx, safe: Address, signers: { owner: Address; k
     ),
   )
   const header = hexToBytes(encodeAbiParameters([{ type: 'uint8' }, { type: 'uint8' }, { type: 'address' }], [1, 1, safe]))
-  const filler = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => ((i * 131 + seed * 17) % 255) + 1)
   return pack(
     signers.map((s, i) => {
-      if (s.kind === 'eoa') return { owner: s.owner, data: filler(65, i), contract: false }
-      const data = filler(adminSignatureLength(ASSUMED_HEIGHT), i)
+      if (s.kind === 'eoa') return { owner: s.owner, data: fill(65, i), contract: false }
+      const data = fill(adminSignatureLength(ASSUMED_HEIGHT), i)
       data.set(header, 0)
       data.set(words, 96)
       return { owner: s.owner, data, contract: true }
     }),
   )
+}
+
+/** A stand-in for each signer's signature, for calldata gas: of its size and its zero bytes, with
+ * pseudo-random bytes that are never zero for the rest. Its bytes repeat, so it compresses far
+ * better than a real signature: never price an L2's data fee with it (l1StandIns). */
+export function standIns(tx: SafeTx, safe: Address, signers: { owner: Address; kind: SignerKind }[]): Hex {
+  const filler = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => ((i * 131 + seed * 17) % 255) + 1)
+  return signatureStandIns(tx, safe, signers, filler)
+}
+
+/** n bytes of keccak256 in counter mode, under `seed`: as incompressible as a one-time signature's
+ * hashes, and the same on every run. */
+export function incompressible(n: number, seed: number): Uint8Array {
+  const out = new Uint8Array(n)
+  for (let k = 0; 32 * k < n; k++) {
+    const block = keccak256(encodePacked(['string', 'uint32', 'uint32'], ['Winterlock.l1-stand-in', seed, k]), 'bytes')
+    out.set(block.subarray(0, Math.min(32, n - 32 * k)), 32 * k)
+  }
+  return out
+}
+
+/**
+ * Stand-ins for pricing an L2's L1 data fee: of the same size and with the same header words as
+ * standIns, and incompressible bytes where the real signature has its one-time signature and path
+ * (an owner's ECDSA signature: r and s, then v). An L2 prices its L1 data after compression
+ * (Arbitrum: brotli; the OP Stack since Fjord: FastLZ), and the periodic filler of standIns is priced
+ * at 34–40% of the real calldata's fee (Arbitrum One, OP Mainnet and Base, 2026-12-11). For calldata gas keep standIns: these have the
+ * zero bytes of random data, about one in 256.
+ */
+export function l1StandIns(tx: SafeTx, safe: Address, signers: { owner: Address; kind: SignerKind }[]): Hex {
+  const fill = (n: number, seed: number) => {
+    const b = incompressible(n, seed)
+    if (n === 65) b[64] = 27
+    return b
+  }
+  return signatureStandIns(tx, safe, signers, fill)
+}
+
+/** execTransaction's calldata for `tx` with l1StandIns: what to price an L2's L1 data fee on (Arbitrum's
+ * NodeInterface.gasEstimateL1Component, the OP Stack's GasPriceOracle.getL1Fee). */
+export function l1Calldata(tx: SafeTx, safe: Address, signers: { owner: Address; kind: SignerKind }[]): Hex {
+  return execCalldata(tx, l1StandIns(tx, safe, signers))
 }
 
 /** The gas of one signer's check (execution only). An owner contract that isn't Winterlock's is

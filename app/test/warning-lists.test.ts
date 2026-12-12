@@ -8,7 +8,7 @@ import { type Address, encodeFunctionData } from 'viem'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { putSetting } from '../src/lib/db'
 import { ERC20_ABI, type Decoded, batchTx, decode, safeTx } from '../src/lib/safe'
-import { BUNDLED, FALSE_LISTING_ISSUE, SHARED_HOSTS, activeLists, addressHits, allow, allowlist, checkList, hostOf, indexLists, listHits, siteHits, targetsOf, unallow } from '../src/lib/warning-lists'
+import { BUNDLED, FALSE_LISTING_ISSUE, SHARED_HOSTS, TEXTS, activeLists, addressHits, allow, allowlist, checkList, coverage, hostOf, indexLists, listHits, siteHits, targetsOf, unallow } from '../src/lib/warning-lists'
 import { freshDb, randAddress } from './helpers'
 
 const BAD = randAddress()
@@ -142,5 +142,35 @@ describe('the lists in use and the allowlist', () => {
     const other = (await freshDb()).db
     await putSetting(other, 'warnlist:updated', [TEST_LIST])
     expect((await listHits(other, { site: 'https://app.listed.example' })).length).toBe(1)
+  })
+})
+
+describe('what Settings says the lists check, from their contents', () => {
+  const sites = { name: 'Sites', domainCount: 10, addressCount: 0 }
+  const addresses = { name: 'Addresses', domainCount: 0, addressCount: 3 }
+  const both = { name: 'Both', domainCount: 2, addressCount: 2 }
+
+  it('the list this version carries names sites and no addresses: recipients aren’t checked against it, and the text says what they are compared with', async () => {
+    const { db } = await freshDb()
+    const lists = await activeLists(db)
+    expect(lists).toEqual([expect.objectContaining({ name: 'PhishDestroy', addressCount: 0 })])
+    expect(lists[0].domainCount).toBeGreaterThan(0)
+    const text = coverage(lists)
+    expect(text).toEqual([TEXTS.purpose, TEXTS.sitesAll, TEXTS.addressesNone(true), TEXTS.recipients, TEXTS.local])
+    expect(text.join(' ')).toContain('so the address you send to isn’t checked against it')
+    expect(text.join(' ')).toContain('your address book')
+  })
+
+  it('a list with addresses changes it by itself; only the lists that name addresses are said to check them', () => {
+    expect(coverage([both])).toEqual([TEXTS.purpose, TEXTS.sitesAll, TEXTS.addressesToo, TEXTS.recipients, TEXTS.local])
+    expect(coverage([sites, both])).toEqual([TEXTS.purpose, TEXTS.sitesAll, TEXTS.addressesSome('Both'), TEXTS.recipients, TEXTS.local])
+    expect(coverage([sites, addresses, both])).toEqual([TEXTS.purpose, TEXTS.sitesSome('Sites and Both'), TEXTS.addressesSome('Addresses and Both'), TEXTS.recipients, TEXTS.local])
+    expect(coverage([addresses])).toEqual([TEXTS.purpose, TEXTS.sitesNone, TEXTS.addressesAll, TEXTS.recipients, TEXTS.local])
+    expect(coverage([sites, { ...sites, name: 'More sites' }])).toEqual([TEXTS.purpose, TEXTS.sitesAll, TEXTS.addressesNone(false), TEXTS.recipients, TEXTS.local])
+    expect(TEXTS.addressesSome('Addresses, Sites and Both')).toContain('Addresses, Sites and Both')
+  })
+
+  it('no list at all: nothing is checked against one, recipients still are compared', () => {
+    expect(coverage([])).toEqual([TEXTS.purpose, TEXTS.none, TEXTS.recipients])
   })
 })
