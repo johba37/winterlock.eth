@@ -5,11 +5,12 @@
 // unlimited permit is held to sign, as 32 bytes are, and Sign isn't its first button (#80, #81).
 
 import type { ComponentChildren } from 'preact'
-import { permitUnlimited } from '../lib/approvals'
+import { permitUnlimited, suppliesIn } from '../lib/approvals'
 import { type Ask, reject } from '../lib/dapp-ext'
 import { closeRefused } from '../lib/message-guards'
 import { no1271For } from '../lib/no-1271'
 import { HoldButton, Panel } from '../ui'
+import type { PermitReads } from './approvals'
 
 type MessageWant = Extract<Ask['want'], { kind: 'message' }>
 
@@ -95,19 +96,22 @@ export function RefusedMessage(props: { a: Ask; account: ComponentChildren; chil
   )
 }
 
-/** The buttons of a message Winterlock signs: hold to sign on 32 bytes and on an unlimited permit,
- * whose hold is a secondary button beside a first Reject; otherwise Sign. */
-export function MessageButtons(props: { a: Ask; onSign: () => void }) {
+/** The buttons of a message Winterlock signs: hold to sign on 32 bytes and on an unlimited permit
+ * (the largest numbers, or more than the token's total supply: #89), whose hold is a secondary
+ * button beside a first Reject; otherwise Sign. A permit's Sign waits, disabled, until its tokens'
+ * supplies are read (`reads`): whether it is unlimited in practice isn't known before. */
+export function MessageButtons(props: { a: Ask; reads: PermitReads; onSign: () => void }) {
   const w = props.a.want as MessageWant
   if (w.check?.refused) return null
   const permit = w.view.typed?.permit
-  const hold = w.check?.hashLike ? 'hash' : permit && permitUnlimited(permit) ? 'unlimited' : undefined
+  const hold = w.check?.hashLike ? 'hash' : permit && permitUnlimited(permit, suppliesIn(props.reads.tokens)) ? 'unlimited' : undefined
+  const waiting = !hold && !!permit && !props.reads.settled
   return (
-    <div class="actions row" data-testid="dapp-buttons" data-hold={hold}>
+    <div class="actions row" data-testid="dapp-buttons" data-hold={hold} data-waiting={waiting ? 'supply' : undefined}>
       {hold ? (
         <HoldButton label={TEXTS.hold} testid="dapp-sign-hold" tone={hold === 'unlimited' ? 'secondary' : undefined} onDone={props.onSign} />
       ) : (
-        <button type="button" data-testid="dapp-sign" onClick={props.onSign}>
+        <button type="button" data-testid="dapp-sign" disabled={waiting} onClick={props.onSign}>
           Sign
         </button>
       )}

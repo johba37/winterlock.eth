@@ -36,10 +36,11 @@ import type { AdminDeviceRecord } from '../lib/db'
 import { ext } from '../lib/extension'
 import { refusePaymentToOwner } from '../lib/flows'
 import { type Call, NOT_DECODED, decode, safeTx, tokensOf } from '../lib/safe'
+import { suppliesIn } from '../lib/approvals'
 import { refuseTakeover } from '../lib/takeover'
 import { isMade, isSoloSafe, soloSafe } from '../lib/solo'
 import { ErrorLine, Explorer, Panel, Progress, Screen, ShortAddr, go, useAction } from '../ui'
-import { ApprovalEdit, ApprovalWarnings, notApproval } from './approvals'
+import { ApprovalEdit, ApprovalWarnings, notApproval, usePermitReads } from './approvals'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { noteTokens } from '../lib/held-tokens'
@@ -410,6 +411,8 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const w = a.want as Extract<Ask['want'], { kind: 'message' }>
   const act = useAction()
   const wallet = isSoloSafe(site.safe, getAddress(dev.owner))
+  // a permit's tokens and what the Safe holds of them: whether it is unlimited in practice (#89)
+  const reads = usePermitReads(site.chain, site.safe, w.view.typed?.permit)
 
   async function sign() {
     if (w.check?.refused) return
@@ -445,7 +448,7 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       )}
       {w.view.typed && (
         <div data-testid="dapp-message">
-          <TypedMessage typed={w.view.typed} chain={site.chain} safe={site.safe} wallet={wallet} who={a.via ? 'dapp' : 'site'} open={open} />
+          <TypedMessage typed={w.view.typed} chain={site.chain} safe={site.safe} wallet={wallet} who={a.via ? 'dapp' : 'site'} reads={reads} open={open} />
         </div>
       )}
     </>
@@ -475,7 +478,7 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         {TEXTS.signature(a.via ? 'dapp' : 'site', wallet)}
       </p>
       <ErrorLine error={act.error} />
-      {act.busy ? <Progress step={act.step} started={act.started} /> : <MessageButtons a={a} onSign={sign} />}
+      {act.busy ? <Progress step={act.step} started={act.started} /> : <MessageButtons a={a} reads={reads} onSign={sign} />}
     </Panel>
   )
 }
@@ -497,7 +500,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const act = useAction()
   const { tokens, want } = useTokens(site.chain)
   const offer = useChainOffer(site.chain)
-  const decoding = decode(safeTx({ ...call, nonce: 0n }), site.safe)
+  const decoding = decode(safeTx({ ...call, nonce: 0n }), site.safe, false, suppliesIn(tokens))
   // what the descriptions and selector lists say of its raw calls, each with its call: a description
   // or a guess wins over "can't say" (#76, #78)
   const reads = useReadable(site.chain, site.safe, safeTx({ ...call, nonce: 0n }))
@@ -604,10 +607,10 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       </p>
       <Describe d={decoding.decoded} tokens={tokens} safe={site.safe} reads={reads} wallet={wallet} />
       {/* an approval's warning first, before the button that changes its amount (#80) */}
-      <ApprovalWarnings call={call} wallet={wallet} />
+      <ApprovalWarnings call={call} tokens={tokens} wallet={wallet} />
       <ReadableBlock reads={reads} />
       {!sent && <ApprovalEdit call={call} original={asked} tokens={tokens} disabled={act.busy} onEdit={edit} />}
-      {undescribed(decoding, reads?.names ?? new Map()).filter(notApproval(call)).map((w) => (
+      {undescribed(decoding, reads?.names ?? new Map()).filter(notApproval(call, tokens)).map((w) => (
         <p key={w} class="error small" data-testid="decode-warning" data-not-decoded={w.endsWith(NOT_DECODED) ? 'yes' : undefined}>
           {w}
         </p>

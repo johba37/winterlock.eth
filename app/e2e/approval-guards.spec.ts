@@ -7,6 +7,9 @@
 //     new amount
 //   - a site's EIP-2612 permit and Permit2 permit show as the approvals they are, their two dates
 //     labelled and the typed data folded; the unlimited one is held to sign; rejected here (#80)
+//   - another site asks to approve 2^256 - 2, as a call and as a permit: more than the token's total
+//     supply, so unlimited in practice: the same warning, and the permit is held to sign (#89); a
+//     permit for more than the wallet holds gets a line and no hold
 //   - the Safe's screen and the join screen: its modules, guard and fallback handler, the defaults,
 //     then a guard written into its storage
 //   - from the queue: a call that enables a module and a refund to a stranger are refused with their
@@ -46,11 +49,11 @@ const snap = async (p: Page, name: string) => {
 
 /** A site's request in the panel's queue, as the extension's content script puts it there; its
  * answer is kept in the page under `key`. `want` is built in the page from `spec`. */
-async function ask(p: Page, safe: Address, key: string, spec: { tx?: { to: Address; data: Hex }; typed?: unknown }) {
+async function ask(p: Page, safe: Address, key: string, spec: { tx?: { to: Address; data: Hex }; typed?: unknown }, origin = 'https://dapp.test') {
   await p.evaluate(
-    async ({ safe, key, spec }) => {
+    async ({ safe, key, spec, origin }) => {
       const m = await import('/src/lib/dapp-ext.ts' as string)
-      const site = { origin: 'https://dapp.test', chain: 11155111, safe, at: Date.now() }
+      const site = { origin, chain: 11155111, safe, at: Date.now() }
       const want = spec.tx
         ? { kind: 'tx', call: { to: spec.tx.to, value: 0n, data: spec.tx.data } }
         : { kind: 'message', method: 'eth_signTypedData_v4', ...m.typedMessage([safe, JSON.stringify(spec.typed)], safe, 11155111) }
@@ -61,7 +64,7 @@ async function ask(p: Page, safe: Address, key: string, spec: { tx?: { to: Addre
         (e: any) => (w.answers[key] = { error: { code: e.code, message: e.message } }),
       )
     },
-    { safe, key, spec },
+    { safe, key, spec, origin },
   )
   // the queue lives in the page: a hash change, not a reload
   await p.evaluate(() => (location.hash = '#/dapp'))
@@ -146,6 +149,60 @@ test.describe('Approvals and what can take a Safe over', () => {
     expect((await answerOf(page, 'approve')).result).toMatch(/^0x[0-9a-f]{64}$/)
     await expect.poll(() => chain.client().readContract({ address: USDC, abi: TOKEN, functionName: 'allowance', args: [safe, SPENDER] }), { timeout: 60_000 }).toBe(1_500_000n)
 
+    // another site asks to approve 2^256 - 2: not the largest number, but more than all USDC that
+    // exists, so unlimited in practice, with the same warning (#89). Another site's, as this one's
+    // rejections count towards holding the site back (lib/quiet.ts)
+    const OTHER = 'https://other.test'
+    const ALMOST = MAX - 1n
+    await ask(page, safe, 'approve-supply', { tx: { to: USDC, data: encodeFunctionData({ abi: TOKEN, functionName: 'approve', args: [SPENDER, ALMOST] }) } }, OTHER)
+    await expect(summary).toHaveAttribute('data-unlimited-by', 'supply', { timeout: 30_000 })
+    await expect(summary).toHaveAttribute('data-unlimited', 'yes')
+    await expect(tid(page, 'approval-amount')).toHaveText('a practically unlimited amount of USDC (more than all of this token that exists)')
+    await expect(tid(page, 'approval-warning')).toHaveText('Unlimited allowance: the spender may take all of this token your wallet holds now or receives later, until the allowance is changed')
+    await expect(tid(page, 'decode-warning')).toHaveCount(0)
+    // the balance box lists it as unlimited in practice, with no line for what the wallet holds
+    const supplyLine = tid(page, 'balance-change-allowance')
+    await expect(supplyLine).toHaveAttribute('data-unlimited-by', 'supply', { timeout: 300_000 })
+    await expect(supplyLine).toContainText('to take: practically unlimited USDC (more than all of this token that exists)')
+    await expect(tid(page, 'balance-change-above-held')).toHaveCount(0)
+    await snap(page, '2b-supply')
+    await tid(page, 'dapp-reject').click()
+    await expect.poll(() => answerOf(page, 'approve-supply')).toEqual({ error: { code: 4001, message: 'The user rejected the request.' } })
+    // the same as a permit: held to sign, Reject first, as an unlimited permit is
+    const almostPermit = {
+      types: {
+        EIP712Domain: [
+          { name: 'name', type: 'string' },
+          { name: 'version', type: 'string' },
+          { name: 'chainId', type: 'uint256' },
+          { name: 'verifyingContract', type: 'address' },
+        ],
+        Permit: [
+          { name: 'owner', type: 'address' },
+          { name: 'spender', type: 'address' },
+          { name: 'value', type: 'uint256' },
+          { name: 'nonce', type: 'uint256' },
+          { name: 'deadline', type: 'uint256' },
+        ],
+      },
+      primaryType: 'Permit',
+      domain: { name: 'USDC', version: '2', chainId: SEPOLIA, verifyingContract: USDC },
+      message: { owner: safe, spender: SPENDER, value: ALMOST.toString(), nonce: '0', deadline: '1893456000' },
+    }
+    await ask(page, safe, 'permit-supply', { typed: almostPermit }, OTHER)
+    await expect(tid(page, 'permit')).toHaveAttribute('data-unlimited-by', 'supply', { timeout: 30_000 })
+    await expect(tid(page, 'permit')).toContainText('a practically unlimited amount of USDC (more than all of this token that exists)')
+    await expect(tid(page, 'permit-warning')).toHaveText('Unlimited allowance: the spender may take all of this token your wallet holds now or receives later, until the allowance is changed')
+    await expect(tid(page, 'dapp-buttons')).toHaveAttribute('data-hold', 'unlimited')
+    await expect(tid(page, 'dapp-sign')).toHaveCount(0)
+    await expect(tid(page, 'dapp-sign-hold')).toHaveClass(/secondary/)
+    await expect(tid(page, 'dapp-reject')).not.toHaveClass(/secondary/)
+    await expect(tid(page, 'permit-no-change')).toBeVisible()
+    await expect(tid(page, 'permit-above-held')).toHaveCount(0)
+    await snap(page, '2c-permit-supply')
+    await tid(page, 'dapp-reject').click()
+    await expect.poll(() => answerOf(page, 'permit-supply')).toEqual({ error: { code: 4001, message: 'The user rejected the request.' } })
+
     // a site's permits: shown as approvals, nothing refused; the member rejects them here
     const permit = {
       types: {
@@ -216,6 +273,11 @@ test.describe('Approvals and what can take a Safe over', () => {
     await expect(tid(page, 'permit')).toHaveAttribute('data-kind', 'permit2')
     await expect(tid(page, 'permit')).toHaveAttribute('data-unlimited', 'no')
     await expect(tid(page, 'permit')).toContainText('2.5 USDC', { timeout: 30_000 })
+    // more than the wallet holds now: one line, and Sign as usual, no hold (#89)
+    await expect(tid(page, 'permit-above-held')).toHaveText('More than your wallet holds now: the spender may also take what it receives later, up to this amount.')
+    await expect(tid(page, 'permit-above-held')).toHaveAttribute('data-token', USDC)
+    await expect(tid(page, 'dapp-sign')).toBeEnabled()
+    await expect(tid(page, 'dapp-buttons')).not.toHaveAttribute('data-hold', /./)
     // one summary, both dates labelled; the typed data and the registry's reading folded (#80, point 5)
     await expect(tid(page, 'permit-allowance-ends')).toHaveText('2030-03-17 17:46 UTC')
     await expect(tid(page, 'permit-signature-until')).toHaveText('until 2030-01-01 00:00 UTC')

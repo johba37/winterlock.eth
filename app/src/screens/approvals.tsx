@@ -1,18 +1,42 @@
 // Approvals on the transaction screens (lib/approvals.ts): what a call or a permit lets someone
-// take from the Safe, an unlimited amount said in words; the amount of a dapp's approval changed
-// before signing; a site's permit shown as the approval it is, with its two dates labelled. The
-// member's own Safe is "your wallet" (#80).
+// take from the Safe, an unlimited amount said in words (the largest numbers, or more than the
+// token's total supply: unlimitedBy, #89); the amount of a dapp's approval changed before signing;
+// a site's permit shown as the approval it is, with its two dates labelled, and a line where it
+// allows more than the Safe holds now. The member's own Safe is "your wallet" (#80).
 
 import { useEffect, useState } from 'preact/hooks'
-import { type Address, isAddressEqual } from 'viem'
+import { type Address, getAddress, isAddressEqual } from 'viem'
 import { useApp } from '../app'
-import { type Approval, PERMIT2, type Permit, approvalOf, approvalWarnings, editable, isUnlimited, maxAmount, permitTokens, permitUnlimited, permitWarnings, when, withAmount } from '../lib/approvals'
+import {
+  type AmountKind,
+  type Approval,
+  TEXTS as APPROVAL_TEXTS,
+  PERMIT2,
+  type Permit,
+  amountKind,
+  approvalOf,
+  approvalUnlimited,
+  approvalWarnings,
+  editable,
+  maxAmount,
+  moreThanHeld,
+  permitAmounts,
+  permitTokens,
+  permitUnlimited,
+  permitWarnings,
+  suppliesIn,
+  unlimitedBy,
+  when,
+  withAmount,
+} from '../lib/approvals'
+import { balanceBefore } from '../lib/balance-changes'
 import { ctxFor } from '../lib/chain'
 import { tokenInfo } from '../lib/flows'
 import { type Call, fmtOut, parseUnits } from '../lib/safe'
 import { ShortAddr } from '../ui'
 
-type Tokens = Record<string, { symbol: string; decimals: number }>
+/** Tokens' symbols and decimals by address in lower case, and their totalSupply() where it was read. */
+export type Tokens = Record<string, { symbol: string; decimals: number; supply?: bigint }>
 
 /** The sentences #80 and #81 changed or added here, in one place (wl-market reads them). `it`:
  * "your wallet" or "the Safe". */
@@ -40,6 +64,9 @@ export const TEXTS = {
   noChange: (who: string) => `The ${who} uses the signature with the amount it asked for, so the amount can’t be changed here. If you don’t want to allow an unlimited amount, reject it.`,
   /** the button that puts the site's amount back, link-style (data-testid="approval-reset") */
   reset: 'Use the requested amount',
+  /** an amount above the token's totalSupply() (#89; data-testid="approval-amount", "permit",
+   * "permit-detail", data-unlimited-by="supply") */
+  practically: (symbol: string) => `a practically unlimited amount of ${symbol} (more than all of this token that exists)`,
 }
 
 /** A spender or operator: its address, and Permit2's name where it is Permit2. */
@@ -52,10 +79,13 @@ function Who(props: { a: Address }) {
   )
 }
 
-/** An amount of a token: unlimited in words, else in the token's units where known. */
-function amountText(amount: bigint, token: Address, tokens: Tokens): string {
+/** An amount of a token: unlimited in words (unlimitedBy, with the token's supply where it was
+ * read), else in the token's units where known. */
+function amountText(amount: bigint, token: Address, tokens: Tokens, kind: AmountKind): string {
   const t = tokens[token.toLowerCase()]
-  if (isUnlimited(amount)) return `an unlimited amount of ${t ? t.symbol : 'the token'}`
+  const by = unlimitedBy(amount, kind, t?.supply)
+  if (by === 'max') return `an unlimited amount of ${t ? t.symbol : 'the token'}`
+  if (by === 'supply') return TEXTS.practically(t ? t.symbol : 'the token')
   // what the spender can take at most: rounded up (lib/amounts.ts)
   return t ? `${fmtOut(amount, t.decimals)} ${t.symbol}` : `${amount} units of the token`
 }
@@ -89,17 +119,19 @@ export function ApprovalLine(props: { approval: Approval; tokens: Tokens; wallet
         )}
       </p>
     )
-  const amount = <strong data-testid="approval-amount">{amountText(a.amount, a.token, props.tokens)}</strong>
-  const unlimited = isUnlimited(a.amount) ? 'yes' : 'no'
+  // a decrease's amount in words too ("by an unlimited amount"), though it only lowers the allowance
+  const amount = <strong data-testid="approval-amount">{amountText(a.amount, a.token, props.tokens, a.kind === 'permit2' ? 'permit2' : 'token')}</strong>
+  const by = approvalUnlimited(a, suppliesIn(props.tokens))
+  const unlimited = by ? 'yes' : 'no'
   if (a.kind === 'permit2')
     return (
-      <p data-testid="tx-summary" data-approval="permit2" data-unlimited={unlimited}>
+      <p data-testid="tx-summary" data-approval="permit2" data-unlimited={unlimited} data-unlimited-by={by}>
         Allow <Who a={a.spender} /> to take {amount} {TEXTS.from(it)} through Permit2, {a.expiration === 0n ? 'only within the block that sets it (expiration 0)' : `until ${when(a.expiration)}`} (Permit2’s approve)
         <TokenNote token={a.token} />
       </p>
     )
   return (
-    <p data-testid="tx-summary" data-approval={a.how} data-unlimited={a.how === 'decrease' ? 'no' : unlimited}>
+    <p data-testid="tx-summary" data-approval={a.how} data-unlimited={unlimited} data-unlimited-by={by}>
       {a.how === 'approve' &&
         (a.amount === 0n ? (
           <>
@@ -127,13 +159,14 @@ export function ApprovalLine(props: { approval: Approval; tokens: Tokens; wallet
 
 /** The red warning of an approval call (an unlimited amount, a whole collection), first, before
  * the button that changes the amount (#80). Its words for "the Safe" (approvalWarnings without `it`)
- * are what decode gives: the screen leaves those out of its other warnings (notApproval). */
-export function ApprovalWarnings(props: { call: Call; wallet?: boolean }) {
+ * are what decode gives with the same supplies: the screen leaves those out of its other warnings
+ * (notApproval). */
+export function ApprovalWarnings(props: { call: Call; tokens: Tokens; wallet?: boolean }) {
   const a = approvalOf(props.call)
   if (!a) return null
   return (
     <>
-      {approvalWarnings(a, props.wallet ? 'your wallet' : 'the Safe').map((w) => (
+      {approvalWarnings(a, props.wallet ? 'your wallet' : 'the Safe', suppliesIn(props.tokens)).map((w) => (
         <p key={w} class="error small" data-testid="approval-warning">
           {w}
         </p>
@@ -142,10 +175,11 @@ export function ApprovalWarnings(props: { call: Call; wallet?: boolean }) {
   )
 }
 
-/** Whether a warning of decode's isn't the approval's own, which ApprovalWarnings shows. */
-export const notApproval = (call: Call) => {
+/** Whether a warning of decode's isn't the approval's own, which ApprovalWarnings shows: decode is
+ * given the same supplies (`tokens`). */
+export const notApproval = (call: Call, tokens: Tokens) => {
   const a = approvalOf(call)
-  const own = a ? approvalWarnings(a) : []
+  const own = a ? approvalWarnings(a, 'the Safe', suppliesIn(tokens)) : []
   return (w: string) => !own.includes(w)
 }
 
@@ -182,7 +216,8 @@ export function ApprovalEdit(props: { call: Call; original: Call; tokens: Tokens
     <div data-testid="approval-edit" data-changed={changed ? 'yes' : 'no'}>
       {changed && editable(asked) && (
         <p class="small" data-testid="approval-changed">
-          You changed the amount. The {isUnlimited(asked.amount) ? 'request asked for an unlimited amount' : `request asked for ${amountText(asked.amount, asked.token, props.tokens)}`}.
+          You changed the amount. The{' '}
+          {approvalUnlimited(asked, suppliesIn(props.tokens)) === 'max' ? 'request asked for an unlimited amount' : `request asked for ${amountText(asked.amount, asked.token, props.tokens, amountKind(asked))}`}.
         </p>
       )}
       {open ? (
@@ -222,28 +257,48 @@ export function ApprovalEdit(props: { call: Call; original: Call; tokens: Tokens
   )
 }
 
-/** Token symbols and decimals for a permit, read from the chain. */
-function usePermitTokens(chain: number, p: Permit): Tokens {
+/** What the screen reads of a permit's tokens: symbols, decimals and totalSupply() (`tokens`), and
+ * what the Safe holds of each now (`held`), by address in lower case, each where it answered.
+ * `settled`: every read has answered or failed. Until then a permit isn't offered to sign, since
+ * whether it is unlimited in practice isn't known yet (#89). */
+export interface PermitReads {
+  tokens: Tokens
+  held: Record<string, bigint>
+  settled: boolean
+}
+
+/** A permit's reads (PermitReads), from the chain's RPC; none for a message that isn't a permit. */
+export function usePermitReads(chain: number, safe: Address, p: Permit | undefined): PermitReads {
   const app = useApp()
-  const [tokens, setTokens] = useState<Tokens>({})
+  const [reads, setReads] = useState<PermitReads>({ tokens: {}, held: {}, settled: !p })
+  const key = p ? permitTokens(p).join() : ''
   useEffect(() => {
+    if (!p) return
     let live = true
     ;(async () => {
-      const ctx = await ctxFor(app.env.db, chain)
-      for (const t of permitTokens(p)) {
-        try {
-          const info = await tokenInfo(ctx, t)
-          if (live) setTokens((x) => ({ ...x, [t.toLowerCase()]: info }))
-        } catch {
-          /* shown raw */
-        }
+      const tokens: Tokens = {}
+      const held: Record<string, bigint> = {}
+      try {
+        const ctx = await ctxFor(app.env.db, chain)
+        const each = [...new Set(permitTokens(p).map((t) => t.toLowerCase()))]
+        await Promise.all(
+          each.map(async (k) => {
+            const token = getAddress(k)
+            const [info, h] = await Promise.all([tokenInfo(ctx, token).catch(() => null), balanceBefore(ctx, safe, { kind: 'erc20', token })])
+            if (info) tokens[k] = info
+            if (h !== null) held[k] = h
+          }),
+        )
+      } catch {
+        /* shown raw, and unlimited only at the largest numbers */
       }
-    })().catch(() => {})
+      if (live) setReads({ tokens, held, settled: true })
+    })()
     return () => {
       live = false
     }
-  }, [])
-  return tokens
+  }, [chain, safe, key])
+  return reads
 }
 
 /** A permit's dates, labelled (#80): when the allowance it sets ends, and until when the site can
@@ -271,22 +326,33 @@ function PermitDates(props: { allowance?: string; signature: bigint | 'any'; who
 /** A site's typed data that is a permit: the approval it gives, once its signature is used. One
  * summary, its two dates labelled (#80); the typed data itself is in the fold under it
  * (screens/typed-message.tsx). `wallet`: the site's Safe is the member's own, "your wallet". */
-export function PermitView(props: { permit: Permit; chain: number; safe: Address; wallet?: boolean; who?: 'site' | 'dapp' }) {
+export function PermitView(props: { permit: Permit; chain: number; safe: Address; reads: PermitReads; wallet?: boolean; who?: 'site' | 'dapp' }) {
   const p = props.permit
-  const tokens = usePermitTokens(props.chain, p)
+  const { tokens, held } = props.reads
+  const supplyOf = suppliesIn(tokens)
   const it = props.wallet ? 'your wallet' : 'the Safe'
-  const warnings = permitWarnings(p, props.safe, props.wallet)
-  const unlimited = permitUnlimited(p)
+  const warnings = permitWarnings(p, props.safe, props.wallet, supplyOf)
+  const unlimited = permitUnlimited(p, supplyOf)
+  // how: the largest numbers, or more than exists (#89); DAI's all-or-nothing counts as the largest
+  const bys = permitAmounts(p).map((x) => unlimitedBy(x.amount, x.kind, supplyOf(x.token)))
+  const by = p.kind === 'dai' ? (p.allowed ? 'max' : undefined) : bys.includes('max') ? 'max' : bys.includes('supply') ? 'supply' : undefined
+  // more than the Safe holds now, where that was read: one line, no hold (#89)
+  const aboveHeld = (amount: bigint, token: Address, kind: AmountKind) =>
+    moreThanHeld(amount, kind, held[token.toLowerCase()], supplyOf(token)) && (
+      <span class="small" style={{ display: 'block' }} data-testid="permit-above-held" data-token={token}>
+        {APPROVAL_TEXTS.aboveHeld(it)}
+      </span>
+    )
   const ends = (e: bigint) => (e === 0n ? TEXTS.sameBlock : when(e))
   // a Permit2 allowance: one end for all its tokens, or one after each
   const oneEnd = p.kind === 'permit2' && new Set(p.details.map((d) => d.expiration)).size === 1
   return (
-    <div data-testid="permit" data-kind={p.kind} data-unlimited={unlimited ? 'yes' : 'no'} style={{ display: 'grid', gap: '0.5rem' }}>
+    <div data-testid="permit" data-kind={p.kind} data-unlimited={unlimited ? 'yes' : 'no'} data-unlimited-by={by} style={{ display: 'grid', gap: '0.5rem' }}>
       {p.kind === 'eip2612' && (
         <>
           <p>
-            <strong>A permit (EIP-2612).</strong> It allows <Who a={p.spender} /> to take <strong>{amountText(p.value, p.token, tokens)}</strong>
-            <TokenNote token={p.token} /> {TEXTS.from(it)}.
+            <strong>A permit (EIP-2612).</strong> It allows <Who a={p.spender} /> to take <strong>{amountText(p.value, p.token, tokens, 'token')}</strong>
+            <TokenNote token={p.token} /> {TEXTS.from(it)}.{aboveHeld(p.value, p.token, 'token')}
           </p>
           <PermitDates allowance={TEXTS.noEnd} signature={p.deadline} who={props.who ?? 'site'} />
         </>
@@ -297,7 +363,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
             <strong>A permit (DAI’s).</strong>{' '}
             {p.allowed ? (
               <>
-                It allows <Who a={p.spender} /> to take <strong>{amountText(2n ** 256n - 1n, p.token, tokens)}</strong>
+                It allows <Who a={p.spender} /> to take <strong>{amountText(2n ** 256n - 1n, p.token, tokens, 'token')}</strong>
                 <TokenNote token={p.token} /> {TEXTS.from(it)}.
               </>
             ) : (
@@ -318,9 +384,10 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
           <ul class="small">
             {p.details.map((d, i) => (
               <li key={i} data-testid="permit-detail">
-                <strong>{amountText(d.amount, d.token, tokens)}</strong>
+                <strong>{amountText(d.amount, d.token, tokens, 'permit2')}</strong>
                 <TokenNote token={d.token} />
                 {!oneEnd && TEXTS.detailEnds(ends(d.expiration))}
+                {aboveHeld(d.amount, d.token, 'permit2')}
               </li>
             ))}
           </ul>
@@ -335,8 +402,9 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
           <ul class="small">
             {p.permitted.map((x, i) => (
               <li key={i} data-testid="permit-detail">
-                up to <strong>{amountText(x.amount, x.token, tokens)}</strong>
+                up to <strong>{amountText(x.amount, x.token, tokens, 'token')}</strong>
                 <TokenNote token={x.token} />
+                {aboveHeld(x.amount, x.token, 'token')}
               </li>
             ))}
           </ul>

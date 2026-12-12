@@ -15,7 +15,7 @@ import { type SignatureView, countingOnlyAtRelayer } from '../lib/queue-view'
 import type { Decoded } from '../lib/safe'
 import { SAFE_SERVICE, type Source } from '../lib/service'
 import { shortAddress } from '../lib/wallet-view'
-import { ApprovalLine } from './approvals'
+import { ApprovalLine, type Tokens } from './approvals'
 import { exactUnits } from '../lib/safe'
 import type { Held } from '../lib/held-tokens'
 import { Amount, ShortAddr } from '../ui'
@@ -55,7 +55,7 @@ export const TEXTS = {
 
 export function useTokens(chain: number) {
   const app = useApp()
-  const [tokens, setTokens] = useState<Record<string, { symbol: string; decimals: number }>>({})
+  const [tokens, setTokens] = useState<Tokens>({})
   async function want(token: Address) {
     const k = token.toLowerCase()
     if (tokens[k]) return
@@ -128,7 +128,7 @@ export function BatchHow(props: { wallet: boolean }) {
  * (screens/readable.tsx, useReadable): each call's description or guess goes with the call, and a
  * call it describes or names by a guess isn't called unreadable here (#76, #78). `wallet`: the Safe
  * is the member's own, "your wallet" (#76, #80); where it isn't given, it is worked out here. */
-export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: string; decimals: number }>; safe: Address; reads?: Reads | null; wallet?: boolean }) {
+export function Describe(props: { d: Decoded; tokens: Tokens; safe: Address; reads?: Reads | null; wallet?: boolean }) {
   const app = useApp()
   const d = props.d
   // the member's own Safe is "your wallet" (#76)

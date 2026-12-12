@@ -37,6 +37,8 @@ import { refusePaymentToOwner } from '../lib/flows'
 import { QUIET, allowAgain, quietSites, watchQuiet } from '../lib/quiet'
 import { chainRefusals, dismissChainRefusal, watchChainRefusals } from '../lib/site-chains'
 import { type Call, NOT_DECODED, decode, safeTx } from '../lib/safe'
+import { suppliesIn } from '../lib/approvals'
+import type { Tokens } from './approvals'
 import { undescribed } from '../lib/readable'
 import { isSoloSafe } from '../lib/solo'
 import { Amount, ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, go, useAction } from '../ui'
@@ -73,9 +75,10 @@ function useCallTokens(chain: number, safe: Address, calls: Call[]) {
 
 /** One call as the Safe would make it: decoded, with its description or a guess at its function
  * (`reads`, the screen's), its ETH, its warnings: "Not decoded" goes where it is described (#78). */
-function CallView(props: { call: Call; safe: Address; tokens: Record<string, { symbol: string; decimals: number }>; reads?: Reads | null }) {
+function CallView(props: { call: Call; safe: Address; tokens: Tokens; reads?: Reads | null }) {
   const { call, safe } = props
-  const d = decode(safeTx({ ...call, nonce: 0n }), safe)
+  // the tokens' supplies, where read: an allowance unlimited in practice is warned of (#89)
+  const d = decode(safeTx({ ...call, nonce: 0n }), safe, false, suppliesIn(props.tokens))
   return (
     <>
       <Describe d={d.decoded} tokens={props.tokens} safe={safe} reads={props.reads} />
