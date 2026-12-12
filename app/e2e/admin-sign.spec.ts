@@ -85,8 +85,11 @@ test.describe('AdminOwner: transactions through the relayer', () => {
     await tid(page, 'to-input').fill(BOB)
     await tid(page, 'amount-input').fill('0.01')
     await tid(page, 'review').click()
-    await expect(tid(page, 'relayer-cost')).toContainText('for setting up your owner on this Safe', { timeout: 60_000 })
+    await expect(tid(page, 'relayer-cost')).toContainText('including the first set-up of your owner on this Safe.', { timeout: 60_000 })
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0')
+    // the nonce and the setup's gas under Details (#93)
+    await expect(tid(page, 'relayer-cost')).not.toContainText('Nonce')
+    await expect(tid(page, 'tx-nonce')).toBeHidden()
     await tid(page, 'sign-propose').click()
     await expect(tid(page, 'done')).toBeVisible({ timeout: 120_000 })
     const h1 = (await tid(page, 'done').getAttribute('data-hash')) as Hex

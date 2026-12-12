@@ -143,6 +143,10 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await expect(a.getByRole('heading', { name: 'Replace at nonce 0' })).toBeVisible()
     await review(a, '0.02')
     await expect(tid(a, 'relayer-cost')).toHaveAttribute('data-nonce', '0')
+    // the fee in plain words, the nonce under Details (#93)
+    await expect(tid(a, 'relayer-cost')).not.toContainText('Nonce')
+    await expect(tid(a, 'tx-nonce')).toBeHidden()
+    await expect(tid(a, 'tx-nonce')).toHaveText('0')
     // before signing: it competes with the transfer pending there; the last key, and a hold in
     // place of the button (the line once)
     await expect(tid(a, 'review-competes')).toHaveAttribute('data-pending', '1')
@@ -153,6 +157,11 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await expect(tid(a, 'last-key-hold')).toHaveText('Hold to sign and propose')
     await expect(tid(a, 'keys-notice')).toHaveCount(1)
     await expect(tid(a, 'sign-propose')).toHaveCount(0)
+    // what decides right above the hold; how it goes on from here below it (#93)
+    const hold = (await tid(a, 'last-key-hold').boundingBox())!
+    expect((await tid(a, 'keys-notice').boundingBox())!.y).toBeLessThan(hold.y)
+    expect((await tid(a, 'review-competes').boundingBox())!.y).toBeLessThan(hold.y)
+    expect((await tid(a, 'review-how').boundingBox())!.y).toBeGreaterThan(hold.y)
     // let go early: nothing is signed
     await press(a, 'last-key-hold', 300)
     await a.waitForTimeout(500)
@@ -229,7 +238,9 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     // a first transfer of B's to BOB: the three signed transfers pending at nonce 0 pay BOB too
     await b.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/send`)
     await review(b, '0.001')
-    await expect(tid(b, 'first-time')).toBeVisible()
+    // the pending transfers' note says enough: no first-transfer note beside it (#93)
+    await expect(tid(b, 'recipient-pending')).toBeVisible()
+    await expect(tid(b, 'first-time')).toHaveCount(0)
     await expect(tid(b, 'recipient-pending')).toHaveAttribute('data-n', '3')
     await expect(tid(b, 'recipient-pending')).toHaveAttribute('data-nonces', '0')
     await expect(tid(b, 'recipient-pending')).toContainText('each signed by an owner')

@@ -17,7 +17,7 @@ import { Amount, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } f
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { type Held, knownHoldings, noteTokens } from '../lib/held-tokens'
-import { Holdings } from './safe-shared'
+import { Holdings, TxDetails } from './safe-shared'
 import { KeysNotice, NonceChoice } from './replace-cancel'
 import { type QuotedAt, proposeAt, quoteTransferAt, sendAt } from '../lib/replace'
 import { AddressBookOptions, HoldGate, RecipientAddress, RecipientNotes, TokenInstead } from './recipients'
@@ -27,7 +27,7 @@ import { type TokenAt, TokenRefused, refuseEthNotTaken } from '../lib/recipient-
 import { ListWarning } from './warning-lists'
 import { LastKeyGate } from './last-key'
 import { type Hit, listHits } from '../lib/warning-lists'
-import { defaultAsset, plainWallet } from '../lib/wallet-view'
+import { defaultAsset } from '../lib/wallet-view'
 import { listingHash, payees, queue, safeTxHash } from '../lib/flows'
 import { queuesFor, transaction } from '../lib/queues'
 import { decode, exactUnits, fromService } from '../lib/safe'
@@ -42,8 +42,12 @@ const TEXTS = {
   holds: (wallet: boolean) => (wallet ? 'Your wallet holds ' : 'The Safe holds '),
   /** data-testid="review-summary": "Send 0.03 ETH from your wallet to 0x…" */
   from: (wallet: boolean) => (wallet ? 'your wallet' : 'the Safe'),
-  /** data-testid="relayer-cost" with data-debt="create" */
-  creating: 'creating your wallet and setting up your owner on it',
+  /** data-testid="relayer-cost" with data-debt="setup" and "create": the part of the fee that pays
+   * back a setup, in words; its amount is under Details (data-testid="tx-setup-gas") */
+  setupIncluded: (wallet: boolean) => `including the first set-up of your owner on ${wallet ? 'your wallet' : 'this Safe'}`,
+  createIncluded: 'including the creation of your wallet and the first set-up of your owner on it',
+  /** data-testid="tx-setup-gas", under Details: the label before the setup's gas */
+  setupGas: (create: boolean) => (create ? 'Creating your wallet and setting up your owner' : 'First set-up of your owner'),
   /** data-testid="create-first" */
   notYet: (chain: string) => `Your wallet isn’t on ${chain} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transfer`,
   /** before signing, on a 1-of-1 Safe */
@@ -105,8 +109,6 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
   const act = useAction()
   const solo = av?.state.threshold === 1
   const wallet = isSoloSafe(props.safe, getAddress(admin.owner))
-  // the Winterlock Wallet's short layout (lib/wallet-view.ts): the nonce under Details
-  const plain = plainWallet(wallet, av?.state.threshold)
 
   useEffect(() => {
     ;(async () => {
@@ -407,29 +409,20 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
           {quoted && (
             <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)} data-debt={!quoted.debt ? 'none' : wallet && created ? 'create' : 'setup'}>
               {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong {...quoted.mostAttrs}>{quoted.most}</strong> for sending it
-              {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? TEXTS.creating : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}.
-              {!plain && (
+              {quoted.debt ? `, ${wallet && created ? TEXTS.createIncluded : TEXTS.setupIncluded(wallet)}` : ''}.
+            </p>
+          )}
+          {/* the nonce and the setup's gas under Details, as on the other quotes (#79, #93) */}
+          {quoted && (
+            <TxDetails nonce={quoted.tx.nonce}>
+              {quoted.debt && (
                 <>
-                  {' '}
-                  Nonce <code>{String(quoted.tx.nonce)}</code>.
+                  <dt>{TEXTS.setupGas(wallet && created)}</dt>
+                  <dd data-testid="tx-setup-gas">{quoted.debt}</dd>
                 </>
               )}
-            </p>
+            </TxDetails>
           )}
-          {quoted && plain && (
-            <details data-testid="review-details">
-              <summary class="small muted">Details</summary>
-              <p class="small muted" data-testid="review-nonce">
-                Nonce <code>{String(quoted.tx.nonce)}</code>.
-              </p>
-            </details>
-          )}
-          {!result && !!quoted?.pending && (
-            <p class="small" data-testid="review-competes" data-pending={quoted.pending}>
-              {TEXTS.competes(quoted.pending, Number(quoted.tx.nonce))}
-            </p>
-          )}
-          {!result && quoted?.left !== undefined && <KeysNotice nonce={Number(quoted.tx.nonce)} left={quoted.left} />}
           {!result && quoted && <BalanceChanges chain={props.chain} safe={props.safe} tx={quoted.tx} relayer wallet={wallet} onState={setEstimated} />}
           {!result && av?.toCreate && !quoted && (
             <p data-testid="create-first">
@@ -442,14 +435,13 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
               Sent now, {wallet ? 'your wallet’s' : 'the Safe’s'} call would fail ({failsWhy ? CHAIN_TEXTS[failsWhy] : ''}). Signed as it is, the transaction can’t execute until that changes, and it uses one of the nonce’s two one-time keys.
             </p>
           )}
-          {result ? null : solo ? (
-            <p class="muted small">{TEXTS.solo(wallet)}</p>
-          ) : (
-            <p class="muted small">
-              This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing moves until enough owners confirm and it is handed to the
-              relayer.
+          {/* what decides, next to the button: the transactions it competes with, and the keys left */}
+          {!result && !!quoted?.pending && (
+            <p class="small" data-testid="review-competes" data-pending={quoted.pending}>
+              {TEXTS.competes(quoted.pending, Number(quoted.tx.nonce))}
             </p>
           )}
+          {!result && quoted?.left !== undefined && <KeysNotice nonce={Number(quoted.tx.nonce)} left={quoted.left} />}
           <ErrorLine error={act.error} />
           {result ? null : act.busy ? (
             <Progress step={act.step} started={act.started} />
@@ -481,6 +473,17 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
                 Change
               </button>
             </div>
+          )}
+          {/* how it goes on from here, below the button: not needed to decide (#93) */}
+          {result ? null : solo ? (
+            <p class="muted small" data-testid="review-how">
+              {TEXTS.solo(wallet)}
+            </p>
+          ) : (
+            <p class="muted small" data-testid="review-how">
+              This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing moves until enough owners confirm and it is handed to the
+              relayer.
+            </p>
           )}
         </Panel>
       )}

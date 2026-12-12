@@ -95,6 +95,11 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
     await tid(page, 'create-safe').click()
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-debt', 'create', { timeout: 300_000 })
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0')
+    // exact words: what the fee includes; its amount and the nonce under Details
+    await expect(tid(page, 'relayer-cost')).toContainText('for sending it, including the creation of your wallet and the first set-up of your owner on it.')
+    await expect(tid(page, 'relayer-cost')).not.toContainText('Nonce')
+    await expect(tid(page, 'tx-setup-gas')).toBeHidden()
+    await expect(tid(page, 'tx-setup-gas')).toHaveText(/ ETH of gas$/)
     expect(await chain.client().readContract({ address: safe, abi: SAFE_ABI, functionName: 'getOwners' })).toEqual([owner])
     expect(await chain.client().readContract({ address: safe, abi: SAFE_ABI, functionName: 'getThreshold' })).toBe(1n)
     // the owner as deployed is what the app recognizes an AdminOwner by: a payment to it is refused
@@ -115,7 +120,8 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
     await expect(tid(page, 'tree-state')).toHaveAttribute('data-left', '511', { timeout: 30_000 })
     await send(page, '0.002')
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '1', { timeout: 60_000 })
-    await expect(tid(page, 'relayer-cost')).not.toContainText('setting up')
+    await expect(tid(page, 'relayer-cost')).not.toContainText('set-up')
+    await expect(tid(page, 'tx-setup-gas')).toHaveCount(0)
     await tid(page, 'sign-send').click()
     await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
     expect(await chain.client().getBalance({ address: BOB })).toBe(before + parseEther('0.012'))
@@ -278,9 +284,10 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     await tid(page, 'review').click()
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0', { timeout: 60_000 })
     await expect(tid(page, 'relayer-cost')).toContainText('USDC')
-    await expect(tid(page, 'relayer-cost')).not.toContainText('setting up')
+    await expect(tid(page, 'relayer-cost')).not.toContainText('set-up')
     // a 1-of-1 wallet: the nonce under Details
-    await expect(tid(page, 'review-nonce')).toBeHidden()
+    await expect(tid(page, 'tx-nonce')).toBeHidden()
+    await expect(tid(page, 'tx-nonce')).toHaveText('0')
     // 4 of 10 USDC is 40%: with the relayer's fee at its most, in USDC too, up to more than half
     const panel = tid(page, 'balance-changes')
     await expect(panel).toHaveAttribute('data-state', 'ran', { timeout: 60_000 })

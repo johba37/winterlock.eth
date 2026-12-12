@@ -191,6 +191,10 @@ test.describe('recipient checks before a transfer', () => {
     await review(page, safe, BOB, '0.001')
     await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 60_000 })
     await expect(tid(page, 'first-time')).toBeVisible()
+    // the address-book offer, folded (#93)
+    await expect(tid(page, 'book-offer-fold')).toHaveAttribute('data-what', 'address')
+    await expect(tid(page, 'book-offer')).toBeHidden()
+    await tid(page, 'book-offer-fold').locator('summary').click()
     await expect(tid(page, 'book-offer')).toBeVisible()
     await expect(tid(page, 'look-alike')).toHaveCount(0)
     await expect(tid(page, 'recipient-contract')).toHaveCount(0)
@@ -265,6 +269,7 @@ test.describe('recipient checks before a transfer', () => {
     // a contract that isn't a token's may still be saved in the address book: in a fold, which says
     // that the name doesn't make it a wallet
     await expect(tid(page, 'book-offer')).toBeHidden()
+    await expect(tid(page, 'book-offer-fold')).toHaveAttribute('data-what', 'contract')
     await tid(page, 'book-offer-fold').locator('summary').click()
     await expect(tid(page, 'book-offer-fold')).toContainText('A name in your address book doesn’t make it a wallet: Winterlock still warns that it is a contract.')
     await expect(tid(page, 'book-offer')).toBeVisible()
