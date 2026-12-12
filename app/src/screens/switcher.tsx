@@ -1,7 +1,7 @@
 // The Safe switcher at the top of every screen, once the browser has an owner: it names the chosen
 // Safe (lib/current.ts) and opens a menu of the member's Safes, with making their own Winterlock
-// Wallet (as the home does) and joining one, the owner's screen and the settings. Not while a
-// site's request is open (#/dapp): it decides for one Safe.
+// Wallet (as the home does) and joining one, the owner's screen, the settings and the lock (what
+// Settings' "Lock now" does). Not while a site's request is open (#/dapp): it decides for one Safe.
 
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, getAddress } from 'viem'
@@ -11,7 +11,13 @@ import { blockie } from '../lib/blockie'
 import { chainById } from '../lib/chains'
 import { type Chosen, currentSafe, watchChosen } from '../lib/current'
 import { isSoloSafe } from '../lib/solo'
+import { lock, vaultView } from '../lib/vault'
 import { go } from '../ui'
+
+const TEXTS = {
+  /** the menu's entry that locks Winterlock, as Settings' "Lock now" does */
+  lock: 'Lock',
+}
 
 /** An address's blockie, as Etherscan and Safe's app draw it. */
 export function Blockie(props: { address: string; size?: number }) {
@@ -133,6 +139,11 @@ export function SafeSwitch() {
           <a class="opt" href="#/settings" data-testid="menu-settings">
             Settings
           </a>
+          {vaultView(app.env.db).status === 'unlocked' && (
+            <button type="button" class="opt" data-testid="menu-lock" onClick={() => lock(app.env.db)}>
+              {TEXTS.lock}
+            </button>
+          )}
         </div>
       )}
     </div>

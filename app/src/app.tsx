@@ -32,7 +32,7 @@ import { type Chosen, currentSafe } from './lib/current'
 import { SafeSwitch } from './screens/switcher'
 import { EarlierOwnerNotice, EarlierOwnerScreen } from './screens/earlier-owner'
 import { resumeVault } from './lib/vault'
-import { VaultGate } from './screens/lock'
+import { KeysDeleted, VaultGate } from './screens/lock'
 import { bytesToHex, hexToBytes } from 'viem'
 
 export interface AppState {
@@ -197,6 +197,9 @@ function page(path: string, adminDevice: AdminDeviceRecord | null, earlierOwner 
     if (p[0] === 'owner') return <AdminHome back="/" />
     return <Home />
   }
+  // after a forgotten password's hold-to-delete (screens/lock.tsx), and the setup from 12 words it leads to
+  if (p[0] === 'keys-deleted') return <KeysDeleted admin={p[1]} slot={Number(p[2]) || undefined} />
+  if (p[0] === 'setup' && p[1] === 'words') return <ReadAdminKey words />
   if (p[0] === 'setup' && p[1] === 'key') return <ReadAdminKey />
   if (p[0] === 'setup' && p[1] === 'pair') return <PairDevice />
   if (p[0] === 'setup') return <ChooseAdminDevice />
