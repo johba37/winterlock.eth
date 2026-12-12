@@ -153,7 +153,7 @@ so, and the member can allow them again sooner.
 
 A connected site's request for a transaction or a signature that is refused before it can wait
 (a call to the Safe itself, `eth_sign`, a malformed one) still shows: a bar on every screen names
-the site, what it asked and why, until the member dismisses it or the panel closes
+the site and what it asked, with why in a fold, until the member dismisses it or the panel closes
 (`src/screens/dapp-refused.tsx`). The site's answer is the same, and nothing is signed.
 
 A request arriving while the panel shows the home goes straight to its screen; on any other screen

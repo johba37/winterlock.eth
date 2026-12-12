@@ -1,7 +1,7 @@
 // A connected site's or dapp's request for a transaction or a signature that was refused before it
-// could wait for the member (lib/dapp-ext.ts, refusedAsks): a call to the Safe itself, say. A line on
-// every screen says which site, what it asked and why, until the member dismisses it or the panel
-// closes. Nothing here answers or signs anything: the site was told no already.
+// could wait for the member (lib/dapp-ext.ts, refusedAsks): a call to the Safe itself, say. A bar in
+// the header of every screen says which site and what it asked, with why in a fold, until the member
+// dismisses it or the panel closes. Nothing here answers or signs anything: the site was told no already.
 
 import { useEffect, useState } from 'preact/hooks'
 import { getAddress } from 'viem'
@@ -42,6 +42,8 @@ const TEXTS = {
   /** anything else: what the site was told, cut (data-code keeps the error's number) */
   reason: (message: string, who: Who) => `Winterlock’s reason, as it told the ${who}: “${message}”.`,
   nothing: 'Nothing was signed.',
+  /** the fold's summary: the bar sits in the header, so the reason waits until asked for */
+  whyFold: 'Why it was refused',
   times: (n: number, at: number) => `Refused ${n} times, the last at ${new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`,
   dismiss: 'Dismiss',
 }
@@ -102,14 +104,18 @@ export function RefusedBar() {
               <strong>{TEXTS.title(who)}</strong>
             </p>
             <p class="small" data-testid="dapp-refused-asked">
-              {TEXTS.asked(r.via ? printable(r.via, 80) : r.origin, !!r.via, safe, what)}
-            </p>
-            <p class="small" data-testid="dapp-refused-why" data-why={whyKind}>
-              {whyText} {TEXTS.nothing}
+              {TEXTS.asked(r.via ? printable(r.via, 80) : r.origin, !!r.via, safe, what)} {TEXTS.nothing}
               {r.count > 1 && <> {TEXTS.times(r.count, r.at)}</>}
             </p>
-            <div>
-              <button type="button" class="secondary small" data-testid="dapp-refused-dismiss" onClick={() => dismissRefused(r.id)}>
+            {/* the reason folded, closed at first: each refusal its own; Dismiss beside it */}
+            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+              <details data-testid="dapp-refused-fold" style={{ flex: 1 }}>
+                <summary class="small">{TEXTS.whyFold}</summary>
+                <p class="small" data-testid="dapp-refused-why" data-why={whyKind}>
+                  {whyText}
+                </p>
+              </details>
+              <button type="button" class="secondary small" style={{ flex: 'none' }} data-testid="dapp-refused-dismiss" onClick={() => dismissRefused(r.id)}>
                 {TEXTS.dismiss}
               </button>
             </div>
