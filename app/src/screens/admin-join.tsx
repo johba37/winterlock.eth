@@ -33,11 +33,11 @@ const TEXTS = {
   makesKeys: (whose: string) => `This browser makes its keys for ${whose} next ${LEAVES} transactions.`,
   /** under Details (join-details) */
   keysDetail: (whose: string, chain: string) =>
-    `The keys are one-time keys, one for each of ${whose} next ${LEAVES} nonces, in a key tree. The relayer then sets up your owner on ${chain} and enrols the tree, so that your owner accepts this browser’s signatures there.`,
+    `The keys are one-time keys, two for each of ${whose} next ${LEAVES} nonces, so that a transaction can be replaced or cancelled once, in a key tree. The relayer then sets up your owner on ${chain} and enrols the tree, so that your owner accepts this browser’s signatures there.`,
   /** after the 0.001 ETH it needs (join-cost) */
   holds: (eth: string) => `It holds ${eth} ETH now.`,
   /** once joined (join-tree) */
-  joined: (count: number, whose: string) => `Its keys cover ${count} of ${whose} transactions.`,
+  joined: (count: number, whose: string) => `Its keys are enough for ${count} of ${whose} transactions.`,
   /** under Details once joined */
   joinedDetail: (whose: string, from: number, to: number) => `Its key tree covers ${whose} nonces ${from} to ${to}.`,
   details: 'Details',

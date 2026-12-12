@@ -30,8 +30,8 @@ const TEXTS = {
   /** the only place the owner's address is named (find-intro) */
   intro: (owner: string) => `Look for the Safes that list your owner, to add them here. Each way below gets your owner’s address, ${owner}, and your IP address, only when you click it.`,
   /** each way's one line (find-relayer-says, find-service-says, find-chain-says) */
-  relayerGets: (host: string, chains: string) => `The relayer (${host}) gets your owner’s address for ${chains}.`,
-  serviceGets: (chains: string) => `Safe’s Transaction Service gets your owner’s address for ${chains}.`,
+  relayerGets: (host: string, chains: string) => `The relayer (${host}) gets your owner’s address, and answers for ${chains}.`,
+  serviceGets: (chains: string) => `Safe’s Transaction Service gets your owner’s address, and answers for ${chains}.`,
   chainGets: (hosts: string) => `Your RPC endpoint (${hosts}) gets your owner’s address in searches of past blocks.`,
   /** the fold under each line (find-relayer-more, find-service-more, find-chain-more) */
   more: 'What it finds',
@@ -47,7 +47,7 @@ const TEXTS = {
   serviceNone: (chain: string) => `Safe’s service lists no Safe with your owner on ${chain}.`,
   /** the chain: `period` from searchedPeriod */
   chainNone: (period: string) => `No Safe found. No Safe added your owner in ${period}, but one that added it before that isn’t found by this search.`,
-  chainNoneWhole: 'No Safe found. No Safe on this chain added your owner since its start.',
+  chainNoneWhole: 'No Safe found. No Safe on this chain ever added your owner.',
   chainNoneUnsearched: 'No Safe found. Your endpoint didn’t search for Safes that added your owner, so one may still list it.',
   /** a search of the chain (searched-enrolled, searched-added) */
   searchedFor: { enrolled: 'Safes your owner joined', added: 'Safes that added your owner' },
