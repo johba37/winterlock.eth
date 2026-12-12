@@ -307,6 +307,26 @@ test.describe('Estimated balance changes before signing', () => {
       await expect(panel.getByTestId('large-outflow')).toHaveCount(0)
       await snap(p, 'tx-wrap-pay')
     })
+
+    await test.step('a site asks to connect: what connecting to each one means, and a Safe that needs other owners isn’t picked for it (#78)', async () => {
+      await p.setViewportSize({ width: 360, height: 900 })
+      await p.goto(`${baseURL}/#/`)
+      await p.evaluate(async () => {
+        const { enqueue } = await import('/src/lib/dapp-ext.ts' as string)
+        ;(window as any).asked = enqueue({ origin: 'https://dapp.example', tabId: null }, null, { kind: 'connect' }).catch((e: Error) => e.message)
+      })
+      await expect(tid(p, 'dapp-connect')).toBeVisible()
+      // the wallet, the 1-of-1 Safe and the two 2-of-2 Safes
+      await expect(tid(p, 'dapp-means')).toHaveCount(4, { timeout: 30_000 })
+      await expect(p.locator('[data-testid="dapp-means"][data-means="wallet"]')).toHaveCount(1)
+      await expect(p.locator('[data-testid="dapp-means"][data-means="alone"]')).toHaveCount(1)
+      await expect(p.locator('[data-testid="dapp-means"][data-means="shared"]')).toHaveCount(2)
+      await expect(p.locator('[data-testid="dapp-safe"][data-picked="yes"]')).toHaveCount(1)
+      await expect(p.locator('label:has([data-testid="dapp-safe"][data-picked="yes"]) [data-testid="dapp-means"]')).not.toHaveAttribute('data-means', 'shared')
+      await snap(p, 'connect')
+      await tid(p, 'dapp-reject').click()
+      expect(await p.evaluate(() => (window as any).asked)).toContain('rejected')
+    })
     await ctx.close()
   })
 })

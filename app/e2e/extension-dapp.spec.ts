@@ -154,7 +154,10 @@ test('a site connects, sends a transaction and has messages signed, through the 
     const testid = (t: string) => `document.querySelector('[data-testid="${t}"]')`
     await p.until(`${testid('dapp-connect')} && ${testid('dapp-origin')}.textContent === ${JSON.stringify(site)}`, 'the site asking to connect', 60_000)
     expect(await p.eval(`${testid('dapp-safe')}.dataset.value`)).toBe(wallet)
-    expect(await p.eval(`${testid('dapp-safe')}.checked`)).toBe(true)
+    expect(await p.eval(`${testid('dapp-safe')}.dataset.picked`)).toBe('yes')
+    // one wallet: nothing to choose, no radio (#79); what connecting to it means (#78)
+    expect(await p.eval(`document.querySelectorAll('[data-testid="dapp-safes"] input[type="radio"]').length`)).toBe(0)
+    expect(await p.eval(`${testid('dapp-means')}.dataset.means`)).toBe('wallet')
     await p.screenshot(join(OUT, '1-connect.png'))
     await p.click('dapp-connect')
     expect(await connecting).toEqual({ result: [wallet] })
@@ -175,6 +178,9 @@ test('a site connects, sends a transaction and has messages signed, through the 
     expect(sent.error).toBeUndefined()
     const hash = sent.result as Hex
     log(`transaction ${hash}`)
+    // the panel says it was sent, with its hash, as the batch's screen does (#79)
+    await p.until(`${testid('dapp-done')}?.dataset.kind === 'sent' && ${testid('dapp-done')}.dataset.tx === ${JSON.stringify(hash)}`, 'the panel’s word that it was sent', 60_000)
+    await p.screenshot(join(OUT, '3b-tx-sent.png'))
     const receipt = await chain.client().getTransactionReceipt({ hash })
     expect(receipt.status).toBe('success')
     expect(await chain.client().getBalance({ address: BOB })).toBe(before + parseEther('0.01'))
@@ -194,6 +200,9 @@ test('a site connects, sends a transaction and has messages signed, through the 
     await p.click('dapp-sign')
     const signed = await signing
     expect(signed.error).toBeUndefined()
+    // the panel says it was signed (#79)
+    await p.until(`${testid('dapp-done')}?.dataset.kind === 'signed'`, 'the panel’s word that it was signed', 60_000)
+    await p.screenshot(join(OUT, '4b-signed.png'))
     log(`personal_sign: ${(signed.result.length - 2) / 2} bytes`)
     expect(await accepts(hashMessage(text), signed.result)).toBe('0x1626ba7e')
     // the signature is for this message only
