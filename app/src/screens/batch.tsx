@@ -37,7 +37,7 @@ import { refusePaymentToOwner } from '../lib/flows'
 import { QUIET, allowAgain, quietSites, watchQuiet } from '../lib/quiet'
 import { type Call, decode, safeTx } from '../lib/safe'
 import { isSoloSafe } from '../lib/solo'
-import { Chevron, ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, go, useAction } from '../ui'
+import { Chevron, ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, ScreenFoot, go, useAction } from '../ui'
 import { BalanceChanges } from './balance-changes'
 import { LastKeyGate } from './last-key'
 import { Describe, useChainOffer, useTokens } from './safe'
@@ -515,44 +515,46 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
           </p>
         )}
         <ErrorLine error={act.error} />
-        {act.busy ? (
-          <Progress step={act.step} started={act.started} />
-        ) : (
-          <div class="actions row">
-            {av?.toCreate && !quoted ? (
-              <button class="btn btn--primary" type="button" data-testid="create-safe" disabled={!!av.problem} onClick={create}>
-                Create it, then quote
-              </button>
-            ) : quoted && quoted.ids === ids ? (
-              <LastKeyGate chain={chain} safe={safe} nonce={Number(quoted.q.tx.nonce)} hash={quoted.q.quote.safeTxHash} label={solo ? 'Hold to sign and send' : 'Hold to sign and propose'} onDone={solo ? signSend : propose}>
-              {solo ? (
-                <button class="btn btn--primary" type="button" data-testid="batch-sign-send" onClick={signSend}>
-                  Sign and send
+        <ScreenFoot testid="batch-foot">
+          {act.busy ? (
+            <Progress step={act.step} started={act.started} />
+          ) : (
+            <>
+              {av?.toCreate && !quoted ? (
+                <button class="btn btn--primary" type="button" data-testid="create-safe" disabled={!!av.problem} onClick={create}>
+                  Create it, then quote
                 </button>
+              ) : quoted && quoted.ids === ids ? (
+                <LastKeyGate chain={chain} safe={safe} nonce={Number(quoted.q.tx.nonce)} hash={quoted.q.quote.safeTxHash} label={solo ? 'Hold to sign and send' : 'Hold to sign and propose'} onDone={solo ? signSend : propose}>
+                {solo ? (
+                  <button class="btn btn--primary" type="button" data-testid="batch-sign-send" onClick={signSend}>
+                    Sign and send
+                  </button>
+                ) : (
+                  <button class="btn btn--primary" type="button" data-testid="batch-sign-propose" onClick={propose}>
+                    Sign and propose
+                  </button>
+                )}
+                </LastKeyGate>
               ) : (
-                <button class="btn btn--primary" type="button" data-testid="batch-sign-propose" onClick={propose}>
-                  Sign and propose
+                <button type="button" class="btn btn--secondary" data-testid="batch-quote" onClick={() => prepare(b)}>
+                  Ask for a quote again
                 </button>
               )}
-              </LastKeyGate>
-            ) : (
-              <button type="button" class="btn btn--secondary" data-testid="batch-quote" onClick={() => prepare(b)}>
-                Ask for a quote again
+              <button
+                type="button"
+                class="btn btn--secondary"
+                data-testid="batch-discard"
+                onClick={async () => {
+                  await discardBatch(app.env.db, chain, safe)
+                  go(back)
+                }}
+              >
+                Discard the batch
               </button>
-            )}
-            <button
-              type="button"
-              class="btn btn--secondary"
-              data-testid="batch-discard"
-              onClick={async () => {
-                await discardBatch(app.env.db, chain, safe)
-                go(back)
-              }}
-            >
-              Discard the batch
-            </button>
-          </div>
-        )}
+            </>
+          )}
+        </ScreenFoot>
       </Panel>
     </Screen>
   )
