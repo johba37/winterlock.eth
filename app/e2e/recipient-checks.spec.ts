@@ -24,7 +24,7 @@
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
 // relayer's build.
 
-import { type Page, expect, test } from '@playwright/test'
+import { type Page, expect, test } from './fixtures'
 import { readFileSync } from 'node:fs'
 import { type Address, type Hex, encodeFunctionData, getAddress, keccak256, parseAbi, parseEther, toHex } from 'viem'
 import { SAFE_141 } from '../src/lib/solo'
