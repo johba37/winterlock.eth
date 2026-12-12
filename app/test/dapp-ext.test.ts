@@ -13,6 +13,8 @@ import { freshDb } from './helpers'
 import { asksFor, enqueue, openFrom } from '../src/lib/dapp-ext'
 // what the member's answer did, said in the panel (#79): imported apart, as above
 import { answerExit, lastAnswer, leaveAnswer, noteAnswer } from '../src/lib/dapp-ext'
+// a request opens by itself unless the member is busy (#90): imported apart, as above
+import { setBusyCheck } from '../src/lib/dapp-ext'
 
 const SAFE = '0x7e3ad4Cd7d0f546c22aA19635066cfA859fD12c1' as Address
 const OTHER = '0x1FD721fE2C564fFcf6Ef60ac7514fca1FeA056A2' as Address
@@ -213,14 +215,35 @@ describe('the bar for a waiting request (#76, point 5)', () => {
   it('opened from a screen, the panel goes back to that screen once the requests are answered', () => {
     const loc = { protocol: 'chrome-extension:', hash: '#/safe/11155111/0x7e3a/send' }
     ;(globalThis as any).location = loc
+    // the member is filling the Send screen's form
+    setBusyCheck(() => true)
+    try {
+      const one = enqueue({ origin: SITE, tabId: null }, null, { kind: 'connect' }).catch(() => {})
+      // on a busy screen the panel stays: the bar says a site waits
+      expect(loc.hash).toBe('#/safe/11155111/0x7e3a/send')
+      openFrom(loc.hash)
+      loc.hash = '#/dapp'
+      asks()[0].fail(new RpcFail(CODE.rejected, 'no'))
+      expect(loc.hash).toBe('#/safe/11155111/0x7e3a/send')
+      return one
+    } finally {
+      setBusyCheck(() => false)
+    }
+  })
+
+  it('on a screen where the member isn’t busy, the request opens by itself, and the panel comes back (#90)', () => {
+    const at = `#/safe/11155111/${SAFE}`
+    const loc = { protocol: 'chrome-extension:', hash: at }
+    ;(globalThis as any).location = loc
     const one = enqueue({ origin: SITE, tabId: null }, null, { kind: 'connect' }).catch(() => {})
-    // on a screen other than the home the panel stays: the bar says a site waits
-    expect(loc.hash).toBe('#/safe/11155111/0x7e3a/send')
-    openFrom(loc.hash)
-    loc.hash = '#/dapp'
+    expect(loc.hash).toBe('#/dapp')
+    // a second one while the first is shown: the panel stays on the requests
+    const two = enqueue({ origin: SITE, tabId: null }, null, { kind: 'connect' }).catch(() => {})
     asks()[0].fail(new RpcFail(CODE.rejected, 'no'))
-    expect(loc.hash).toBe('#/safe/11155111/0x7e3a/send')
-    return one
+    expect(loc.hash).toBe('#/dapp')
+    asks()[0].fail(new RpcFail(CODE.rejected, 'no'))
+    expect(loc.hash).toBe(at)
+    return Promise.all([one, two])
   })
 
   it('opened by the request from the home, it goes back home', () => {
@@ -273,6 +296,29 @@ describe('the answer, said in the panel (#79)', () => {
     expect(loc.hash).toBe('#/settings')
   })
 
+  it('opened from another Safe’s screen: to the Safe that answered; from its own Safe’s screen, back there (#87)', async () => {
+    const elsewhere = `#/safe/11155111/${OTHER}/tx/0x${'ab'.repeat(32)}`
+    const own = `#/safe/11155111/${SAFE.toLowerCase()}/tx/0x${'cd'.repeat(32)}`
+    for (const [from, exit] of [
+      [elsewhere, `#/safe/11155111/${SAFE}`],
+      [`#/safe/1/${SAFE}`, `#/safe/11155111/${SAFE}`],
+      [own, own],
+    ]) {
+      const loc = { protocol: 'chrome-extension:', hash: from }
+      ;(globalThis as any).location = loc
+      const one = enqueue({ origin: SITE, tabId: null }, site, { kind: 'tx', call })
+      openFrom(loc.hash)
+      loc.hash = '#/dapp'
+      const a = asks()[0]
+      noteAnswer(a, { kind: 'signed' })
+      a.done('0x03')
+      await one
+      expect(answerExit(lastAnswer()!)).toBe(exit)
+      leaveAnswer()
+      expect(loc.hash).toBe(exit)
+    }
+  })
+
   it('kept over the next request; gone once the member answers or rejects that one, not when its site goes', async () => {
     const loc = { protocol: 'chrome-extension:', hash: '#/' }
     ;(globalThis as any).location = loc
@@ -292,6 +338,31 @@ describe('the answer, said in the panel (#79)', () => {
     // would quiet it for the tests after this one): the word goes, and with none waiting the panel goes home
     b.fail(new RpcFail(CODE.rejected, 'the member rejected the request'))
     await two
+    expect(lastAnswer()).toBeNull()
+    expect(loc.hash).toBe('#/')
+  })
+})
+
+describe('a rejection, said in the panel (#92)', () => {
+  // a site of its own: rejections count against a site (lib/quiet.ts)
+  const origin = 'https://rejected.example'
+  const site = { origin, chain: 11155111, safe: SAFE, at: 0 }
+  afterEach(() => leaveAnswer(true))
+
+  it('a transaction or a signature rejected: the panel says so, and what the site was told; a connection rejected: back at once', async () => {
+    const loc = { protocol: 'chrome-extension:', hash: '#/' }
+    ;(globalThis as any).location = loc
+    const one = enqueue({ origin, tabId: null }, site, { kind: 'tx', call: { to: OTHER, value: 0n, data: '0x' } }).catch((e) => e)
+    reject(asks()[0])
+    expect(await one).toMatchObject({ code: CODE.rejected })
+    expect(loc.hash).toBe('#/dapp')
+    expect(lastAnswer()).toMatchObject({ origin, outcome: { kind: 'rejected' } })
+    leaveAnswer()
+    expect(loc.hash).toBe(`#/safe/11155111/${SAFE}`)
+    loc.hash = '#/'
+    const two = enqueue({ origin, tabId: null }, null, { kind: 'connect' }).catch((e) => e)
+    reject(asks()[0])
+    expect(await two).toMatchObject({ code: CODE.rejected })
     expect(lastAnswer()).toBeNull()
     expect(loc.hash).toBe('#/')
   })

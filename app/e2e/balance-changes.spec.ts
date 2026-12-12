@@ -1,4 +1,4 @@
-// "Estimated balance changes (current state)" (screens/balance-changes.tsx, lib/balance-changes.ts)
+// "Balance changes, estimated on the chain as it is now" (screens/balance-changes.tsx, lib/balance-changes.ts)
 // on each screen that shows a SafeTx, on a local fork of Sepolia with the relayer's build running
 // against it and Safe's service played by fake-service.ts:
 //   - a new transfer of a 1-of-1 Safe: ETH out, with the red warning at 60% of its ETH, the
@@ -30,7 +30,7 @@ import { TEST_TOKEN_CODE } from './test-token'
 
 const FORK = process.env.E2E_FORK_URL
 // the panel's title, as the guardrails word it (screens/balance-changes.tsx)
-const TITLE = 'Estimated balance changes (current state)'
+const TITLE = 'Balance changes, estimated on the chain as it is now'
 const SEPOLIA = 11155111
 // anvil's first default account, unlocked on the fork
 const FUNDER = getAddress('0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266')
@@ -226,6 +226,9 @@ test.describe('Estimated balance changes before signing', () => {
       )
       await expect(tid(p, 'dapp-ask')).toBeVisible()
       await expect(tid(p, 'relayer-cost')).toBeVisible({ timeout: 60_000 })
+      // "Add to batch" is offered too: the quote is for sending it alone (#90)
+      await expect(tid(p, 'relayer-cost')).toHaveAttribute('data-alone', 'yes')
+      await expect(tid(p, 'batch-add')).toBeVisible()
       const panel = await ran(p)
       await expect(panel.getByTestId('balance-change')).toHaveAttribute('data-amount', '1000000')
       await expect(panel.getByTestId('large-outflow')).toHaveAttribute('data-percent', '100')

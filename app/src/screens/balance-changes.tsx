@@ -1,4 +1,4 @@
-// "Estimated balance changes (current state)" on each screen that shows a SafeTx before it is
+// "Balance changes, estimated on the chain as it is now" on each screen that shows a SafeTx before it is
 // signed or confirmed: a dapp's request, a new transfer, a transaction waiting for signatures. The
 // transaction runs once per quote (per set of its fields) at the chain's configured RPC, and nothing
 // else is asked (lib/balance-changes.ts). It only warns: nothing here stops the member from signing.
@@ -18,7 +18,8 @@ import { noteTokens } from '../lib/held-tokens'
 import { type SafeTx, formatUnits } from '../lib/safe'
 import { Amount, ShortAddr } from '../ui'
 
-export const BALANCE_CHANGES_TITLE = 'Estimated balance changes (current state)'
+/** the box's title (#90: "(current state)" said nothing to the member) */
+export const BALANCE_CHANGES_TITLE = 'Balance changes, estimated on the chain as it is now'
 
 /** The panel's sentences that #76 changed, in one place (wl-market reads them). `it`: "your
  * wallet" or "the Safe". */
