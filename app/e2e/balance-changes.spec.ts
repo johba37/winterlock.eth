@@ -302,11 +302,14 @@ test.describe('Estimated balance changes before signing', () => {
       await expect(panel.getByTestId('balance-change')).toHaveCount(0)
       await snap(p, 'tx-checked')
       // the link goes to Networks, which says the endpoint in use can't run it ahead of time (#83),
-      // and whether the public default can, played here as one that can: no request leaves (#96)
+      // and on a click whether the public default can, played here as one that can: no request
+      // leaves (#96)
       const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' }
       const atDefault = (u: URL) => u.host === 'ethereum-sepolia-rpc.publicnode.com'
+      let toDefault = 0
       await p.route(atDefault, async (r) => {
         if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors })
+        toDefault++
         const body = r.request().postDataJSON()
         const result = { eth_chainId: '0xaa36a7', eth_blockNumber: '0x10', eth_simulateV1: [{ calls: [{ status: '0x1', returnData: '0x', logs: [] }] }] }[body.method as string]
         await r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ jsonrpc: '2.0', id: body.id, ...(result ? { result } : { error: { code: -32601, message: 'no' } }) }) })
@@ -315,9 +318,14 @@ test.describe('Estimated balance changes before signing', () => {
       await expect(tid(p, 'rpc-runs-11155111')).toHaveAttribute('data-runs', 'no', { timeout: 30_000 })
       await expect(tid(p, 'rpc-runs-11155111')).toBeInViewport()
       await expect(tid(p, 'rpc-runs-means')).toBeVisible()
+      // the public default is asked nothing until the member clicks to test it
+      await expect(tid(p, 'rpc-test-default-11155111')).toBeVisible()
+      expect(toDefault).toBe(0)
+      await snap(p, 'settings-networks')
+      await tid(p, 'rpc-test-default-11155111').click()
       await expect(tid(p, 'rpc-default-11155111')).toHaveAttribute('data-runs', 'eth_simulateV1', { timeout: 30_000 })
       await expect(tid(p, 'rpc-use-default-11155111')).toBeVisible()
-      await snap(p, 'settings-networks')
+      await snap(p, 'settings-networks-default')
       await p.unroute(atDefault)
 
       // a new transfer the RPC can't run: the button says it signs without an estimate

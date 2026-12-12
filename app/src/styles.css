@@ -741,6 +741,12 @@ label.check input[type='checkbox'] {
 .rpc-result {
   margin-top: 0.2rem;
 }
+/* the links under a chain's result (test it, test the public default, use it): left, like text */
+.rpc-more button.link {
+  display: inline;
+  padding: 0;
+  text-align: left;
+}
 .service h3 {
   font-size: 0.9375rem;
   font-weight: 650;

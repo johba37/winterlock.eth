@@ -7,7 +7,7 @@ import { useApp } from '../app'
 import { chainsInUse } from '../lib/admin-join'
 import { type RunsAhead, runsAhead } from '../lib/balance-changes'
 import { ctxFor, forgetContexts, monotonicClient, rpcUrlFor, short } from '../lib/chain'
-import { CHAINS, type ChainConfig, chainById, chainOn, enabledChains, safeUrl } from '../lib/chains'
+import { CHAINS, type ChainConfig, chainOn, enabledChains, safeUrl } from '../lib/chains'
 import { putSetting } from '../lib/db'
 import { persisted } from '../lib/platform'
 import { queueHosts } from '../lib/queues'
@@ -39,9 +39,11 @@ export const TEXTS = {
   runsUnknown: 'It didn’t answer the test, so whether it can run a transaction ahead of time isn’t known.',
   /** a link under a chain's RPC that this browser doesn't use yet, which tests its endpoint (data-testid="rpc-test-<chain>") */
   runsTest: 'Test whether it can run a transaction ahead of time',
-  /** under a chain's result where its endpoint can't run ahead (or didn't answer), it is in use and
-   * isn't the public default: the default's own test (data-testid="rpc-default-<chain>", data-runs,
-   * #96). `host`: the default's host */
+  /** under a chain's result where the member's own endpoint can't run ahead or didn't answer: a link
+   * that tests the public default, which is asked nothing before it is clicked (data-testid=
+   * "rpc-test-default-<chain>", #96). `host`: the default's host */
+  defaultTest: (host: string) => `Test whether the public default, ${host}, can`,
+  /** what the default's test found, after the click (data-testid="rpc-default-<chain>", data-runs) */
   defaultChecking: (host: string) => `Testing the public default, ${host}…`,
   defaultCan: (host: string) => `The public default, ${host}, can.`,
   /** `either`: the endpoint in use can't either (not: it didn't answer) */
@@ -87,27 +89,22 @@ export function Settings(props: { at?: string }) {
     },
     [],
   )
-  /** Tests the endpoint in use on `chainId`; where it can't run ahead or doesn't answer, on a chain
-   * in use (`used`), and it isn't the public default, the default too. */
-  function testEndpoint(chainId: number, used = inUse) {
+  /** Tests the endpoint in use on `chainId`. The public default is tested only when the member asks
+   * (testDefault): one who chose their own endpoint may have chosen it to keep away from it. */
+  function testEndpoint(chainId: number) {
     setRuns((x) => ({ ...x, [chainId]: 'checking' }))
     setDefaults((x) => {
       const y = { ...x }
       delete y[chainId]
       return y
     })
-    ;(async () => {
-      const url = await rpcUrlFor(app.env.db, chainId).catch(() => null)
-      const r = await ctxFor(app.env.db, chainId)
-        .then(runsAhead)
-        .catch((): RunsAhead => 'unknown')
-      if (!shown.current) return
-      setRuns((x) => ({ ...x, [chainId]: r }))
-      const c = chainById(chainId)
-      if ((r === 'no' || r === 'unknown') && used?.has(chainId) && url !== null && !sameEndpoint(url, c.defaultRpc)) testDefault(c)
-    })()
+    ctxFor(app.env.db, chainId)
+      .then(runsAhead)
+      .catch((): RunsAhead => 'unknown')
+      .then((r) => shown.current && setRuns((x) => ({ ...x, [chainId]: r })))
   }
-  /** Tests the chain's public default, at its own client (not the endpoint in use). */
+  /** Tests the chain's public default, at its own client (not the endpoint in use), on the member's
+   * click only. */
   function testDefault(c: ChainConfig) {
     setDefaults((x) => ({ ...x, [c.id]: 'checking' }))
     runsAhead({ chain: c, rpcUrl: c.defaultRpc, client: monotonicClient(c.defaultRpc) })
@@ -120,7 +117,7 @@ export function Settings(props: { at?: string }) {
       .then((used) => {
         if (!shown.current) return
         setInUse(used)
-        for (const c of enabledChains()) if (used.has(c.id)) testEndpoint(c.id, used)
+        for (const c of enabledChains()) if (used.has(c.id)) testEndpoint(c.id)
       })
   }, [])
   // Safe's service switched on or off (Outside services, below), which the Relayer panel's queues follow
@@ -207,15 +204,23 @@ export function Settings(props: { at?: string }) {
                 </p>
               ) : (
                 inUse && (
-                  <p class="small">
+                  <p class="small rpc-more">
                     <button type="button" class="link" data-testid={`rpc-test-${c.id}`} onClick={() => testEndpoint(c.id)}>
                       {TEXTS.runsTest}
                     </button>
                   </p>
                 )
               )}
+              {/* the member's own endpoint can't, or didn't answer: the public default, tested on a click (#96) */}
+              {(runs[c.id] === 'no' || runs[c.id] === 'unknown') && urls[c.id] && !sameEndpoint(urls[c.id], c.defaultRpc) && !defaults[c.id] && (
+                <p class="small rpc-more">
+                  <button type="button" class="link" data-testid={`rpc-test-default-${c.id}`} onClick={() => testDefault(c)}>
+                    {TEXTS.defaultTest(host(c.defaultRpc))}
+                  </button>
+                </p>
+              )}
               {defaults[c.id] && (runs[c.id] === 'no' || runs[c.id] === 'unknown') && (
-                <p class="small" data-testid={`rpc-default-${c.id}`} data-runs={defaults[c.id]}>
+                <p class="small rpc-more" data-testid={`rpc-default-${c.id}`} data-runs={defaults[c.id]}>
                   {defaultText(defaults[c.id], host(c.defaultRpc), runs[c.id] === 'no')}
                   {defaults[c.id] !== 'checking' && defaults[c.id] !== 'no' && defaults[c.id] !== 'unknown' && editing !== c.id && (
                     <>

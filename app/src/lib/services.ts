@@ -60,8 +60,9 @@ export const SERVICES: OutsideService[] = [
       'The app reads your owner and your Safes through it: addresses, balances, nonces, events, the tokens they hold, and what a site you connect asks to read.',
       'On a chain with ENS, the app looks up through it, and through it only, the names of the addresses a transaction or message shows, so the node learns those addresses before you sign, also when you then don’t.',
       'Before you sign or confirm a transaction, the app has the node run it on the chain’s current state, to list the balance changes it would make, so the node sees that transaction before you sign it, also when you then don’t.',
-      // the Networks test (settings.tsx, runsAhead): the chains in use only, others when asked
-      'When Settings opens, the endpoints of the chains you use also get one test call that carries nothing of yours, to see whether it can run a transaction ahead of time.',
+      // the Networks test (settings.tsx, runsAhead): the chains in use only, others when asked; the
+      // public default, where the member chose another endpoint, only when asked too
+      'When Settings opens, the endpoints of the chains you use also get one test call that carries nothing of yours, to see whether they can run a transaction ahead of time.',
       'When you click “Search the chain” under Find your Safes, the app searches past blocks through it for your owner’s address.',
       `By default it is a public node: ${enabledChains()
         .map((c) => `${host(c.defaultRpc)} on ${c.name}`)

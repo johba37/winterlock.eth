@@ -258,48 +258,76 @@ test('Networks tests the endpoints of the chains this browser uses as Settings o
   // the public default itself: not tested a second time
   await expect(tid(page, 'rpc-default-11155111')).toHaveCount(0)
 
-  // an endpoint of the member's own that can't run ahead, on a chain in use: the public default is
-  // tested too, and offered right there; one that can't either is said so, without the offer (#96)
+  // an endpoint of the member's own that can't run ahead: the public default is asked nothing until
+  // the member clicks to test it; then what it found, and where it can, the offer to use it (#96)
   await page.unrouteAll()
   const MINE = 'rpc.example.test'
   let mine = await playRpc(page, [], false, MINE)
   let dflt = await playRpc(page, ['eth_simulateV1'])
   await page.reload()
+  await expect(runs).toHaveAttribute('data-runs', 'eth_simulateV1', { timeout: 30_000 })
+  // the default in use: no link to test it apart
+  await expect(tid(page, 'rpc-test-default-11155111')).toHaveCount(0)
   await tid(page, 'rpc-edit-11155111').click()
   await tid(page, 'rpc-input-11155111').fill(`https://${MINE}/a-key`)
   await tid(page, 'rpc-save-11155111').click()
   await expect(tid(page, 'rpc-host-11155111')).toHaveText(`https://${MINE}`)
   await expect(runs).toHaveAttribute('data-runs', 'no', { timeout: 30_000 })
+  const testDefault = tid(page, 'rpc-test-default-11155111')
+  await expect(testDefault).toHaveText(`Test whether the public default, ${DEFAULT_HOST}, can`)
   const dfl = tid(page, 'rpc-default-11155111')
-  await expect(dfl).toHaveAttribute('data-runs', 'eth_simulateV1', { timeout: 30_000 })
-  await expect(dfl).toHaveText(`The public default, ${DEFAULT_HOST}, can. Use the public default`)
-  await expect(tid(page, 'rpc-use-default-11155111')).toBeVisible()
+  await expect(dfl).toHaveCount(0)
   expect(mine).toEqual(['eth_simulateV1', 'debug_traceCall'])
-  // the default's test, after the one as Settings opened (when it was the endpoint in use)
-  expect(dflt).toEqual(['eth_simulateV1', 'eth_simulateV1'])
+  // only the test as Settings opened, when the default was the endpoint in use
+  expect(dflt).toEqual(['eth_simulateV1'])
+  if (process.env.E2E_DIR) await tid(page, 'networks-panel').screenshot({ path: `${process.env.E2E_DIR}/shots/services-networks-default-link.png` })
   // Change beside the URL, the results under them, at 360 px
   const [url, change, result] = await Promise.all([tid(page, 'rpc-host-11155111').boundingBox(), tid(page, 'rpc-edit-11155111').boundingBox(), runs.boundingBox()])
   expect(change!.y).toBeLessThan(url!.y + url!.height)
   expect(change!.x).toBeGreaterThan(url!.x)
   expect(result!.y).toBeGreaterThanOrEqual(Math.max(url!.y + url!.height, change!.y + change!.height) - 1)
+  // clicked: it can, and is offered
+  await testDefault.click()
+  await expect(dfl).toHaveAttribute('data-runs', 'eth_simulateV1', { timeout: 30_000 })
+  await expect(dfl).toHaveText(`The public default, ${DEFAULT_HOST}, can. Use the public default`)
+  await expect(testDefault).toHaveCount(0)
+  expect(dflt).toEqual(['eth_simulateV1', 'eth_simulateV1'])
   if (process.env.E2E_DIR) await tid(page, 'networks-panel').screenshot({ path: `${process.env.E2E_DIR}/shots/services-networks-default-can.png` })
 
+  // its own endpoint refuses, and the default can't either: said so, no offer
   await page.unrouteAll()
   mine = await playRpc(page, [], false, MINE)
   dflt = await playRpc(page, [])
   await page.reload()
+  await expect(runs).toHaveAttribute('data-runs', 'no', { timeout: 30_000 })
+  await expect(testDefault).toBeVisible()
+  expect(dflt).toEqual([])
+  await testDefault.click()
   await expect(dfl).toHaveAttribute('data-runs', 'no', { timeout: 30_000 })
   await expect(dfl).toHaveText(`The public default, ${DEFAULT_HOST}, can’t either.`)
   await expect(tid(page, 'rpc-use-default-11155111')).toHaveCount(0)
   if (process.env.E2E_DIR) await tid(page, 'networks-panel').screenshot({ path: `${process.env.E2E_DIR}/shots/services-networks-default-cant.png` })
+
+  // its own endpoint doesn't answer: the same link; the default can't
+  await page.unrouteAll()
+  await playRpc(page, [], true, MINE)
+  dflt = await playRpc(page, [])
+  await page.reload()
+  await expect(runs).toHaveAttribute('data-runs', 'unknown', { timeout: 60_000 })
+  expect(dflt).toEqual([])
+  await testDefault.click()
+  await expect(dfl).toHaveText(`The public default, ${DEFAULT_HOST}, can’t.`, { timeout: 30_000 })
 
   // offered and taken: the default is the endpoint in use, and is tested as such
   await page.unrouteAll()
   await playRpc(page, [], false, MINE)
   await playRpc(page, ['eth_simulateV1'])
   await page.reload()
+  await expect(runs).toHaveAttribute('data-runs', 'no', { timeout: 30_000 })
+  await testDefault.click()
   await tid(page, 'rpc-use-default-11155111').click()
   await expect(tid(page, 'rpc-host-11155111')).toHaveText(`https://${DEFAULT_HOST}`)
   await expect(runs).toHaveAttribute('data-runs', 'eth_simulateV1', { timeout: 30_000 })
   await expect(dfl).toHaveCount(0)
+  await expect(testDefault).toHaveCount(0)
 })
