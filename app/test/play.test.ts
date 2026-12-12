@@ -11,8 +11,9 @@ import { adminSafeView, quoteCall } from '../src/lib/admin-flows'
 import { ctxFor } from '../src/lib/chain'
 import { currentSafe } from '../src/lib/current'
 import { answer, asks, reject } from '../src/lib/dapp-ext'
-import { getAdminDevice, openDb } from '../src/lib/db'
-import { queue } from '../src/lib/flows'
+import { getAdminDevice, openDb, setting } from '../src/lib/db'
+import { collect, queue } from '../src/lib/flows'
+import { wordCheck } from '../src/lib/word-check'
 import { sortedHosts } from '../src/lib/warnlist-bundled'
 import { standInOps } from '../src/play/core'
 import { STATES } from '../src/play/states'
@@ -75,6 +76,33 @@ describe('play states', () => {
     expect(words).toHaveLength(12)
     expect(ops.checkWord({ position: 3, answer: words[2] }, () => {})).toBe(true)
     expect(ops.checkWord({ position: 3, answer: words[3] }, () => {})).toBe(false)
+  })
+
+  it('words and words-check: a setup from the welcome’s first choice, its words checked from four each', async () => {
+    for (const id of ['words', 'words-check']) {
+      const { db } = await seeded(id)
+      expect(STATES.find((s) => s.id === id)!.route).toBe('/setup/key')
+      expect(await setting(db, 'adminSetup')).toEqual({ adminDevice: 'browser', intent: 'create' })
+    }
+    const ops = standInOps('member')
+    const words = ops.newAdminPhrase({}, () => {}) as string[]
+    for (const q of wordCheck(words)) {
+      expect(ops.checkWord({ position: q.position, answer: q.answer }, () => {})).toBe(true)
+      for (const c of q.choices.filter((c) => c !== q.answer)) expect(ops.checkWord({ position: q.position, answer: c }, () => {})).toBe(false)
+    }
+  })
+
+  it('sign: the team Safe’s transfer has one of its two signatures, not this browser’s', async () => {
+    const { env, dev } = await seeded('sign')
+    expect(STATES.find((s) => s.id === 'sign')!.route).toBe(`/safe/${CHAIN}/${SAFE}/tx/${WAITING_HASH}`)
+    const c = await collect(env, CHAIN, SAFE, WAITING_HASH)
+    expect({ sigs: c.sigs.length, threshold: c.threshold, mine: c.sigs.some((x) => x.owner.toLowerCase() === dev.owner.toLowerCase()) }).toEqual({ sigs: 1, threshold: 2, mine: false })
+  })
+
+  it('move-in: the Winterlock Wallet’s address, the wallet chosen', async () => {
+    const { env } = await seeded('move-in')
+    expect(STATES.find((s) => s.id === 'move-in')!.route).toBe(`/safe/${CHAIN}/${WALLET}/receive/move`)
+    expect((await currentSafe(env.db, await joinedSafes(env.db)))?.safe.toLowerCase()).toBe(WALLET.toLowerCase())
   })
 
   it('check: the connected site’s transaction waits for the member, and is quoted', async () => {

@@ -49,6 +49,12 @@ async function wallet(db: IDBDatabase, w: World) {
   await safes(db, WALLET)
 }
 
+/** A setup under way from the welcome's "Create a new wallet": the words are made at once. */
+async function newWords(db: IDBDatabase) {
+  await password(db)
+  await putSetting(db, 'adminSetup', { adminDevice: 'browser', intent: 'create' })
+}
+
 /** A site asks once the home shows (the panel listens for sites by then); its answer is logged. */
 const ask = (origin: string, method: string, params: unknown[] = []) => async () => {
   await shown('[data-testid="safe"]')
@@ -59,28 +65,22 @@ const ask = (origin: string, method: string, params: unknown[] = []) => async ()
 }
 
 export const STATES: State[] = [
-  { id: 'first-open', label: 'First open: nothing set up', route: '/' },
-  {
-    id: 'words',
-    label: 'The 12 words',
-    route: '/setup/key',
-    seed: async (db) => {
-      await password(db)
-      // the setup under way, as "In this browser, to try Winterlock" leaves it (setup.tsx)
-      await putSetting(db, 'adminSetup', { adminDevice: 'browser' })
-    },
-    then: () => click('[data-testid="browser-new"]'),
-  },
+  { id: 'first-open', label: 'Welcome: three choices, nothing set up', route: '/' },
+  { id: 'words', label: 'The 12 words, to write down', route: '/setup/key', seed: newWords },
+  { id: 'words-check', label: 'The backup check: each word from four', route: '/setup/key', seed: newWords, then: () => click('[data-testid="admin-words-written"]') },
+  { id: 'more-options', label: 'More options: a phone, the board, this browser', route: '/setup', seed: password },
   { id: 'slots', label: 'Your signer and its three slots', route: '/owner', seed: home },
   { id: 'home', label: 'Home: a team Safe, 1 waiting', route: '/', seed: home },
   { id: 'waiting', label: 'Waiting: the team Safe’s transfer to sign', route: `/safe/${CHAIN}/${SAFE}/waiting`, seed: home },
+  { id: 'sign', label: 'Team signing: the transfer, Confirm pinned', route: `/safe/${CHAIN}/${SAFE}/tx/${WAITING_HASH}`, seed: home },
   { id: 'wallet', label: 'Home: Winterlock Wallet, not created yet', route: '/', seed: wallet },
   { id: 'receive', label: 'Receive: the Winterlock Wallet’s address', route: `/safe/${CHAIN}/${WALLET}/receive`, seed: wallet },
+  { id: 'move-in', label: 'I have a wallet: move your funds in', route: `/safe/${CHAIN}/${WALLET}/receive/move`, seed: wallet },
   { id: 'site-connect', label: 'A site asks to connect', route: '/', seed: home, then: ask(SITE, 'eth_requestAccounts') },
   { id: 'phishing', label: 'Phishing warning: a listed site', route: '/', seed: home, then: ask(LISTED, 'eth_requestAccounts') },
   {
     id: 'check',
-    label: 'Check before signing: a site’s transaction',
+    label: 'Check before signing: a site’s transaction, pinned',
     route: '/',
     seed: async (db, w) => {
       await home(db, w)
@@ -109,6 +109,6 @@ export const SCREENS: [string, string][] = [
   ['Requests from sites', '/dapp'],
   ['Move the admin key', '/admin-key/move'],
   ['Settings', '/settings'],
-  ['Setup: where the admin key is', '/setup'],
+  ['Setup: more options', '/setup'],
   ['Install (iOS)', '/install'],
 ]
