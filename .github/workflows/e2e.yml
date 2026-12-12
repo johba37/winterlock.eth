@@ -1,0 +1,84 @@
+# The app's browser specs (app/e2e/ci.ts; issue #59) where the relayer's build may be had: on a push to main, the
+# smoke tier when the app changed (the `app` filter of .github/filters.yml); nightly, the full tier; by hand from the
+# Actions tab, either. The HTML report is kept for 14 days (a smoke run's, when it failed).
+#
+# The relayer's source is in a private repository. With the RELAYER_REPO_KEY secret (a read-only SSH deploy key of
+# winterlock-eth/relayer), a step clones and builds it (.github/scripts/build-relayer.sh), and the specs that need it
+# run; without the secret they skip, and the job's summary and a notice say which. Pull requests don't start this
+# workflow, so no pull request's code runs where the key is; on branches and pull requests tests.yml runs the smoke
+# tier without the relayer. Nothing of the relayer's code is cached or uploaded; what it prints is, in a failed
+# spec's output (the public log and the report), as when the specs run locally.
+name: browser specs
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: "full: every spec of the local project; smoke: the main paths and the quick ones"
+        type: choice
+        options: [full, smoke]
+        default: full
+
+permissions:
+  contents: read
+
+concurrency:
+  # main: a group per commit and event, none dropped, as tests.yml; a branch's run by hand cancels its older one
+  group: e2e-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  # tests.yml's: its app job's caches are the ones restored here
+  RUST_TOOLCHAIN: "1.98.1"
+  WASM_BINDGEN: "0.2.130"
+  NODE_VERSION: "24"
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ github.event_name != 'push' || steps.filter.outputs.app == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: filter
+        if: github.event_name == 'push'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          token: ""
+          filters: .github/filters.yml
+
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TIER: ${{ github.event_name == 'push' && 'smoke' || inputs.tier || 'full' }}
+      HAVE_RELAYER_KEY: ${{ secrets.RELAYER_REPO_KEY != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/e2e-setup
+      - name: The relayer's build, from its private repository
+        if: env.HAVE_RELAYER_KEY == 'true'
+        env:
+          RELAYER_REPO_KEY: ${{ secrets.RELAYER_REPO_KEY }}
+        run: .github/scripts/build-relayer.sh
+      - name: The specs
+        working-directory: app
+        run: node e2e/ci.ts "$TIER"
+      - name: Keep the HTML report
+        if: ${{ !cancelled() && (env.TIER == 'full' || failure()) }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-${{ env.TIER }}
+          path: app/playwright-report/
+          retention-days: 14
