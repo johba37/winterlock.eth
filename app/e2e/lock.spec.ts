@@ -10,6 +10,25 @@ const OWNER = '0x1111111111111111111111111111111111111111'
 const SEED = `0x${'22'.repeat(32)}`
 const ADMIN_SEED = `0x${'44'.repeat(16)}`
 const SALT = `0x${'55'.repeat(32)}`
+/** 12 words of an admin key, the same in every run */
+const WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
+/** A record of the first version (its screens read no chain): this browser set up as `slot` of `owner`. */
+const firstVersion = (owner: string, slot: number) => ({
+  id: 'this',
+  kind: 'admin',
+  keys: 'erc-8499/winterlock.eth/admin-owner-1',
+  owner,
+  firstAdmin: { verifier: '0x065259C4799A415065184B1e4d622517859A2adf', key: `0x${'42'.repeat(32)}` },
+  adminDevice: 'browser',
+  txDevice: 'browser',
+  adminSeed: ADMIN_SEED,
+  seed: SEED,
+  publicKey: `0x${'33'.repeat(32)}`,
+  keptLeaves: '0x',
+  slot,
+  setting: 1,
+  createdAt: 0,
+})
 
 /** A record of IndexedDB 'winterlock', as stored. */
 function raw(p: Page, store: string, key: string) {
@@ -77,6 +96,33 @@ async function unlockWith(p: Page, password: string) {
   await t(p, 'unlock').click()
 }
 
+/** The hold that deletes Winterlock's keys, on the locked screen's "Forgot your password?". */
+async function holdToDelete(p: Page) {
+  await t(p, 'forget-all').hover()
+  await p.mouse.down()
+  await p.waitForTimeout(1_900)
+  await p.mouse.up()
+}
+
+/** The words entered on the words screen after the delete, which has a lead of its own; its box
+ * sits beside its sentence, on the sentence's first line. */
+async function wordsAgain(p: Page, words: string) {
+  await expect(t(p, 'admin-words-again')).toBeVisible({ timeout: 30_000 })
+  const at = await t(p, 'admin-words-nowhere-else').evaluate((box) => {
+    const text = [...box.parentElement!.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim())!
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    const a = box.getBoundingClientRect()
+    const b = range.getClientRects()[0]
+    return { beside: b.left >= a.right, sameLine: b.top < a.bottom && a.top < b.bottom }
+  })
+  expect(at).toEqual({ beside: true, sameLine: true })
+  await t(p, 'admin-phrase-input').fill(words)
+  await t(p, 'admin-words-nowhere-else').check()
+  await t(p, 'admin-phrase-submit').click()
+  await expect(t(p, 'owner-read')).toBeVisible({ timeout: 60_000 })
+}
+
 test('a password before the setup; a reload locks; a wrong password; lock now; starting again without it, from the 12 words', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 430, height: 760 })
   await page.goto(`${baseURL}/#/`)
@@ -94,9 +140,11 @@ test('a password before the setup; a reload locks; a wrong password; lock now; s
   await expect(t(page, 'password-what')).not.toHaveAttribute('open')
   await t(page, 'password-what').locator('summary').click()
   await expect(t(page, 'password-what')).toHaveAttribute('open')
-  // if you forget it: the practical answer first, the details behind a fold of their own
+  // if you forget it: before this browser holds keys, what forgetting it would mean later; the
+  // details behind a fold of their own
   await t(page, 'password-forget-note').locator(':scope > summary').click()
-  await expect(t(page, 'forgot-lead')).toBeVisible()
+  await expect(t(page, 'forgot-later')).toBeVisible()
+  await expect(t(page, 'forgot-lead')).toHaveCount(0)
   await expect(t(page, 'forgot-details')).not.toHaveAttribute('open')
   // too short: told on "Set the password", gone as soon as what is typed is long enough
   await setPassword(page, 'short')
@@ -189,16 +237,14 @@ test('a password before the setup; a reload locks; a wrong password; lock now; s
   expect(await raw(page, 'settings', 'adminSetup')).toBeUndefined()
 
   // set up again from the 12 words: a new password first, then the words, which give the same owner
-  await expect(t(page, 'keys-deleted-restore')).toHaveAttribute('data-to', '/setup/words')
+  await expect(t(page, 'keys-deleted-restore')).toHaveAttribute('data-to', '/setup/words/again')
   await t(page, 'keys-deleted-restore').click()
   await expect(t(page, 'vault-create')).toBeVisible()
   await setPassword(page, 'a third good password')
-  await expect(t(page, 'admin-phrase-input')).toBeVisible({ timeout: 30_000 })
-  await t(page, 'admin-phrase-input').fill(words.join(' '))
-  await t(page, 'admin-words-nowhere-else').check()
-  await t(page, 'admin-phrase-submit').click()
-  await expect(t(page, 'owner-read')).toBeVisible({ timeout: 60_000 })
+  await wordsAgain(page, words.join(' '))
   await expect(t(page, 'owner-address')).toHaveAttribute('data-value', owner!)
+  // no record was deleted (this browser wasn't paired yet): no owner to compare with
+  await expect(t(page, 'owner-again')).toHaveCount(0)
 })
 
 test('a browser set up before keys were encrypted: its keys are sealed once it has a password', async ({ page, baseURL }) => {
@@ -206,22 +252,7 @@ test('a browser set up before keys were encrypted: its keys are sealed once it h
   await page.goto(`${baseURL}/#/`)
   await expect(t(page, 'welcome')).toBeVisible()
   // an owner of the first version: its screens read no chain
-  await put(page, 'device', {
-    id: 'this',
-    kind: 'admin',
-    keys: 'erc-8499/winterlock.eth/admin-owner-1',
-    owner: OWNER,
-    firstAdmin: { verifier: '0x065259C4799A415065184B1e4d622517859A2adf', key: `0x${'42'.repeat(32)}` },
-    adminDevice: 'browser',
-    txDevice: 'browser',
-    adminSeed: ADMIN_SEED,
-    seed: SEED,
-    publicKey: `0x${'33'.repeat(32)}`,
-    keptLeaves: '0x',
-    slot: 1,
-    setting: 1,
-    createdAt: 0,
-  })
+  await put(page, 'device', firstVersion(OWNER, 1))
   const tree = { id: `11155111:${OWNER}:0x${'66'.repeat(32)}`, chain: 11155111, safe: OWNER, safeLower: OWNER, owner: OWNER, device: 1, generation: 1, start: 0, height: 4, salt: SALT, root: `0x${'66'.repeat(32)}`, cache: '0x', createdAt: 0 }
   await put(page, 'trees', tree)
   await page.reload()
@@ -254,6 +285,16 @@ test('a browser set up before keys were encrypted: its keys are sealed once it h
   await unlockWith(page, PASSWORD)
   await expect(t(page, 'first-version-owner')).toBeVisible({ timeout: 30_000 })
 
+  // the screen after this browser is paired again with the same owner: the old key's slot, and the
+  // way to it (here an owner of the first version, whose slot screen says so)
+  await page.goto(`${baseURL}/#/again-done/1`)
+  await expect(t(page, 'again-slot')).toHaveAttribute('data-slot', '1')
+  await expect(t(page, 'again-take-out')).toHaveAttribute('data-to', '/slot/1')
+  await t(page, 'again-take-out').click()
+  await expect(page).toHaveURL(/#\/slot\/1$/)
+  await page.goto(`${baseURL}/#/`)
+  await expect(t(page, 'first-version-owner')).toBeVisible()
+
   // "Lock" in the switcher's menu, next to Settings: as "Lock now"
   await t(page, 'safe-switch').click()
   await expect(t(page, 'menu-settings')).toBeVisible()
@@ -264,15 +305,65 @@ test('a browser set up before keys were encrypted: its keys are sealed once it h
   // forgotten, for a browser that was set up: the lead names its admin key, the next screen its slot
   await t(page, 'forgot').locator(':scope > summary').click()
   await expect(t(page, 'forgot-lead')).toHaveAttribute('data-admin', 'browser')
-  await t(page, 'forget-all').hover()
-  await page.mouse.down()
-  await page.waitForTimeout(1_900)
-  await page.mouse.up()
+  await holdToDelete(page)
   await expect(t(page, 'keys-deleted')).toBeVisible({ timeout: 30_000 })
   await expect(t(page, 'keys-deleted-need')).toHaveAttribute('data-admin', 'browser')
   await expect(t(page, 'keys-deleted-slot')).toHaveAttribute('data-slot', '1')
-  await expect(t(page, 'keys-deleted-restore')).toHaveAttribute('data-to', '/setup/words')
+  // the words' screen gets the deleted record's slot and owner in its route: the delete keeps neither
+  await expect(t(page, 'keys-deleted-restore')).toHaveAttribute('data-to', `/setup/words/again/1/${OWNER}`)
   expect(await raw(page, 'device', 'this')).toBeUndefined()
+
+  // words that give another owner than the deleted record's: said, and the first setup's request stays
+  await t(page, 'keys-deleted-restore').click()
+  await setPassword(page, PASSWORD)
+  await wordsAgain(page, WORDS)
+  await expect(t(page, 'owner-again')).toHaveAttribute('data-same', 'no')
+  await expect(t(page, 'owner-what')).toBeVisible()
+  await expect(t(page, 'key-next')).toHaveText('I wrote them down')
+})
+
+test('set up again from the 12 words after the delete: the same owner, said; its old slot goes on to the pairing', async ({ page, baseURL, browser }) => {
+  // the owner the words give, read in a browser of its own
+  const other = await browser.newContext()
+  const o = await other.newPage()
+  await o.route(/^https?:\/\/(?!localhost|127\.0\.0\.1)/, (r) => r.abort())
+  await o.goto(`${baseURL}/#/setup`)
+  await setPassword(o, PASSWORD)
+  await t(o, 'admin-browser').click({ timeout: 30_000 })
+  await t(o, 'browser-have').click()
+  await t(o, 'admin-phrase-input').fill(WORDS)
+  await t(o, 'admin-words-nowhere-else').check()
+  await t(o, 'admin-phrase-submit').click()
+  await expect(t(o, 'owner-read')).toBeVisible({ timeout: 60_000 })
+  const owner = (await t(o, 'owner-address').getAttribute('data-value'))!
+  await other.close()
+
+  // this browser, set up as slot 2 of that owner; locked, and the password forgotten
+  await page.setViewportSize({ width: 430, height: 760 })
+  await page.goto(`${baseURL}/#/`)
+  await expect(t(page, 'welcome')).toBeVisible()
+  await put(page, 'device', firstVersion(owner, 2))
+  await page.reload()
+  await setPassword(page, PASSWORD)
+  await expect(t(page, 'first-version-owner')).toBeVisible({ timeout: 30_000 })
+  await t(page, 'safe-switch').click()
+  await t(page, 'menu-lock').click()
+  await t(page, 'forgot').locator(':scope > summary').click()
+  await holdToDelete(page)
+  await expect(t(page, 'keys-deleted-restore')).toHaveAttribute('data-to', `/setup/words/again/2/${owner}`, { timeout: 30_000 })
+  await t(page, 'keys-deleted-restore').click()
+  await setPassword(page, PASSWORD)
+
+  // the words give the owner it had: said in place of the first setup's request to note it
+  await wordsAgain(page, WORDS)
+  await expect(t(page, 'owner-address')).toHaveAttribute('data-value', owner)
+  await expect(t(page, 'owner-again')).toHaveAttribute('data-same', 'yes')
+  await expect(t(page, 'owner-what')).toHaveCount(0)
+  await expect(t(page, 'key-next')).toHaveText('Continue')
+  // on to the pairing with the old key's slot, which comes next once paired (screens/lock.tsx, AgainDone)
+  await t(page, 'key-next').click()
+  await expect(t(page, 'setup-pair')).toBeVisible({ timeout: 30_000 })
+  await expect(page).toHaveURL(/#\/setup\/pair\/again\/2$/)
 })
 
 test('the auto-lock: an hour without input locks; input keeps it open', async ({ page, baseURL }) => {

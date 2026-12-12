@@ -33,8 +33,8 @@ import { type Chosen, currentSafe } from './lib/current'
 import { SafeSwitch } from './screens/switcher'
 import { EarlierOwnerNotice, EarlierOwnerScreen } from './screens/earlier-owner'
 import { resumeVault } from './lib/vault'
-import { KeysDeleted, VaultGate } from './screens/lock'
-import { bytesToHex, hexToBytes } from 'viem'
+import { AgainDone, KeysDeleted, VaultGate } from './screens/lock'
+import { bytesToHex, hexToBytes, isAddress } from 'viem'
 
 export interface AppState {
   env: Env
@@ -226,13 +226,16 @@ function page(path: string, adminDevice: AdminDeviceRecord | null, earlierOwner 
     if (p[0] === 'slot' && p[1]) return <EmptySlot key={p[1]} slot={Number(p[1])} chosen={p[2] as `0x${string}` | undefined} />
     if (p[0] === 'admin-key' && p[1] === 'move') return <MoveAdminKey />
     if (p[0] === 'owner') return <AdminHome back="/" />
+    // paired again after a forgotten password's delete, with the same owner: the old key's slot
+    if (p[0] === 'again-done' && Number(p[1]) > 0) return <AgainDone slot={Number(p[1])} />
     return <Home />
   }
   // after a forgotten password's hold-to-delete (screens/lock.tsx), and the setup from 12 words it leads to
-  if (p[0] === 'keys-deleted') return <KeysDeleted admin={p[1]} slot={Number(p[2]) || undefined} />
-  if (p[0] === 'setup' && p[1] === 'words') return <ReadAdminKey words />
+  if (p[0] === 'keys-deleted') return <KeysDeleted admin={p[1]} slot={Number(p[2]) || undefined} owner={p[3]} />
+  if (p[0] === 'setup' && p[1] === 'words')
+    return <ReadAdminKey words again={p[2] === 'again' ? { slot: Number(p[3]) || undefined, owner: p[4] && isAddress(p[4], { strict: false }) ? p[4] : undefined } : undefined} />
   if (p[0] === 'setup' && p[1] === 'key') return <ReadAdminKey />
-  if (p[0] === 'setup' && p[1] === 'pair') return <PairDevice />
+  if (p[0] === 'setup' && p[1] === 'pair') return <PairDevice again={p[2] === 'again' ? Number(p[3]) || undefined : undefined} />
   if (p[0] === 'setup') return <ChooseAdminDevice />
   return <Welcome />
 }

@@ -5,6 +5,7 @@
 
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { isAddress } from 'viem'
 import { useApp } from '../app'
 import { short } from '../lib/chain'
 import { asks, watchAsks } from '../lib/dapp-ext'
@@ -49,13 +50,15 @@ const TEXTS = {
   // a forgotten password (Forgotten): `d` where the record says where the admin key is
   forgotLead: (d: AdminDevice | null) =>
     `Nobody can recover the password. To go on, delete Winterlock’s keys here, then set this browser up again with your admin key: ${d === 'browser' ? 'your 12 words' : d ? `your ${deviceName(d)}` : 'your 12 words, or the phone or board that holds it'}. Make sure you have ${d === 'browser' ? 'them' : 'it'} before you delete. Your Safes and their funds stay where they are.`,
+  // the first password, before this browser holds keys (Forgotten, `later`)
+  forgotLater:
+    'Nobody can recover the password. Forgetting it later means deleting Winterlock’s keys in this browser and setting it up again with your admin key: your 12 words, or the phone or board that holds it. Your Safes and their funds stay where they are.',
   forgotMore: 'What is lost, and why',
   forgotDetails: [
-    'No one can open the keys in this browser without your password, not even with your 12 words.',
-    'Your 12 words give back your admin key, and with it your owner. They don’t give back this browser’s own key or its one-time keys: this browser made those at random, and they exist only here.',
-    'So without the password you start again. Delete Winterlock’s keys in this browser (the list of your Safes and the settings go with them), then set it up with your admin key: your 12 words here, or your phone or board. Your admin key puts a new key for this browser into a slot of your owner. Then take the old key out of its slot, and join your Safes again.',
-    'The record of what your keys signed stays in this browser, so that your admin key, brought back from your 12 words, doesn’t sign another operation under a number it used already. Removing the extension deletes this record too.',
-    'If you have neither your password nor your admin key, nobody can give your owner a new key, you included: a Safe that needs this owner’s signature then stays locked.',
+    'Your 12 words give back your admin key, and with it your owner. They don’t give back this browser’s own keys: those were made here at random and exist nowhere else. Without the password, nobody can open them.',
+    'So you start again: delete Winterlock’s keys here, with the list of your Safes and the settings, and set this browser up with your admin key. It gives this browser a new key; then you take the old one out and join your Safes again.',
+    'One thing stays: the record of what your admin key signed. It keeps the key from signing two changes that clash. Removing the extension deletes this record too.',
+    'If you lose both your password and your admin key, nobody can give your owner a new key, you included: a Safe that needs your owner’s signature stays locked.',
   ],
   // the locked screen (Unlock)
   lockedBy: (by: LockedBy, minutes: number) =>
@@ -67,13 +70,18 @@ const TEXTS = {
   // after the hold-to-delete (KeysDeleted)
   deletedTitle: 'Keys deleted',
   deletedWhat:
-    'The keys Winterlock kept in this browser are deleted, with the list of your Safes and the settings. The record of what your admin key signed stays, so that the key signs no second operation under a number it used.',
+    'The keys Winterlock kept in this browser are deleted, with the list of your Safes and the settings. One thing stays: the record of what your admin key signed. It keeps the key from signing two changes that clash.',
   deletedNeed: (d: AdminDevice | null) => (d === 'phone' || d === 'board' ? `What you need now: your ${deviceName(d)}, which holds your admin key.` : 'What you need now: your 12 words.'),
   deletedSlot: (slot: number | null) =>
     slot
       ? `This browser’s old key is still in slot ${slot} of your owner. Once this browser is set up again, take it out under “Your owner and keys”.`
       : 'If this browser’s key was already in a slot of your owner, it is still there. Once this browser is set up again, take it out under “Your owner and keys”.',
   deletedAction: (d: AdminDevice | null) => (d === 'phone' || d === 'board' ? `Set up this browser again with my ${deviceName(d)}` : 'Set up this browser again from my 12 words'),
+  // once this browser is paired again with the same owner (AgainDone): the old key's slot
+  againTitle: 'This browser is set up again',
+  againSlot: (slot: number) => `This browser’s old key is still in slot ${slot} of your owner. Take it out now.`,
+  againTakeOut: (slot: number) => `Take the old key out of slot ${slot}`,
+  againLater: 'Later',
   // Settings (LockSettings)
   settingsIntro: 'Choose when Winterlock locks by itself, lock it now, or change your password.',
   settingsRisk: 'The keys Winterlock keeps in this browser are encrypted with your password. While it is unlocked, malware on this computer or anything that takes over this browser can use them.',
@@ -177,14 +185,19 @@ function AutoLock() {
 }
 
 /** What a forgotten password means, and what the 12 words give back: the practical answer, with
- * the admin key this browser's record names (if there is one), then the details behind a fold. */
-export function Forgotten() {
+ * the admin key this browser's record names (if there is one), then the details behind a fold.
+ * `later`: on the first password, before this browser holds keys: what forgetting it would mean. */
+export function Forgotten(props: { later?: boolean } = {}) {
   const admin = useApp().adminDevice?.adminDevice ?? null
   return (
     <>
-      <p data-testid="forgot-lead" data-admin={admin ?? ''}>
-        {TEXTS.forgotLead(admin)}
-      </p>
+      {props.later ? (
+        <p data-testid="forgot-later">{TEXTS.forgotLater}</p>
+      ) : (
+        <p data-testid="forgot-lead" data-admin={admin ?? ''}>
+          {TEXTS.forgotLead(admin)}
+        </p>
+      )}
       <details data-testid="forgot-details">
         <summary class="small">{TEXTS.forgotMore}</summary>
         <div class="spaced">
@@ -268,7 +281,7 @@ export function CreatePassword(props: { migrate: boolean }) {
       <details class="panel" data-testid="password-forget-note">
         <summary>If you forget it</summary>
         <div class="spaced">
-          <Forgotten />
+          <Forgotten later={!props.migrate} />
         </div>
       </details>
     </Screen>
@@ -289,11 +302,13 @@ export function Unlock() {
     if (await act.run(async (step) => (step('Unlocking'), await unlock(db, pw), true))) setPw('')
   }
   async function startAgain() {
-    // what the next screen tells: where the admin key was, and the slot this browser's key is in
+    // what the next screens tell: where the admin key was, the slot this browser's key is in, and
+    // the owner, which the setup from the 12 words compares with the one they give. In the route
+    // only: the delete leaves no record of them (KEPT_STORES)
     const was = app.adminDevice
     await act.run(async () => {
       await deleteEverything(db)
-      go(was ? `/keys-deleted/${was.adminDevice}/${was.slot}` : '/keys-deleted')
+      go(was ? `/keys-deleted/${was.adminDevice}/${was.slot}/${was.owner}` : '/keys-deleted')
     })
   }
   return (
@@ -332,13 +347,15 @@ export function Unlock() {
 }
 
 /** After the hold-to-delete: what went, what is needed now, and the old key left in its slot; on to
- * the setup from the 12 words (or with the phone or board that holds the admin key). `admin` and
- * `slot` are the deleted record's, when there was one. */
-export function KeysDeleted(props: { admin?: string; slot?: number }) {
+ * the setup from the 12 words (or with the phone or board that holds the admin key). `admin`, `slot`
+ * and `owner` are the deleted record's, when there was one; the setup from the words carries the
+ * slot and the owner on (screens/setup.tsx, `again`). */
+export function KeysDeleted(props: { admin?: string; slot?: number; owner?: string }) {
   const admin: AdminDevice | null = props.admin === 'browser' || props.admin === 'phone' || props.admin === 'board' ? props.admin : null
   const slot = props.slot && props.slot > 0 ? props.slot : null
+  const owner = props.owner && isAddress(props.owner, { strict: false }) ? props.owner : null
   // the 12 words go into this browser only where they were kept: never a phone's or a board's
-  const to = admin === 'phone' || admin === 'board' ? '/setup' : '/setup/words'
+  const to = admin === 'phone' || admin === 'board' ? '/setup' : `/setup/words/again${slot && owner ? `/${slot}/${owner}` : ''}`
   return (
     <Screen title={TEXTS.deletedTitle} back="/" testid="keys-deleted">
       <Panel>
@@ -353,6 +370,29 @@ export function KeysDeleted(props: { admin?: string; slot?: number }) {
       <div class="actions">
         <button type="button" data-testid="keys-deleted-restore" data-to={to} onClick={() => go(to)}>
           {TEXTS.deletedAction(admin)}
+        </button>
+      </div>
+    </Screen>
+  )
+}
+
+/** Once this browser is paired again with the owner it had before the delete (screens/setup.tsx,
+ * PairDevice): the step "Keys deleted" named, take the old key out of its slot, with the way there. */
+export function AgainDone(props: { slot: number }) {
+  const to = `/slot/${props.slot}`
+  return (
+    <Screen title={TEXTS.againTitle} back="/" testid="again-done">
+      <Panel>
+        <p data-testid="again-slot" data-slot={props.slot}>
+          {TEXTS.againSlot(props.slot)}
+        </p>
+      </Panel>
+      <div class="actions">
+        <button type="button" data-testid="again-take-out" data-to={to} onClick={() => go(to)}>
+          {TEXTS.againTakeOut(props.slot)}
+        </button>
+        <button type="button" class="secondary" data-testid="again-later" onClick={() => go('/')}>
+          {TEXTS.againLater}
         </button>
       </div>
     </Screen>

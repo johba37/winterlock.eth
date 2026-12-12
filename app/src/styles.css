@@ -675,6 +675,19 @@ canvas.oled {
   width: auto;
   flex: none;
 }
+/* a box to tick with its sentence beside it, in a form whose labels stack */
+label.check {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  font-weight: 400;
+}
+label.check input[type='checkbox'] {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex: none;
+  margin: 0.2rem 0 0;
+}
 
 /* Settings, Outside services: each service an entry of the panel, its title smaller than the
    panel's; a labelled on/off switch; a part of Settings a link scrolled to, marked for a moment */
