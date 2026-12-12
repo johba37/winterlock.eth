@@ -390,8 +390,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   const oneOwner = !!col && col.owners.length === 1
   const notRelayable = notRelayableCase({ atService, oneOwner, keysLeft: keysAt?.left, resign })
   // #75: this browser's last key at the nonce, its other key spent on another transaction there
-  // not once its copy is sent (#91)
-  const competes = !!t && !rec?.isExecuted && hashOk === true && !refused && !resent && keysAt?.left === 1 && !signedThis && signedOther.length > 0 && (!mineValid || resign)
+  // only while Confirm (or the copy) is offered: not with Reject open, which says what applies to the cancel (#93)
+  const competes = !!t && !rec?.isExecuted && hashOk === true && !refused && !rejecting && !resent && keysAt?.left === 1 && !signedThis && signedOther.length > 0 && (!mineValid || resign)
   return (
     <Screen title="Transaction" back={`/safe/${props.chain}/${props.safe}`} testid="tx">
       {loadError && <p class="error">{loadError}</p>}
@@ -568,7 +568,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
             </Panel>
           )}
           {/* where Confirm is offered: a warning, not a block */}
-          {!rec.isExecuted && hashOk === true && !mineValid && !refused && !resent && forged && (
+          {!rec.isExecuted && hashOk === true && !mineValid && !refused && !rejecting && !resent && forged && (
             <Panel title={TEXTS.forgedTitle(forged.n, forged.all)} tone="warn" testid="forged-warning">
               <p data-n={forged.n} data-all={String(forged.all)} data-testid="forged-warning-line">
                 {TEXTS.forged(forged.n)}
