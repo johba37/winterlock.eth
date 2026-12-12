@@ -47,7 +47,7 @@ import { refuseTakeover } from './takeover'
 /** The sentences this file changes (#69), in one place for the wording read. */
 const TEXTS = {
   notRelayable:
-    'This transaction pays the relayer nothing (its refund goes elsewhere, or there is none): another owner executes it, in Safe’s app, say. Anyone with a funded account can execute it there, you too.',
+    'This transaction pays the relayer nothing (its refund goes elsewhere, or there is none), so the relayer won’t send it. Anyone with an account that holds ETH can execute it, for example in Safe’s app: another owner, or you.',
 }
 
 // --- this browser's key on a chain ---

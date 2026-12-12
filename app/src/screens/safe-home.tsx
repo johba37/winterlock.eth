@@ -19,7 +19,7 @@ import { Addr, ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { SafeSettingsView, useSafeSettings } from './guards'
 import { plainWallet, safeName, showQueue } from '../lib/wallet-view'
 import { type ListedCounts, countingAt, listedCounts } from '../lib/queue-view'
-import { Describe, FieldsDiffer, NotAtService, QueuesAway, useChainOffer, useTokens } from './safe-shared'
+import { Describe, FieldsDiffer, NotAtService, QueuesAway, useChainOffer, useSafeService, useTokens } from './safe-shared'
 
 /** The sentences this file adds or changes (#69), in one place for the wording read. */
 const TEXTS = {
@@ -30,12 +30,12 @@ const TEXTS = {
     `Key tree: ${left} of ${capacity} nonces left for this browser on ${wallet ? 'your wallet' : 'this Safe'} (nonces ${start} to ${start + capacity - 1}).`,
   /** a queue entry whose fields don't hash to the hash it is listed under */
   hashDiffers: 'A broken or forged entry: you can ignore it.',
-  hashDiffersDetail: 'Its fields don’t hash to the SafeTx hash it is listed under, so what it does isn’t shown, and this browser won’t sign it.',
+  hashDiffersDetail: 'Its fields don’t match the SafeTx hash it is listed under, so what it does isn’t shown, and this browser won’t sign it.',
   /** on such an entry, where a transaction that counts is pending at its nonce */
   validPending: (n: number) => (n === 1 ? 'A valid transaction is pending at this nonce too.' : `${n} valid transactions are pending at this nonce too.`),
   /** the listed signatures that don't count, by kind */
   invalid: (n: number) => (n === 1 ? 'The queue lists a signature for it that isn’t valid.' : `The queue lists ${n} signatures for it that aren’t valid.`),
-  duplicate: (n: number) => (n === 1 ? 'It lists a valid signature twice: it counts once.' : `It lists ${n} copies of valid signatures: each counts once.`),
+  duplicate: (n: number) => (n === 1 ? 'It lists a valid signature twice: it counts once.' : `It lists ${n} extra copies of valid signatures: a signature counts once.`),
 }
 
 /** A Safe's screen, at the top of the app: the home shows the chosen Safe here, and opening a Safe
@@ -55,6 +55,8 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
   const c = chainById(props.chain)
   // the relayer's offer on this chain (its USDC, free setups, a first balance), and the Safe's USDC
   const offer = useChainOffer(props.chain)
+  // whether Safe's app serves this chain: the lines about what it doesn't show are left out where not
+  const service = useSafeService(props.chain)
   const [usdc, setUsdc] = useState<bigint | null>(null)
   const create = useAction()
   // its modules, guard and fallback handler, read again with the rest
@@ -287,7 +289,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
                     {it.confirmations} of {state?.threshold ?? '?'} signatures{it.mine ? ', including yours' : ''}
                   </span>
                   {it.hashOk && <NotCounted n={it.notCounted} counts={listedCounts(it.signatures)} />}
-                  {(state?.threshold ?? 1) > 1 && <NotAtService held={it.held} signatures={it.signatures} />}
+                  {(state?.threshold ?? 1) > 1 && <NotAtService held={it.held} signatures={it.signatures} service={service} />}
                 </a>
               </li>
             ))}

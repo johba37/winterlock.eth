@@ -27,43 +27,49 @@ import { ListWarning, useListHits } from './warning-lists'
 import { LastKeyGate } from './last-key'
 import { targetsOf } from '../lib/warning-lists'
 import { removesGuard } from '../lib/safe-undo'
-import { Describe, FieldsDiffer, NotAtService, QueuesAway, useTokens } from './safe-shared'
+import { Describe, FieldsDiffer, NotAtService, QueuesAway, useSafeService, useTokens } from './safe-shared'
 import { relayedLine } from './send'
 import { shortAddress } from '../lib/wallet-view'
 
-/** The sentences this file adds or changes (#69), in one place for the wording read. */
+/** The sentences this file adds or changes (#69, #70, #75), in one place for the wording read. */
 const TEXTS = {
   /** a signature's tag: short, so that it fits on one line in the 360 px panel */
   tag: { counts: 'counts', duplicate: 'duplicate', 'not-valid': 'not valid', 'not-checked': 'not checked' },
-  /** what a signature's line says its address is (queue-view.ts's Who) */
-  who: {
+  /** what a signature's line says its address is (queue-view.ts's Who); `wallet`: the member's own
+   * Safe, "your wallet" */
+  who: (wallet: boolean): Record<Who, string> => ({
     you: 'you',
     owner: 'another owner',
-    other: 'not an owner of this Safe',
-    named: 'named by the queue only',
+    other: wallet ? 'not an owner of your wallet' : 'not an owner of this Safe',
+    named: 'only the queue names it',
     'your-owner-address': 'your owner’s address',
     'owner-address': 'another owner’s address',
-  } satisfies Record<Who, string>,
+  }),
   /** the queue lists it under an owner, and it isn't that owner's valid signature */
-  claim: (yours: boolean, owner: string) => (yours ? 'The queue lists it as your owner’s signature, and that claim is false: ' : `The queue lists it as the signature of another owner, ${owner}, and that claim is false: `),
+  claim: (yours: boolean, owner: string) => (yours ? 'The queue lists it as your owner’s signature, but it doesn’t count: ' : `The queue lists it as the signature of another owner, ${owner}, but it doesn’t count: `),
   /** why it doesn't count: after the claim (lower case), or alone */
-  reason: {
+  reason: (wallet: boolean): Record<Reason, string> => ({
     duplicate: 'this owner’s signature is listed again, and it counts once.',
     'wrong-hash': 'not checked, since the fields don’t match the hash.',
     unreadable: 'the Safe can’t read it as a signature.',
-    'not-owner': 'it is from the address above, which isn’t an owner of this Safe.',
+    'not-owner': `it is from the address above, which isn’t an owner of ${wallet ? 'your wallet' : 'this Safe'}.`,
     'no-code': 'there is no owner contract at this address.',
     'not-approved': 'this owner hasn’t approved this transaction on chain.',
-    'contract-refuses': 'this owner contract doesn’t take it as a signature of this transaction.',
+    'contract-refuses': 'this owner’s contract doesn’t accept it as a signature of this transaction.',
     'other-signer': 'it is from the address above, not from that owner.',
-    'no-signer': 'no signer can be recovered from it.',
-  } satisfies Record<Reason, string>,
-  /** a fully signed transaction that doesn't pay the relayer */
-  notRelayable: 'It pays the relayer nothing, so the relayer can’t send it: another owner executes it, in Safe’s app, say. Anyone with a funded account can execute it there, you too.',
+    'no-signer': 'no signing address can be read from it.',
+  }),
+  /** a fully signed transaction that doesn't pay the relayer: Safe's service has it, or only the
+   * relayer's queue does (also every transaction on a chain without Safe's service) */
+  notRelayable: {
+    service: 'It pays the relayer nothing, so the relayer won’t send it. Anyone with an account that holds ETH can execute it, for example in Safe’s app: another owner, or you.',
+    relayerOnly:
+      'It pays the relayer nothing, so the relayer won’t send it, and it is only in the relayer’s queue, which Safe’s app doesn’t show. Replace it with a transaction that pays the relayer.',
+  },
   safeAppQueue: 'The Safe’s queue in Safe’s app',
   /** fields that don't hash to the hash the entry is listed under */
   hashDiffers: 'This entry is broken or forged: you can ignore it.',
-  hashDiffersDetail: 'These fields don’t hash to this SafeTx hash, so what they do isn’t shown, and this browser won’t sign them.',
+  hashDiffersDetail: 'These fields don’t match this SafeTx hash, so what they do isn’t shown, and this browser won’t sign them.',
   /** on such an entry: transactions that count are pending at its nonce */
   validPending: (n: number, nonce: number) => (n === 1 ? `A valid transaction is pending at nonce ${nonce}: ` : `${n} valid transactions are pending at nonce ${nonce}: `),
   validPendingLink: (n: number) => (n === 1 ? 'see it' : 'see the queue'),
@@ -71,10 +77,10 @@ const TEXTS = {
   forgedTitle: 'Check what it does first',
   forged: (n: number, all: boolean) =>
     all
-      ? 'None of the signatures the queue lists for it is valid: whoever posted it may have forged them.'
+      ? 'None of the signatures the queue lists for it is valid. They may be forged, or made with keys that were replaced since.'
       : n === 1
-        ? 'One of the signatures the queue lists for it isn’t valid: whoever posted it may have forged it.'
-        : `${n} of the signatures the queue lists for it aren’t valid: whoever posted it may have forged them.`,
+        ? 'One of the signatures the queue lists for it isn’t valid. It may be forged, or made with a key that was replaced since.'
+        : `${n} of the signatures the queue lists for it aren’t valid. They may be forged, or made with keys that were replaced since.`,
   forgedKeys: (nonce: number) => `Confirming uses one of this browser’s two one-time keys for nonce ${nonce}. Check what it does before you confirm.`,
 }
 
@@ -83,9 +89,9 @@ const TAG_TONE = { counts: 'green', duplicate: 'muted', 'not-valid': 'red', 'not
 
 /** One listed signature's line under its address: what the queue claims for it and why it doesn't
  * count, or nothing for one that counts. */
-function signatureDetail(v: SignatureView): string | null {
+function signatureDetail(v: SignatureView, wallet: boolean): string | null {
   if (!v.reason) return null
-  const why = TEXTS.reason[v.reason]
+  const why = TEXTS.reason(wallet)[v.reason]
   if (v.forged && v.listedAs) return TEXTS.claim(v.listedRole === 'you', shortAddress(v.listedAs)) + why
   return why[0].toUpperCase() + why.slice(1)
 }
@@ -110,6 +116,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   const act = useAction()
   const { tokens, want } = useTokens(props.chain)
   const c = chainById(props.chain)
+  // whether Safe's app serves this chain (safe-shared.tsx)
+  const service = useSafeService(props.chain)
 
   useEffect(() => {
     ;(async () => {
@@ -173,6 +181,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   const handedIn = relay && relay.status !== 'refused'
   // the member's own Safe, their Winterlock Wallet: "your wallet" in its lines
   const wallet = isSoloSafe(props.safe, getAddress(admin.owner))
+  // Safe's service holds it, where Safe's app serves the chain: Safe's app can execute it
+  const atService = service !== false && !!rec?.held?.includes('service')
   return (
     <Screen title="Transaction" back={`/safe/${props.chain}/${props.safe}`} testid="tx">
       {loadError && <p class="error">{loadError}</p>}
@@ -246,7 +256,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
             <QueuesAway away={away} shared={(col?.threshold ?? 1) > 1} />
             {(col?.threshold ?? 1) > 1 && (
               <p>
-                <NotAtService held={rec.held ?? []} signatures={views ?? []} />
+                <NotAtService held={rec.held ?? []} signatures={views ?? []} service={service} />
               </p>
             )}
             <dl class="kv small">
@@ -289,7 +299,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 } catch {
                   /* unknown form */
                 }
-                const detail = v && signatureDetail(v)
+                const detail = v && signatureDetail(v, wallet)
                 return (
                   <li
                     key={`${i}${cf.owner}${cf.held}`}
@@ -307,7 +317,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                   >
                     <code>{cf.owner}</code>
                     <span>
-                      {v ? TEXTS.who[v.who] : you ? 'you' : 'another owner'}
+                      {v ? TEXTS.who(wallet)[v.who] : you ? 'you' : 'another owner'}
                       {dev_ !== undefined && you ? `, slot ${dev_}` : ''}
                       {cf.held ? ', kept on this device (the service kept an earlier one)' : ''}{' '}
                       {v ? <span class={`tag ${TAG_TONE[v.verdict]}`}>{TEXTS.tag[v.verdict]}</span> : '…'}
@@ -366,11 +376,17 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                     </HoldGate>
                   )}
                   {ready && feeAccount && !relayable && (
-                    <p class="muted small" data-testid="not-relayable">
-                      {TEXTS.notRelayable}{' '}
-                      <a href={`${c.safeApp}/transactions/queue?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener" data-testid="safe-app-queue">
-                        {TEXTS.safeAppQueue}
-                      </a>
+                    <p class="muted small" data-testid="not-relayable" data-where={atService ? 'service' : 'relayer'}>
+                      {atService ? (
+                        <>
+                          {TEXTS.notRelayable.service}{' '}
+                          <a href={`${c.safeApp}/transactions/queue?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener" data-testid="safe-app-queue">
+                            {TEXTS.safeAppQueue}
+                          </a>
+                        </>
+                      ) : (
+                        TEXTS.notRelayable.relayerOnly
+                      )}
                     </p>
                   )}
                   {col && !ready && Number(t.nonce) > col.nonce && <p class="muted small">{wallet ? 'Your wallet' : 'The Safe'} executes nonce {col.nonce} first.</p>}
