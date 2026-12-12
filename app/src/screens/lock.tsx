@@ -8,8 +8,12 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { short } from '../lib/chain'
 import { asks, watchAsks } from '../lib/dapp-ext'
+import type { AdminDevice } from '../lib/db'
 import {
   AUTO_LOCK_CHOICES,
+  type LockedBy,
+  MIN_LENGTH,
+  type PasswordProblem,
   type VaultStatus,
   autoLockOf,
   changePassword,
@@ -18,6 +22,8 @@ import {
   deleteEverything,
   dueToLock,
   lock,
+  lockedBy,
+  newPasswordProblem,
   setAutoLock,
   touch,
   unlock,
@@ -25,6 +31,55 @@ import {
   watchVault,
 } from '../lib/vault'
 import { ErrorLine, HeaderExtra, HoldButton, Panel, Progress, Screen, go, useAction } from '../ui'
+
+const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const span = (m: number) => (m % 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours`)
+const deviceName = (d: AdminDevice) => (d === 'board' ? 'board' : 'phone')
+
+/** The sentences of these screens, in one place. */
+const TEXTS = {
+  // the first password (CreatePassword)
+  createLead: 'Winterlock encrypts the keys it keeps in this browser with this password.',
+  createMore: 'What it protects, and when you type it',
+  createKeys: 'These keys are this browser’s own key, its one-time keys and, if you keep it here, your admin key.',
+  createCopy:
+    'Someone with a copy of this browser’s files then needs your password to get your keys. The copy still shows your Safes, the sites you connected and what you signed. The password doesn’t stop malware on this computer, or anyone using this browser while Winterlock is unlocked.',
+  createWhen: 'You type it after the browser restarts or the extension updates, and after an hour without use. You can change the time in Settings → Password and lock.',
+  problem: { short: `That password is too short: use at least ${MIN_LENGTH} characters.`, differ: 'The two passwords differ.' } satisfies Record<PasswordProblem, string>,
+  // a forgotten password (Forgotten): `d` where the record says where the admin key is
+  forgotLead: (d: AdminDevice | null) =>
+    `Nobody can recover the password. To go on, delete Winterlock’s keys here, then set this browser up again with your admin key: ${d === 'browser' ? 'your 12 words' : d ? `your ${deviceName(d)}` : 'your 12 words, or the phone or board that holds it'}. Make sure you have ${d === 'browser' ? 'them' : 'it'} before you delete. Your Safes and their funds stay where they are.`,
+  forgotMore: 'What is lost, and why',
+  forgotDetails: [
+    'No one can open the keys in this browser without your password, not even with your 12 words.',
+    'Your 12 words give back your admin key, and with it your owner. They don’t give back this browser’s own key or its one-time keys: this browser made those at random, and they exist only here.',
+    'So without the password you start again. Delete Winterlock’s keys in this browser (the list of your Safes and the settings go with them), then set it up with your admin key: your 12 words here, or your phone or board. Your admin key puts a new key for this browser into a slot of your owner. Then take the old key out of its slot, and join your Safes again.',
+    'The record of what your keys signed stays in this browser, so that your admin key, brought back from your 12 words, doesn’t sign another operation under a number it used already. Removing the extension deletes this record too.',
+    'If you have neither your password nor your admin key, nobody can give your owner a new key, you included: a Safe that needs this owner’s signature then stays locked.',
+  ],
+  // the locked screen (Unlock)
+  lockedBy: (by: LockedBy, minutes: number) =>
+    by.reason === 'now'
+      ? `You locked it at ${clock(by.at ?? Date.now())}.`
+      : by.reason === 'idle'
+        ? `It locked at ${clock(by.at ?? Date.now())}, ${minutes > 0 ? `after ${span(minutes)} without use` : 'after a time without use'}.`
+        : 'It locked when the browser restarted or Winterlock was updated.',
+  // after the hold-to-delete (KeysDeleted)
+  deletedTitle: 'Keys deleted',
+  deletedWhat:
+    'The keys Winterlock kept in this browser are deleted, with the list of your Safes and the settings. The record of what your admin key signed stays, so that the key signs no second operation under a number it used.',
+  deletedNeed: (d: AdminDevice | null) => (d === 'phone' || d === 'board' ? `What you need now: your ${deviceName(d)}, which holds your admin key.` : 'What you need now: your 12 words.'),
+  deletedSlot: (slot: number | null) =>
+    slot
+      ? `This browser’s old key is still in slot ${slot} of your owner. Once this browser is set up again, take it out under “Your owner and keys”.`
+      : 'If this browser’s key was already in a slot of your owner, it is still there. Once this browser is set up again, take it out under “Your owner and keys”.',
+  deletedAction: (d: AdminDevice | null) => (d === 'phone' || d === 'board' ? `Set up this browser again with my ${deviceName(d)}` : 'Set up this browser again from my 12 words'),
+  // Settings (LockSettings)
+  settingsIntro: 'Choose when Winterlock locks by itself, lock it now, or change your password.',
+  settingsRisk: 'The keys Winterlock keeps in this browser are encrypted with your password. While it is unlocked, malware on this computer or anything that takes over this browser can use them.',
+  autoLockLabel: 'Lock automatically',
+  saved: 'Saved',
+}
 
 function useVault(db: IDBDatabase) {
   const [, setN] = useState(0)
@@ -105,7 +160,7 @@ function AutoLock() {
   useEffect(() => {
     const input = () => touch(db)
     const check = () => {
-      if (dueToLock(db)) lock(db)
+      if (dueToLock(db)) lock(db, 'idle')
     }
     addEventListener('pointerdown', input, true)
     addEventListener('keydown', input, true)
@@ -121,36 +176,47 @@ function AutoLock() {
   return null
 }
 
-/** What a forgotten password means, and what the 12 words give back. */
+/** What a forgotten password means, and what the 12 words give back: the practical answer, with
+ * the admin key this browser's record names (if there is one), then the details behind a fold. */
 export function Forgotten() {
+  const admin = useApp().adminDevice?.adminDevice ?? null
   return (
     <>
-      <p class="small">No one can open the keys in this browser without your password, not even with your 12 words.</p>
-      <p class="small">
-        Your 12 words give back your admin key, and with it your owner. They don’t give back this browser’s own key or its one-time keys: this browser made those at random, and they exist only
-        here.
+      <p data-testid="forgot-lead" data-admin={admin ?? ''}>
+        {TEXTS.forgotLead(admin)}
       </p>
-      <p class="small">
-        So without the password you start again. Delete Winterlock’s keys in this browser (the list of your Safes and the settings go with them), then set it up with your admin key: your 12 words here, or your phone or board. Your admin key puts a
-        new key for this browser into a slot of your owner. Then take the old key out of its slot, and join your Safes again.
-      </p>
-      <p class="small">
-        The record of what your keys signed stays in this browser, so that your admin key, brought back from your 12 words, doesn’t sign another operation under a number it used already.
-        Removing the extension deletes this record too.
-      </p>
-      <p class="small">Your Safes and their funds don’t change. If you have neither your password nor your admin key, nobody can give your owner a new key, you included: a Safe that needs this owner’s signature then stays locked.</p>
+      <details data-testid="forgot-details">
+        <summary class="small">{TEXTS.forgotMore}</summary>
+        <div class="spaced">
+          {TEXTS.forgotDetails.map((t) => (
+            <p key={t} class="small">
+              {t}
+            </p>
+          ))}
+        </div>
+      </details>
     </>
   )
 }
 
-/** The first password: before the setup, or for the keys a browser holds from before encryption. */
+/** The first password: before the setup, or for the keys a browser holds from before encryption.
+ * One sentence first, the rest behind a fold. A problem with what is typed shows on "Set the
+ * password", and goes as soon as it no longer holds. */
 export function CreatePassword(props: { migrate: boolean }) {
   const db = useApp().env.db
   const [a, setA] = useState('')
   const [b, setB] = useState('')
+  const [problem, setProblem] = useState<PasswordProblem | null>(null)
   const act = useAction()
+  // what is typed now, both fields read after the render (a password manager fills both at once)
+  useEffect(() => {
+    if (problem && newPasswordProblem(a, b) !== problem) setProblem(null)
+  }, [a, b])
   async function submit(e: Event) {
     e.preventDefault()
+    const p = newPasswordProblem(a, b)
+    setProblem(p)
+    if (p) return
     await act.run(async (step) => {
       checkNewPassword(a, b)
       step(props.migrate ? 'Encrypting your keys' : 'Setting your password')
@@ -165,14 +231,16 @@ export function CreatePassword(props: { migrate: boolean }) {
             <strong>Winterlock now encrypts the keys it keeps in this browser.</strong> Choose a password for them. Until you do, the app stays closed.
           </p>
         ) : (
-          <p>
-            <strong>First, a password for this browser.</strong> Winterlock encrypts the keys it keeps here with it: this browser’s key, its one-time keys and, if you keep it here, your admin key.
-          </p>
+          <p data-testid="password-lead">{TEXTS.createLead}</p>
         )}
-        <p class="small">
-          Someone with a copy of this browser’s files then needs your password to get your keys. The copy still shows your Safes, the sites you connected and what you signed. The password doesn’t stop malware on this computer, or anyone using this browser while Winterlock is unlocked.
-        </p>
-        <p class="muted small">You type it after the browser restarts or the extension updates, and after an hour in which you didn’t use Winterlock. You can change the hour in Settings.</p>
+        <details data-testid="password-what">
+          <summary class="small">{TEXTS.createMore}</summary>
+          <div class="spaced">
+            {!props.migrate && <p class="small">{TEXTS.createKeys}</p>}
+            <p class="small">{TEXTS.createCopy}</p>
+            <p class="muted small">{TEXTS.createWhen}</p>
+          </div>
+        </details>
       </Panel>
       <form class="panel" onSubmit={submit}>
         <label>
@@ -184,6 +252,11 @@ export function CreatePassword(props: { migrate: boolean }) {
           <input type="password" data-testid="password-again" autocomplete="new-password" value={b} onInput={(e) => setB((e.target as HTMLInputElement).value)} />
         </label>
         <p class="muted small">At least 8 characters. A copy of this browser’s files can be tried against it without limit, so a longer one is better.</p>
+        {problem && (
+          <p class="error" role="alert" data-testid="password-problem" data-problem={problem}>
+            {TEXTS.problem[problem]}
+          </p>
+        )}
         <ErrorLine error={act.error} />
         <Progress step={act.step} started={act.started} />
         <div class="actions">
@@ -194,36 +267,46 @@ export function CreatePassword(props: { migrate: boolean }) {
       </form>
       <details class="panel" data-testid="password-forget-note">
         <summary>If you forget it</summary>
-        <Forgotten />
+        <div class="spaced">
+          <Forgotten />
+        </div>
       </details>
     </Screen>
   )
 }
 
-/** The locked screen: the password, the requests that wait, and a way out without the password. */
+/** The locked screen: why it locked, the password, the requests that wait, and a way out without
+ * the password. */
 export function Unlock() {
-  const db = useApp().env.db
+  const app = useApp()
+  const db = app.env.db
   const [pw, setPw] = useState('')
   const act = useAction()
   const waiting = useWaiting()
+  const by = lockedBy(db)
   async function submit(e: Event) {
     e.preventDefault()
     if (await act.run(async (step) => (step('Unlocking'), await unlock(db, pw), true))) setPw('')
   }
   async function startAgain() {
+    // what the next screen tells: where the admin key was, and the slot this browser's key is in
+    const was = app.adminDevice
     await act.run(async () => {
       await deleteEverything(db)
-      go('/')
+      go(was ? `/keys-deleted/${was.adminDevice}/${was.slot}` : '/keys-deleted')
     })
   }
   return (
     <Screen title="Winterlock is locked" testid="vault-unlock">
       {waiting > 0 && (
-        <Panel tone="warn" testid="unlock-waiting">
+        <Panel testid="unlock-waiting">
           <p>{waiting === 1 ? 'A site is waiting for you. Unlock to see its request.' : `${waiting} requests are waiting for you. Unlock to see them.`}</p>
         </Panel>
       )}
       <form class="panel" onSubmit={submit}>
+        <p class="small" data-testid="lock-reason" data-reason={by.reason}>
+          {TEXTS.lockedBy(by, autoLockOf(db))}
+        </p>
         <label>
           Your password
           <input type="password" data-testid="password" autocomplete="current-password" autofocus value={pw} onInput={(e) => setPw((e.target as HTMLInputElement).value)} />
@@ -239,9 +322,39 @@ export function Unlock() {
       </form>
       <details class="panel" data-testid="forgot">
         <summary>Forgot your password?</summary>
-        <Forgotten />
-        <HoldButton label="Hold to delete Winterlock’s keys and settings here" tone="danger" testid="forget-all" disabled={act.busy} onDone={startAgain} />
+        <div class="spaced">
+          <Forgotten />
+          <HoldButton label="Hold to delete Winterlock’s keys and settings here" tone="danger" testid="forget-all" disabled={act.busy} onDone={startAgain} />
+        </div>
       </details>
+    </Screen>
+  )
+}
+
+/** After the hold-to-delete: what went, what is needed now, and the old key left in its slot; on to
+ * the setup from the 12 words (or with the phone or board that holds the admin key). `admin` and
+ * `slot` are the deleted record's, when there was one. */
+export function KeysDeleted(props: { admin?: string; slot?: number }) {
+  const admin: AdminDevice | null = props.admin === 'browser' || props.admin === 'phone' || props.admin === 'board' ? props.admin : null
+  const slot = props.slot && props.slot > 0 ? props.slot : null
+  // the 12 words go into this browser only where they were kept: never a phone's or a board's
+  const to = admin === 'phone' || admin === 'board' ? '/setup' : '/setup/words'
+  return (
+    <Screen title={TEXTS.deletedTitle} back="/" testid="keys-deleted">
+      <Panel>
+        <p>{TEXTS.deletedWhat}</p>
+        <p data-testid="keys-deleted-need" data-admin={admin ?? ''}>
+          {TEXTS.deletedNeed(admin)}
+        </p>
+        <p data-testid="keys-deleted-slot" data-slot={slot ?? ''}>
+          {TEXTS.deletedSlot(slot)}
+        </p>
+      </Panel>
+      <div class="actions">
+        <button type="button" data-testid="keys-deleted-restore" data-to={to} onClick={() => go(to)}>
+          {TEXTS.deletedAction(admin)}
+        </button>
+      </div>
     </Screen>
   )
 }
@@ -258,13 +371,16 @@ export function LockSettings() {
   const [next, setNext] = useState('')
   const [again, setAgain] = useState('')
   const [changed, setChanged] = useState(false)
+  const [saved, setSaved] = useState(false)
   const act = useAction()
   if (v.status === 'none') return null
   async function choose(n: number) {
+    setSaved(false)
     try {
       await setAutoLock(db, n)
       setM(n)
       setError(null)
+      setSaved(true)
     } catch (e) {
       setError(short(e))
     }
@@ -287,11 +403,10 @@ export function LockSettings() {
   }
   return (
     <Panel title="Password and lock" testid="lock-panel">
-      <p class="small">
-        The keys Winterlock keeps in this browser are encrypted with your password. While it is unlocked, malware on this computer or anything that takes over this browser can use them.
-      </p>
+      <p class="small">{TEXTS.settingsIntro}</p>
+      <p class="muted small">{TEXTS.settingsRisk}</p>
       <label>
-        Lock
+        {TEXTS.autoLockLabel}
         <select data-testid="auto-lock" value={String(m)} onChange={(e) => choose(Number((e.target as HTMLSelectElement).value))}>
           {AUTO_LOCK_CHOICES.map((n) => (
             <option key={n} value={String(n)}>
@@ -300,6 +415,11 @@ export function LockSettings() {
           ))}
         </select>
       </label>
+      {saved && (
+        <p class="okline small" role="status" data-testid="auto-lock-saved" data-value={String(m)}>
+          {TEXTS.saved}
+        </p>
+      )}
       <ErrorLine error={error} />
       <div class="actions row">
         <button type="button" class="secondary" data-testid="lock-now" onClick={() => lock(db)}>

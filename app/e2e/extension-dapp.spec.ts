@@ -5,7 +5,8 @@
 //
 //   the admin key in an extension tab (12 new words), the fork's RPC and the relayer in Settings;
 //   the page, with no side panel open: Sepolia, no accounts; asking to connect opens the panel,
-//   where the member connects the site to the Winterlock Wallet (not on the chain yet);
+//   where the member connects the site to the Winterlock Wallet (not on the chain yet, which the
+//   screen says);
 //   the wallet funded; the page's eth_sendTransaction: the panel has the relayer create the wallet,
 //   quotes the call, signs it and hands it to the relayer; the page gets the transaction's hash;
 //   the page's personal_sign and eth_signTypedData_v4: the page checks each signature with the
@@ -155,6 +156,8 @@ test('a site connects, sends a transaction and has messages signed, through the 
     await p.until(`${testid('dapp-connect')} && ${testid('dapp-origin')}.textContent === ${JSON.stringify(site)}`, 'the site asking to connect', 60_000)
     expect(await p.eval(`${testid('dapp-safe')}.dataset.value`)).toBe(wallet)
     expect(await p.eval(`${testid('dapp-safe')}.checked`)).toBe(true)
+    // the wallet isn't made on the chain yet: the screen says so, and what the site can do until then
+    await p.until(`${testid('dapp-not-made')}?.dataset.chain === '11155111'`, 'the note that the wallet isn’t made yet', 30_000)
     await p.screenshot(join(OUT, '1-connect.png'))
     await p.click('dapp-connect')
     expect(await connecting).toEqual({ result: [wallet] })

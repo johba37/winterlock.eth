@@ -6,7 +6,8 @@
 //   /setup        where the admin key is
 //   /setup/key    the admin key read: the admin device's setup code, or in this browser 12 words
 //                 made and checked, or entered; and the owner, whose first and last 8 characters
-//                 the member notes
+//                 the member notes. /setup/words: the same, in this browser, at the 12 words entered
+//                 (after a forgotten password's delete, screens/lock.tsx)
 //   /setup/pair   this browser's device key, the request that a slot holds it, and the admin
 //                 device's answer read and checked (in this browser: signed here after its own
 //                 screen, and read as the board's answer is); then this browser is set up. On the
@@ -123,7 +124,7 @@ export function ChooseAdminDevice() {
 
 // --- 2: the admin key and the owner ---
 
-export function ReadAdminKey() {
+export function ReadAdminKey(props: { words?: boolean } = {}) {
   const { env } = useApp()
   /** `deviceKey`: the board's or the phone's own key, which signs; `recovered`: a board recovered
    * from its words that adopted no owner */
@@ -166,9 +167,9 @@ export function ReadAdminKey() {
     return true
   }
 
-  const [device, setDevice] = useState<AdminDevice | null>(null)
+  const [device, setDevice] = useState<AdminDevice | null>(props.words ? 'browser' : null)
   useEffect(() => {
-    pending(env.db).then((p) => setDevice(p?.adminDevice ?? 'phone'))
+    if (!props.words) pending(env.db).then((p) => setDevice(p?.adminDevice ?? 'phone'))
   }, [])
 
   async function next() {
@@ -229,7 +230,7 @@ export function ReadAdminKey() {
           <ErrorLine error={error} />
         </>
       )}
-      {!read && device === 'browser' && <BrowserKey onRead={setRead} />}
+      {!read && device === 'browser' && <BrowserKey onRead={setRead} enter={props.words} />}
       {!read && device === 'phone' ? (
         <>
           <Panel>
@@ -306,8 +307,8 @@ function randomPositions12(): number[] {
  * screen does. The words belong in one place (one browser profile, one phone or one board): the
  * same words in two places can sign two operations under one number, so moving them here asks the
  * member to say they are nowhere else; the extension can't check that. */
-function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSeed: Hex; wordsMovedIn?: boolean }): void }) {
-  const [stage, setStage] = useState<'choose' | 'show' | 'check' | 'enter'>('choose')
+function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSeed: Hex; wordsMovedIn?: boolean }): void; enter?: boolean }) {
+  const [stage, setStage] = useState<'choose' | 'show' | 'check' | 'enter'>(props.enter ? 'enter' : 'choose')
   const [words, setWords] = useState<string[]>([])
   const [positions, setPositions] = useState<number[]>([])
   const [answers, setAnswers] = useState<string[]>(['', '', ''])
