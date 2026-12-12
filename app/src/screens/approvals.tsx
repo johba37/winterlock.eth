@@ -8,7 +8,7 @@ import { useApp } from '../app'
 import { type Approval, PERMIT2, type Permit, approvalOf, editable, isUnlimited, maxAmount, permitTokens, permitWarnings, when, withAmount } from '../lib/approvals'
 import { ctxFor } from '../lib/chain'
 import { tokenInfo } from '../lib/flows'
-import { type Call, formatUnits, parseUnits } from '../lib/safe'
+import { type Call, fmtFee, parseUnits } from '../lib/safe'
 
 type Tokens = Record<string, { symbol: string; decimals: number }>
 
@@ -26,7 +26,8 @@ function Who(props: { a: Address }) {
 function amountText(amount: bigint, token: Address, tokens: Tokens): string {
   const t = tokens[token.toLowerCase()]
   if (isUnlimited(amount)) return `an unlimited amount of ${t ? t.symbol : 'the token'}`
-  return t ? `${formatUnits(amount, t.decimals)} ${t.symbol}` : `${amount} units of the token`
+  // what the spender can take at most: rounded up (lib/amounts.ts)
+  return t ? `${fmtFee(amount, t.decimals)} ${t.symbol}` : `${amount} units of the token`
 }
 
 function TokenNote(props: { token: Address }) {

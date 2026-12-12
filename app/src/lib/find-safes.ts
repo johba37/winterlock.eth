@@ -23,26 +23,31 @@
 //       Each search goes back from the latest block in ranges the endpoint takes, the chain's
 //       starting span at first (SEARCH: what its default endpoint takes), halved down to 500 while
 //       it refuses one, with at most the chain's number of requests. The result says which blocks
-//       it searched and why it stopped. (Sepolia's publicnode.com keeps about 10,000 blocks of
-//       history: there the search reaches about a day and a half back.)
+//       it searched, the time between their first and last (one getBlock each), and why it
+//       stopped: the endpoint's refusal as a known reason (rpc-errors.ts), never its own words.
+//       (Sepolia's publicnode.com keeps about 10,000 blocks of history: there the search reaches
+//       about a day and a half back.)
 //       What it can't find: a Safe created with the owner among its first owners (SafeSetup
 //       doesn't index them) or a v1.3.0 Safe (its AddedOwner doesn't index the owner), unless the
 //       owner enrolled keys there.
 //
 // Whichever way, an address is offered only if it has code and its getOwners lists the owner at the
-// latest block. "Add" (addChoice) then either puts it in this browser's list of Safes
-// (admin-join.ts's addSafe), where this browser's keys are enrolled for it already, or opens the
-// join flow for it (screens/admin-join.tsx), which enrols them.
+// latest block. That read also gives what the screen shows of each Safe found: its owners,
+// threshold and ETH balance, from the chain (never from a list), after the member's click. "Add"
+// (addChoice) then either puts it in this browser's list of Safes (admin-join.ts's addSafe), where
+// this browser's keys are enrolled for it already, or opens the join flow for it
+// (screens/admin-join.tsx), which enrols them.
 
 import { type Address, getAddress, isAddress, isAddressEqual, keccak256, pad, toBytes, toHex } from 'viem'
 import { adminTree } from './admin-flows'
 import { joinedSafes } from './admin-join'
-import { type Ctx, ctxFor, safeState, short, stripUrls } from './chain'
+import { type Ctx, ctxFor, safeState } from './chain'
 import { type ChainConfig, enabledChains } from './chains'
 import { type AdminDeviceRecord, type Hex, treesFor } from './db'
 import type { Env } from './flows'
 import { queuesAt } from './queues'
 import { relayerUrl } from './relayer'
+import { type RpcReason, chainTrouble, reverted, rpcReason } from './rpc-errors'
 import { SAFE_SERVICE, ServiceError } from './service'
 import { SAFE_SERVICE_ID, needService } from './services'
 import { isSoloSafe, soloSafe } from './solo'
@@ -100,6 +105,11 @@ export interface Found {
   have: boolean
   /** the member's own Safe (solo.ts) */
   solo: boolean
+  /** read at the latest block, where it is a Safe: its owners, threshold and ETH balance (in wei;
+   * undefined if the endpoint didn't answer that read) */
+  owners?: Address[]
+  threshold?: number
+  balance?: bigint
 }
 
 /** The blocks a log search covered, from the latest block back. */
@@ -108,8 +118,12 @@ export interface Searched {
   to: bigint
   /** it reached block 0 */
   complete: boolean
-  /** the endpoint's answer where it stopped, if it stopped before block 0 */
+  /** why it stopped before block 0: the endpoint's refusal as a known reason (an RpcReason,
+   * rpc-errors.ts), or with `capped` the number of requests it made */
   stopped?: string
+  /** the seconds between the first and last block searched, from their timestamps; undefined where
+   * the endpoint didn't give them, or the search reached block 0 */
+  seconds?: number
   /** the endpoint took no range at all */
   refused?: boolean
   /** the search stopped at its own limit of requests, not at the endpoint's refusal */
@@ -133,10 +147,9 @@ interface RawLog {
   topics: Hex[]
 }
 
-/** The endpoint's own words for a refusal (viem keeps them in `details`), without URL paths. */
-function refusal(e: unknown): string {
-  const d = (e as { details?: unknown } | null)?.details
-  return typeof d === 'string' && d ? stripUrls(d.split('\n')[0]).slice(0, 300) : short(e)
+/** A refusal as a known reason: the endpoint's own words go to the developer log only. */
+function refusal(e: unknown): RpcReason {
+  return rpcReason(e)
 }
 
 /** The logs matching `filter`, from the latest block back, in ranges the endpoint takes. */
@@ -219,6 +232,8 @@ const NO_SAFE_SERVICE = 'Safe’s Transaction Service doesn’t serve it, so onl
 
 /** A found address's problem when it is a Safe whose getOwners doesn't list the owner now. */
 const NOT_LISTED = 'It doesn’t list your owner now.'
+/** ... when its reads revert or return nothing: a contract, but not a Safe. */
+const NOT_A_SAFE = 'It doesn’t answer as a Safe does.'
 
 /** Each address checked at the latest block: a Safe whose getOwners lists the owner. */
 async function checked(ctx: Ctx, db: IDBDatabase, owner: Address, found: Map<string, How[]>): Promise<Found[]> {
@@ -231,9 +246,10 @@ async function checked(ctx: Ctx, db: IDBDatabase, owner: Address, found: Map<str
     try {
       const st = await safeState(ctx, safe)
       const listed = st.owners.some((o) => isAddressEqual(o, owner))
-      out.push({ ...base, listed, ...(listed ? {} : { problem: NOT_LISTED }) })
+      const balance = listed ? await ctx.client.getBalance({ address: safe }).catch(() => undefined) : undefined
+      out.push({ ...base, listed, ...(listed ? {} : { problem: NOT_LISTED }), owners: st.owners, threshold: st.threshold, ...(balance === undefined ? {} : { balance }) })
     } catch (e) {
-      out.push({ ...base, listed: false, problem: short(e) })
+      out.push({ ...base, listed: false, problem: reverted(e) ? NOT_A_SAFE : chainTrouble(e) })
     }
   }
   return out
@@ -264,7 +280,7 @@ function relayerTrouble(e: unknown, chain: ChainConfig): string {
     if (e.status === 429) return 'The relayer is busy: try again later.'
     if (e.status === 400) return `The relayer doesn’t serve ${chain.name}.`
   }
-  return short(e)
+  return chainTrouble(e)
 }
 
 /** Way (r): the relayer named in Settings, per enabled chain. */
@@ -301,10 +317,26 @@ export async function findByService(env: { db: IDBDatabase }, owner: Address, st
       for (const s of safes) add(m, s, 'service')
       out.push({ chain, found: await checked(await ctxFor(env.db, chain.id), env.db, owner, m) })
     } catch (e) {
-      out.push({ chain, found: [], error: short(e) })
+      out.push({ chain, found: [], error: chainTrouble(e) })
     }
   }
   return out
+}
+
+/** The seconds each search covered, from the timestamps of its first and last block (one getBlock
+ * each, the last shared): not for a search that reached block 0 or was refused outright, nor where
+ * the endpoint doesn't give a block. */
+async function timeCovered(ctx: Ctx, head: bigint, searches: Searched[]) {
+  const stamps = new Map<bigint, Promise<number | undefined>>()
+  const stamp = (n: bigint) => {
+    if (!stamps.has(n)) stamps.set(n, ctx.client.getBlock({ blockNumber: n }).then((b) => Number(b.timestamp), () => undefined))
+    return stamps.get(n)!
+  }
+  for (const s of searches) {
+    if (s.complete || s.refused) continue
+    const [first, last] = await Promise.all([stamp(s.from), stamp(head)])
+    if (first !== undefined && last !== undefined && last >= first) s.seconds = last - first
+  }
 }
 
 /** Way (b): the chain, over the member's RPC endpoint, per enabled chain. */
@@ -324,10 +356,11 @@ export async function findOnChain(env: { db: IDBDatabase }, owner: Address, step
       const own = soloSafe(owner)
       const code = await ctx.client.getCode({ address: own })
       if (code && code !== '0x') add(m, own, 'own')
+      await timeCovered(ctx, head, [enrolled.searched, added.searched])
       step(`Checking each one on ${chain.name}`)
       out.push({ chain, found: await checked(ctx, env.db, owner, m), enrolled: enrolled.searched, added: added.searched })
     } catch (e) {
-      out.push({ chain, found: [], error: short(e) })
+      out.push({ chain, found: [], error: chainTrouble(e) })
     }
   }
   return out
@@ -369,7 +402,7 @@ export async function ownerSafes(env: { db: IDBDatabase }, owner: Address, step:
   try {
     byService = await findByService(env, owner, step)
   } catch (e) {
-    why.push(short(e))
+    why.push(chainTrouble(e))
   }
   safes = listed(byService)
   if (safes.length) return { kind: 'listed', safes }

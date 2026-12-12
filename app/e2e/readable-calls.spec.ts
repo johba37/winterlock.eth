@@ -126,6 +126,13 @@ test.describe('readable calls', () => {
     const sel = poke.slice(0, 10)
     await expect(parts.nth(2).getByTestId('readable-unnamed')).toContainText(sel)
     await expect(p.getByTestId('batch-call').nth(2)).toContainText('raw call')
+    // a description wins, in the call list at the top too (#76, #78): the deposit isn't "can't say",
+    // and its "Not decoded" is gone; the guessed one says its guess; the third stays raw
+    const calls = p.getByTestId('batch-call')
+    await expect(calls.nth(0).getByTestId('tx-summary')).toHaveAttribute('data-named', 'described')
+    await expect(calls.nth(1).getByTestId('tx-summary')).toHaveAttribute('data-named', 'guess')
+    await expect(calls.nth(2).getByTestId('tx-summary')).not.toHaveAttribute('data-named', /./)
+    await expect(p.locator('[data-testid="decode-warning"][data-not-decoded="yes"]')).toHaveCount(2)
     // the recipient's ENS name, over the member's RPC; and the registry's name for WETH
     await expect(block.locator(`[data-testid="readable-name"][data-address="${BOB}"]`)).toContainText('alice.eth')
     await expect(block.locator(`[data-testid="readable-name"][data-address="${WETH}"]`)).toContainText('WETH')
@@ -141,6 +148,8 @@ test.describe('readable calls', () => {
     await expect(tid(p, 'readable-part').nth(2).getByTestId('readable-guess')).toContainText(POKE, { timeout: 30_000 })
     await expect(tid(p, 'readable-part').nth(2).getByTestId('readable-guess')).toContainText('4byte.directory, where anyone can add a name')
     expect(fourByte).toEqual([`https://www.4byte.directory/api/v1/signatures/?hex_signature=${sel.slice(0, 6)}`])
+    // its 4byte guess names the third in the call list too (#78)
+    await expect(tid(p, 'batch-call').nth(2).getByTestId('tx-summary')).toHaveAttribute('data-named', 'guess')
 
     // a site's transaction: the panel's request screen reads it too
     await p.goto(`${baseURL}/#/`)
