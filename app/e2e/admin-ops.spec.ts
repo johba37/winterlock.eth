@@ -618,7 +618,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
       await expect(tid(p2, `slot-${slot}`)).toHaveAttribute('data-applied', slot === 1 ? 'yes' : 'no')
       await expect(tid(p2, `slot-key-${slot}`)).toHaveText(k1Short)
       await expect(tid(p2, `slot-twice-${slot}`)).toHaveAttribute('data-also', also)
-      await expect(tid(p2, `slot-twice-${slot}`)).toContainText(`This key is also in slot ${also}. Whoever holds it signs through either slot: to take it out, empty both.`)
+      await expect(tid(p2, `slot-twice-${slot}`)).toContainText(`This key is also in slot ${also}. Whoever holds it can sign through either slot: to take it out, empty both.`)
     }
     await expect(tid(p2, 'slot-2')).toHaveAttribute('data-holds', 'this')
     await expect(tid(p2, 'slot-twice-2')).toHaveCount(0)
@@ -630,7 +630,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     await expect(tid(p1, 'slot-3')).toContainText('this browser’s key')
     await expect(tid(p1, 'slot-3')).toContainText(', also in slot 1, by operation 3')
     for (const slot of [1, 3])
-      await expect(tid(p1, `slot-twice-${slot}`)).toContainText('This browser’s key is in slots 1 and 3. It signs through each of them, but this browser was paired into slot 1 only: take its key out of slot 3.')
+      await expect(tid(p1, `slot-twice-${slot}`)).toContainText('This browser’s key is in slots 1 and 3. It can sign through each of them, but this browser was paired into slot 1 only: take its key out of slot 3.')
     await expect(tid(p1, 'empty-slot-1')).toHaveCount(0)
 
     // the first browser takes it out of slot 3 (4, sent with 3): its own slot keeps it
@@ -657,7 +657,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     await tid(p2, 'empty-slot-1').click()
     await expect(tid(p2, 'browser-sign-panel')).toContainText('Operation 6: slot 1 is emptied', { timeout: 60_000 })
     await expect(tid(p2, 'empty-also')).toHaveAttribute('data-also', '3')
-    await expect(tid(p2, 'empty-also')).toContainText('Its key is also in slot 3: it still signs through that slot until you empty it too.')
+    await expect(tid(p2, 'empty-also')).toContainText('Its key is also in slot 3: it can still sign through that slot until you empty it too.')
     await tid(p2, 'browser-sign').click()
     await expect(tid(p2, `apply-${SEPOLIA}`)).toHaveAttribute('data-status', 'applied', { timeout: 300_000 })
     await expect(tid(p2, 'empty-done')).toContainText('Slot 1 is empty on every chain where your owner is. Its key is still in slot 3: empty that one too.')

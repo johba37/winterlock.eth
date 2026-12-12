@@ -26,13 +26,13 @@ export const TWICE_TEXT = {
    * than its pairing, while other slots hold that key too */
   thisAlso: (also: number[]) => `, also in ${slotList(also)}`,
   /** slot-twice-{slot}: a key in this slot and in the slots `also` */
-  twice: (also: number[]) => `This key is also in ${slotList(also)}. Whoever holds it signs through ${also.length === 1 ? 'either' : 'any'} slot: to take it out, empty ${also.length === 1 ? 'both' : 'all three'}.`,
+  twice: (also: number[]) => `This key is also in ${slotList(also)}. Whoever holds it can sign through ${also.length === 1 ? 'either slot' : 'any of them'}: to take it out, empty ${also.length === 1 ? 'both' : 'all three'}.`,
   /** slot-twice-{slot}, in the browser whose key it is while the slot of its pairing holds it:
    * `extra`, the other slots that hold it */
   twiceThis: (pairing: number, extra: number[]) =>
-    `This browser’s key is in ${slotList([pairing, ...extra].sort((a, b) => a - b))}. It signs through each of them, but this browser was paired into slot ${pairing} only: take its key out of ${slotList(extra)}.`,
+    `This browser’s key is in ${slotList([pairing, ...extra].sort((a, b) => a - b))}. It can sign through each of them, but this browser was paired into slot ${pairing} only: take its key out of ${slotList(extra)}.`,
   /** empty-also: the key the operation takes out is also in the slots `others` */
-  emptyAlso: (others: number[]) => `Its key is also in ${slotList(others)}: it still signs through ${others.length === 1 ? 'that slot until you empty it' : 'those slots until you empty them'} too.`,
+  emptyAlso: (others: number[]) => `Its key is also in ${slotList(others)}: it can still sign through ${others.length === 1 ? 'that slot until you empty it' : 'those slots until you empty them'} too.`,
   /** empty-also: the key the operation takes out is this browser's, whose pairing put it in `pairing` */
   emptyAlsoThis: (pairing: number) => `It is this browser’s key, which stays in slot ${pairing}, where this browser was paired: this browser goes on signing through that slot.`,
   /** empty-done, the slot emptied and its key still in the slots `others` */
@@ -68,7 +68,7 @@ export function OwnerSlots(props: { dev: AdminDeviceRecord; slots: SlotView[] | 
   const marks = slots && slotMarks(slots, dev)
   return (
     <Panel title="Your owner’s slots" testid="owner-slots">
-      <p class="muted small">Your owner signs with the keys in its three slots: one for each browser you paired. Take out the key of a browser you lost or no longer use, and it signs nothing more.</p>
+      <p class="muted small">Your owner signs with the keys in its three slots: one for each browser you paired. Take out the key of a browser you lost or no longer use: once no slot holds it, it signs nothing more.</p>
       {!slots && <p class="muted">Reading…</p>}
       {slots?.map((s) => {
         const { holds, also } = marks![s.slot - 1]
@@ -281,7 +281,7 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
                   , which holds key {shortKey(held.key)} (put there by operation {held.setting})
                 </span>
               )}
-              . Use it for a browser you lost or no longer use.
+              . Use it for a browser you lost or no longer use, or to take a key out of a slot that holds it a second time.
             </p>
             {elsewhere && (elsewhere.pairing || elsewhere.others.length > 0) && (
               <p data-testid="empty-also" data-also={[...(elsewhere.pairing ? [elsewhere.pairing] : []), ...elsewhere.others].sort((a, b) => a - b).join(',')}>
