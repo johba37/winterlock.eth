@@ -326,7 +326,7 @@ function ShownView(props: { s: Shown; ctx: Ctx }) {
     }
     case 'call':
       return (
-        <div style={{ paddingLeft: '0.75rem', borderLeft: '2px solid var(--frost)' }}>
+        <div class="note">
           <ReadingView r={s.reading} ctx={ctx} />
         </div>
       )

@@ -70,7 +70,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
       data-testid="balance-changes"
       data-state={state}
       data-method={s?.kind === 'ran' ? s.method : undefined}
-      style={{ display: 'grid', gap: '0.4rem', padding: '0.75rem', border: `1px solid ${amber ? 'var(--lamp)' : 'var(--frost)'}`, borderRadius: '8px', background: 'var(--bg)' }}
+      class={`note${amber ? ' note--pending' : ''}`}
     >
       <p>
         <strong>{BALANCE_CHANGES_TITLE}</strong>
@@ -116,7 +116,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
         </p>
       )}
       {s?.kind === 'ran' && s.success && s.moves.length > 0 && (
-        <ul class="t-small" data-testid="balance-changes-list" style={{ margin: 0, paddingLeft: '1.1rem' }}>
+        <ul class="t-small moves" data-testid="balance-changes-list">
           {s.moves.flatMap((m) =>
             (
               [

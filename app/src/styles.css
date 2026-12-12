@@ -91,6 +91,10 @@
   color: var(--text-danger);
 }
 
+.moves {
+  padding-inline-start: var(--space-5);
+}
+
 ol.calls {
   margin-block: var(--space-1) var(--space-2);
   padding-inline-start: var(--space-5);
