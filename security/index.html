@@ -54,17 +54,6 @@
       </div>
     </section>
 
-    <section id="proofs" class="stratum stratum--sky stratum--grain" aria-labelledby="h-proofs">
-      <div class="wrap stack">
-        <h2 id="h-proofs">What a machine-checked proof is</h2>
-        <div class="stack stack--sm prose">
-          <p>Unlike a test, a proof shows that code follows its written rules on every call its statement covers.</p>
-          <p>Winterlock’s proofs are written in <span class="term"><button type="button" class="term__label" aria-describedby="term-lean">Lean</button><span class="term__tip" role="tooltip" id="term-lean">A proof assistant: software that checks every step of a proof, so a proof needs no trust in its writer. Its statements still need reading.</span></span>: software checks every step and rejects the proof if one fails, so it needs no trust in whoever wrote it.</p>
-          <p>No machine can say whether the rules are the right ones: that takes people reading the statements.</p>
-        </div>
-      </div>
-    </section>
-
     <section id="proved" class="stratum stratum--snow" aria-labelledby="h-proved">
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm">
@@ -187,9 +176,20 @@
       </div>
     </section>
 
+    <section id="proofs" class="stratum stratum--dusk stratum--grain" aria-labelledby="h-proofs">
+      <div class="wrap stack">
+        <h2 id="h-proofs">What a machine-checked proof is</h2>
+        <div class="stack stack--sm prose">
+          <p>Unlike a test, a proof shows that code follows its written rules on every call its statement covers.</p>
+          <p>Winterlock’s proofs are written in <span class="term"><button type="button" class="term__label" aria-describedby="term-lean">Lean</button><span class="term__tip" role="tooltip" id="term-lean">A proof assistant: software that checks every step of a proof, so a proof needs no trust in its writer. Its statements still need reading.</span></span>: software checks every step and rejects the proof if one fails, so it needs no trust in whoever wrote it.</p>
+          <p>No machine can say whether the rules are the right ones: that takes people reading the statements.</p>
+        </div>
+      </div>
+    </section>
+
     <div class="breaker breaker--grain" data-v="V-31" aria-hidden="true"></div>
 
-    <section id="check" class="stratum stratum--dusk stratum--grain" aria-labelledby="h-check">
+    <section id="check" class="stratum stratum--sky stratum--grain" aria-labelledby="h-check">
       <div class="wrap stack">
         <h2 id="h-check">Check it yourself</h2>
         <p class="prose">One command rebuilds every proof and checks that the code on Sepolia is the proved bytes. Get <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">the code from GitHub</a> and run it:</p>
@@ -217,7 +217,7 @@ cd winterlock
     <section id="open-source" class="stratum stratum--snow" aria-labelledby="h-open-source">
       <div class="wrap stack stack--sm">
         <h2 id="h-open-source">Open source</h2>
-        <p class="prose">Winterlock’s own code and documentation are under the MIT licence. Code from other projects keeps its own licence.</p>
+        <p class="prose"><a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">Winterlock’s own code and documentation</a> are under the MIT licence. Code from other projects keeps its own licence.</p>
       </div>
     </section>
 
